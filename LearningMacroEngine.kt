@@ -12,11 +12,12 @@ data class MacroAction(
 
 class LearningMacroEngine(
     private val actions: List<MacroAction>,
+    private val storage: WeightStorage? = null,
     private val learningRate: Double = 0.25,
     private val explorationRate: Double = 0.20
 ) {
-    // stateKey -> (actionId -> weight)
-    private val weights = mutableMapOf<String, MutableMap<String, Double>>()
+    private val weights: MutableMap<String, MutableMap<String, Double>> =
+        storage?.load() ?: mutableMapOf()
 
     private fun ensureState(stateKey: String): MutableMap<String, Double> {
         return weights.getOrPut(stateKey) {
@@ -27,12 +28,10 @@ class LearningMacroEngine(
     fun selectAction(stateKey: String): MacroAction {
         val stateWeights = ensureState(stateKey)
 
-        // Keşif (exploration): yeni veya alternatif aksiyonları dener
         if (Random.nextDouble() < explorationRate) {
             return actions.random()
         }
 
-        // Softmax benzeri ağırlıklı seçim
         val maxW = stateWeights.values.maxOrNull() ?: 0.0
         val expMap = stateWeights.mapValues { (_, w) -> exp((w - maxW).coerceIn(-10.0, 10.0)) }
         val totalExp = expMap.values.sum()
@@ -50,5 +49,14 @@ class LearningMacroEngine(
         val current = stateWeights[actionId] ?: 0.0
         val updated = (current + learningRate * (reward - current)).coerceIn(-5.0, 10.0)
         stateWeights[actionId] = updated
+        storage?.save(weights)
+    }
+
+    fun getBestSummary(): String {
+        if (weights.isEmpty()) return "Henüz öğrenilmiş veri yok."
+        return weights.entries.joinToString("\n") { (state, map) ->
+            val best = map.maxByOrNull { it.value }
+            "$state -> en iyi: ${best?.key ?: "-"} (${String.format("%.2f", best?.value ?: 0.0)})"
+        }
     }
 }
