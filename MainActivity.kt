@@ -3,6 +3,7 @@ package com.mlmacro.adaptive
 import android.app.Activity
 import android.content.Intent
 import android.media.projection.MediaProjectionManager
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Button
@@ -19,11 +20,16 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK && result.data != null) {
-            ScreenCaptureManager.start(this, result.resultCode, result.data!!)
-            val intent = Intent(this, MlAdaptiveMacroService::class.java).apply {
-                action = MlAdaptiveMacroService.ACTION_START
+            val serviceIntent = Intent(this, ScreenCaptureForegroundService::class.java).apply {
+                action = ScreenCaptureForegroundService.ACTION_START_PROJECTION
+                putExtra(ScreenCaptureForegroundService.EXTRA_RESULT_CODE, result.resultCode)
+                putExtra(ScreenCaptureForegroundService.EXTRA_DATA, result.data)
             }
-            startService(intent)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(serviceIntent)
+            } else {
+                startService(serviceIntent)
+            }
             tvStatus.text = "Durum: Çalışıyor"
         } else {
             tvStatus.text = "Durum: Ekran yakalama izni verilmedi"
@@ -52,11 +58,16 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<Button>(R.id.btnStop).setOnClickListener {
-            val intent = Intent(this, MlAdaptiveMacroService::class.java).apply {
+            val macroIntent = Intent(this, MlAdaptiveMacroService::class.java).apply {
                 action = MlAdaptiveMacroService.ACTION_STOP
             }
-            startService(intent)
-            ScreenCaptureManager.stop()
+            startService(macroIntent)
+
+            val captureIntent = Intent(this, ScreenCaptureForegroundService::class.java).apply {
+                action = ScreenCaptureForegroundService.ACTION_STOP_PROJECTION
+            }
+            startService(captureIntent)
+
             tvStatus.text = "Durum: Durduruldu"
             refreshWeights()
         }
@@ -77,7 +88,7 @@ class MainActivity : AppCompatActivity() {
         tvWeights.text = MlAdaptiveMacroService.getInstance()?.getLearningSummary()
             ?: WeightStorage(this).load().entries.joinToString("\n") { (state, map) ->
                 val best = map.maxByOrNull { it.value }
-                "$state -> ${best?.key ?: "-"} (${String.format("%.2f", best?.value ?: 0.0)})"
+                "$state -> en iyi: ${best?.key ?: "-"} (${String.format("%.2f", best?.value ?: 0.0)})"
             }.ifBlank { "Henüz öğrenilmiş veri yok." }
     }
 
