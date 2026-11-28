@@ -27,10 +27,15 @@ jobs:
           echo "$SDK_DIR/platform-tools" >> "$GITHUB_PATH"
           yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
 
-      - name: Ensure Gradle Wrapper exists
+      - name: Setup Gradle & Wrapper
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Generate wrapper if missing
         run: |
           if [ ! -f "./gradlew" ]; then
-            gradle wrapper --gradle-version 8.9 --distribution-type bin
+            gradle wrapper --gradle-version 8.9 --distribution-type bin --stacktrace
           fi
           chmod +x gradlew
 
