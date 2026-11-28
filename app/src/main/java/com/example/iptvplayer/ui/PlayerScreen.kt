@@ -295,7 +295,6 @@ fun PlayerScreen() {
             }
         }
 
-        // Oynatıcı Motoru Seçimi
         Row(
             modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
