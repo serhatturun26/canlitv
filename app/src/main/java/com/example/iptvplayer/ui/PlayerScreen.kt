@@ -1,7 +1,9 @@
 package com.example.iptvplayer.ui
 
 import android.content.Context
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -9,6 +11,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -31,6 +34,8 @@ fun PlayerScreen() {
 
     var modeXtream by remember { mutableStateOf(true) }
     var showLoginPanel by remember { mutableStateOf(true) }
+    var isFullscreen by remember { mutableStateOf(false) }
+
     var serverUrl by remember { mutableStateOf(prefs.getString("server", "") ?: "") }
     var username by remember { mutableStateOf(prefs.getString("user", "") ?: "") }
     var password by remember { mutableStateOf(prefs.getString("pass", "") ?: "") }
@@ -56,11 +61,17 @@ fun PlayerScreen() {
         onDispose { exoPlayer.release() }
     }
 
+    // Tam ekrandayken Geri tuşu tam ekrandan çıkarır
+    BackHandler(enabled = isFullscreen) {
+        isFullscreen = false
+    }
+
     fun playUrl(title: String, url: String) {
         currentTitle = "Oynatılıyor: $title"
         exoPlayer.setMediaItem(MediaItem.fromUri(url))
         exoPlayer.prepare()
         exoPlayer.play()
+        isFullscreen = true
     }
 
     fun getSource(): PlaylistSource = if (modeXtream) {
@@ -143,6 +154,42 @@ fun PlayerScreen() {
         }
     }
 
+    // Tam Ekran Oynatıcı Modu
+    if (isFullscreen) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .focusable()
+                .onKeyEvent { event ->
+                    if (event.type == KeyEventType.KeyUp &&
+                        (event.key == Key.Back || event.key == Key.Escape)
+                    ) {
+                        isFullscreen = false
+                        true
+                    } else {
+                        false
+                    }
+                }
+        ) {
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        player = exoPlayer
+                        useController = true
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+            OutlinedButton(
+                onClick = { isFullscreen = false },
+                modifier = Modifier.padding(16.dp)
+            ) {
+                Text("Tam Ekrandan Çık")
+            }
+        }
+        return
+    }
+
     if (activeSeries != null) {
         AlertDialog(
             onDismissRequest = { activeSeries = null; episodes = emptyList() },
@@ -155,10 +202,12 @@ fun PlayerScreen() {
                         items(episodes) { ep ->
                             ListItem(
                                 headlineContent = { Text(ep.title) },
-                                modifier = Modifier.clickable {
-                                    playUrl("${activeSeries?.name} - ${ep.title}", ep.streamUrl)
-                                    activeSeries = null
-                                }
+                                modifier = Modifier
+                                    .focusable()
+                                    .clickable {
+                                        playUrl("${activeSeries?.name} - ${ep.title}", ep.streamUrl)
+                                        activeSeries = null
+                                    }
                             )
                             HorizontalDivider()
                         }
@@ -176,7 +225,11 @@ fun PlayerScreen() {
     Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
         AndroidView(
             factory = { ctx -> PlayerView(ctx).apply { player = exoPlayer } },
-            modifier = Modifier.fillMaxWidth().height(210.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(210.dp)
+                .focusable()
+                .clickable { isFullscreen = true }
         )
 
         Row(
@@ -188,6 +241,9 @@ fun PlayerScreen() {
                 style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier.weight(1f)
             )
+            TextButton(onClick = { isFullscreen = true }) {
+                Text("Tam Ekran")
+            }
             TextButton(onClick = { showLoginPanel = !showLoginPanel }) {
                 Text(if (showLoginPanel) "Girişi Gizle" else "Liste Ayarı")
             }
@@ -281,7 +337,9 @@ fun PlayerScreen() {
                 ListItem(
                     headlineContent = { Text(item.name) },
                     supportingContent = { Text(subtitle) },
-                    modifier = Modifier.clickable { onItemClicked(item) }
+                    modifier = Modifier
+                        .focusable()
+                        .clickable { onItemClicked(item) }
                 )
                 HorizontalDivider()
             }
