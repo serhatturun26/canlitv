@@ -1,6 +1,9 @@
 package com.example.iptvplayer.ui
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -24,6 +27,10 @@ import com.example.iptvplayer.network.XtreamAndM3uClient
 import kotlinx.coroutines.launch
 import java.net.URLEncoder
 
+enum class PlayerEngine {
+    EXOPLAYER, EXTERNAL
+}
+
 @Composable
 fun PlayerScreen() {
     val context = LocalContext.current
@@ -36,6 +43,14 @@ fun PlayerScreen() {
     var showLoginPanel by remember { mutableStateOf(true) }
     var isFullscreen by remember { mutableStateOf(false) }
 
+    val savedEngineName = prefs.getString("player_engine", PlayerEngine.EXOPLAYER.name)
+    var playerEngine by remember {
+        mutableStateOf(
+            runCatching { PlayerEngine.valueOf(savedEngineName ?: "") }
+                .getOrDefault(PlayerEngine.EXOPLAYER)
+        )
+    }
+
     var serverUrl by remember { mutableStateOf(prefs.getString("server", "") ?: "") }
     var username by remember { mutableStateOf(prefs.getString("user", "") ?: "") }
     var password by remember { mutableStateOf(prefs.getString("pass", "") ?: "") }
@@ -46,6 +61,7 @@ fun PlayerScreen() {
     var itemsList by remember { mutableStateOf<List<MediaContentItem>>(emptyList()) }
     var selectedCatId by remember { mutableStateOf("all") }
     var currentTitle by remember { mutableStateOf("Liste bilgisi girip Yükle butonuna basın.") }
+    var lastPlayedUrl by remember { mutableStateOf<String?>(null) }
 
     var epgMap by remember { mutableStateOf>(emptyMap()) }
     var epgStatus by remember { mutableStateOf("") }
@@ -61,17 +77,41 @@ fun PlayerScreen() {
         onDispose { exoPlayer.release() }
     }
 
-    // Tam ekrandayken Geri tuşu tam ekrandan çıkarır
     BackHandler(enabled = isFullscreen) {
         isFullscreen = false
     }
 
-    fun playUrl(title: String, url: String) {
+    fun setEngine(engine: PlayerEngine) {
+        playerEngine = engine
+        prefs.edit().putString("player_engine", engine.name).apply()
+    }
+
+    fun openInExternalPlayer(title: String, url: String) {
+        exoPlayer.pause()
+        isFullscreen = false
+        try {
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(Uri.parse(url), "video/*")
+                putExtra("title", title)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(Intent.createChooser(intent, "Oynatıcı Seçin"))
+        } catch (_: Exception) {
+            Toast.makeText(context, "Harici oynatıcı bulunamadı", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun playUrl(title: String, url: String, forceExternal: Boolean = false) {
         currentTitle = "Oynatılıyor: $title"
-        exoPlayer.setMediaItem(MediaItem.fromUri(url))
-        exoPlayer.prepare()
-        exoPlayer.play()
-        isFullscreen = true
+        lastPlayedUrl = url
+        if (forceExternal || playerEngine == PlayerEngine.EXTERNAL) {
+            openInExternalPlayer(title, url)
+        } else {
+            exoPlayer.setMediaItem(MediaItem.fromUri(url))
+            exoPlayer.prepare()
+            exoPlayer.play()
+            isFullscreen = true
+        }
     }
 
     fun getSource(): PlaylistSource = if (modeXtream) {
@@ -154,7 +194,6 @@ fun PlayerScreen() {
         }
     }
 
-    // Tam Ekran Oynatıcı Modu
     if (isFullscreen) {
         Box(
             modifier = Modifier
@@ -180,11 +219,18 @@ fun PlayerScreen() {
                 },
                 modifier = Modifier.fillMaxSize()
             )
-            OutlinedButton(
-                onClick = { isFullscreen = false },
-                modifier = Modifier.padding(16.dp)
+            Row(
+                modifier = Modifier.padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("Tam Ekrandan Çık")
+                OutlinedButton(onClick = { isFullscreen = false }) {
+                    Text("Tam Ekrandan Çık")
+                }
+                lastPlayedUrl?.let { url ->
+                    OutlinedButton(onClick = { openInExternalPlayer(currentTitle, url) }) {
+                        Text("Harici Oynatıcı")
+                    }
+                }
             }
         }
         return
@@ -246,6 +292,28 @@ fun PlayerScreen() {
             }
             TextButton(onClick = { showLoginPanel = !showLoginPanel }) {
                 Text(if (showLoginPanel) "Girişi Gizle" else "Liste Ayarı")
+            }
+        }
+
+        // Oynatıcı Motoru Seçimi
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FilterChip(
+                selected = playerEngine == PlayerEngine.EXOPLAYER,
+                onClick = { setEngine(PlayerEngine.EXOPLAYER) },
+                label = { Text("Dahili ExoPlayer") }
+            )
+            FilterChip(
+                selected = playerEngine == PlayerEngine.EXTERNAL,
+                onClick = { setEngine(PlayerEngine.EXTERNAL) },
+                label = { Text("Harici Oynatıcı") }
+            )
+            lastPlayedUrl?.let { url ->
+                TextButton(onClick = { openInExternalPlayer(currentTitle, url) }) {
+                    Text("Haricide Aç")
+                }
             }
         }
 
