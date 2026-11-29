@@ -27,6 +27,12 @@ jobs:
           rm -rf build .gradle app/build app/.gradle
           mkdir -p app
 
+          cat << 'EOF' > gradle.properties
+          android.useAndroidX=true
+          android.nonTransitiveRClass=true
+          org.gradle.jvmargs=-Xmx2048m
+          EOF
+
           cat << 'EOF' > settings.gradle.kts
           pluginManagement {
               repositories {
