@@ -22,16 +22,94 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Configure gradle.properties and fix PlayerScreen.kt
+      - name: Prepare clean project configuration and fix PlayerScreen.kt
         run: |
+          rm -rf build .gradle app/build app/.gradle
+          mkdir -p app
+
           cat << 'EOF' > gradle.properties
           android.useAndroidX=true
           android.nonTransitiveRClass=true
           org.gradle.jvmargs=-Xmx2048m
           EOF
 
+          cat << 'EOF' > settings.gradle.kts
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "OpenIPTVPlayer"
+          include(":app")
+          EOF
+
+          cat << 'EOF' > build.gradle.kts
+          plugins {
+              id("com.android.application") version "8.5.2" apply false
+              id("org.jetbrains.kotlin.android") version "1.9.24" apply false
+          }
+          EOF
+
+          cat << 'EOF' > app/build.gradle.kts
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
+
+          android {
+              namespace = "com.example.iptvplayer"
+              compileSdk = 34
+
+              defaultConfig {
+                  applicationId = "com.example.iptvplayer"
+                  minSdk = 24
+                  targetSdk = 34
+                  versionCode = 1
+                  versionName = "1.0.0"
+              }
+
+              buildFeatures {
+                  compose = true
+              }
+
+              composeOptions {
+                  kotlinCompilerExtensionVersion = "1.5.14"
+              }
+
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+          }
+
+          dependencies {
+              val media3Version = "1.4.1"
+              implementation("androidx.media3:media3-exoplayer:$media3Version")
+              implementation("androidx.media3:media3-exoplayer-hls:$media3Version")
+              implementation("androidx.media3:media3-ui:$media3Version")
+              implementation("androidx.media3:media3-common:$media3Version")
+
+              implementation("androidx.activity:activity-compose:1.9.3")
+              implementation("androidx.compose.material3:material3:1.3.1")
+              implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+          }
+          EOF
+
           python3 - << 'PY'
-          import base64, os
+          import os
 
           kt_code = """package com.example.iptvplayer.ui
 
@@ -450,7 +528,6 @@ jobs:
           }
           """
 
-          # 10 boşlukluk YAML girintisini temizle
           cleaned = "\n".join(line[10:] if line.startswith("          ") else line for line in kt_code.splitlines()).strip() + "\n"
 
           for root, _, files in os.walk("app"):
@@ -459,7 +536,6 @@ jobs:
                       path = os.path.join(root, fn)
                       with open(path, "w", encoding="utf-8") as f:
                           f.write(cleaned)
-                      print("Updated:", path)
           PY
 
       - name: Build Debug APK
