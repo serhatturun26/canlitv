@@ -37,7 +37,6 @@ class PlayerActivity : AppCompatActivity() {
     private fun initPlayer(url: String) {
         if (url.isEmpty()) return
 
-        // Düşük bellek ve TV Box / düşük donanım için akıcı tampon ayarları
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
                 1500,
