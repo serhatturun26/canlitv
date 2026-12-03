@@ -6,7 +6,6 @@
     android:background="#0A0D14"
     android:padding="16dp">
 
-    <!-- Xtream Giriş Ekranı -->
     <LinearLayout
         android:id="@+id/loginContainer"
         android:layout_width="match_parent"
@@ -105,7 +104,6 @@
             android:textSize="13sp" />
     </LinearLayout>
 
-    <!-- Kanal / Film / Dizi Listesi Ekranı -->
     <LinearLayout
         android:id="@+id/browserContainer"
         android:layout_width="0dp"
