@@ -18,7 +18,6 @@ jobs:
         with:
           java-version: '17'
           distribution: 'temurin'
-          cache: 'gradle'
 
       - name: Generate gradlew if missing
         run: |
@@ -28,7 +27,9 @@ jobs:
           chmod +x gradlew
 
       - name: Assemble Debug APK
-        run: ./gradlew assembleDebug
+        run: |
+          set -o pipefail
+          ./gradlew assembleDebug --console=plain 2>&1 | grep -E "FAILURE:|Caused by:|error:|Could not|What went wrong|A problem occurred|Execution failed" -A 3 || ./gradlew assembleDebug --console=plain
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
