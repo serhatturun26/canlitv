@@ -21,18 +21,38 @@
         android:layout_height="wrap_content"
         android:padding="20dp">
 
-        <TextView
-            android:id="@+id/tvOverlayTitle"
+        <!-- Sol Üst: Geri Butonu + Kanal Başlığı -->
+        <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="start|center_vertical"
-            android:background="#B3000000"
-            android:paddingHorizontal="14dp"
-            android:paddingVertical="8dp"
-            android:textColor="#FFD600"
-            android:textSize="16sp"
-            android:textStyle="bold" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
+            <Button
+                android:id="@+id/btnBack"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginEnd="8dp"
+                android:backgroundTint="#CC1E1E1E"
+                android:text="← GERİ"
+                android:textColor="#FFD600"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvOverlayTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="#B3000000"
+                android:paddingHorizontal="14dp"
+                android:paddingVertical="8dp"
+                android:textColor="#FFD600"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- Sağ Üst: Ekran Oranı ve Kanal Listesi -->
         <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
