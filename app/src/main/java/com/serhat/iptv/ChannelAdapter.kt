@@ -9,6 +9,7 @@ import androidx.recyclerview.widget.RecyclerView
 
 class ChannelAdapter(
     private var channels: List<Channel>,
+    private var activeChannelIndex: Int = -1,
     private val onClick: (Channel) -> Unit
 ) : RecyclerView.Adapter<ChannelAdapter.ViewHolder>() {
 
@@ -24,16 +25,31 @@ class ChannelAdapter(
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         val item = channels[position]
-        holder.tvNum.text = item.num.toString()
+        val isActive = activeChannelIndex >= 0 && (item.num - 1) == activeChannelIndex
+
+        holder.tvNum.text = if (isActive) "▶ ${item.num}" else item.num.toString()
         holder.tvName.text = item.name
+
+        fun applyNormalStyle() {
+            if (isActive) {
+                holder.itemView.setBackgroundColor(Color.parseColor("#2B2600"))
+                holder.tvNum.setTextColor(Color.parseColor("#FFD600"))
+                holder.tvName.setTextColor(Color.parseColor("#FFD600"))
+            } else {
+                holder.itemView.setBackgroundColor(Color.parseColor("#1E1E1E"))
+                holder.tvNum.setTextColor(Color.parseColor("#FFD600"))
+                holder.tvName.setTextColor(Color.parseColor("#FFFFFF"))
+            }
+        }
+
+        applyNormalStyle()
 
         holder.itemView.setOnFocusChangeListener { v, hasFocus ->
             if (hasFocus) {
-                v.setBackgroundColor(Color.parseColor("#333333"))
+                v.setBackgroundColor(Color.parseColor("#3A3A3A"))
                 holder.tvName.setTextColor(Color.parseColor("#FFD600"))
             } else {
-                v.setBackgroundColor(Color.parseColor("#1E1E1E"))
-                holder.tvName.setTextColor(Color.parseColor("#FFFFFF"))
+                applyNormalStyle()
             }
         }
 
@@ -42,8 +58,9 @@ class ChannelAdapter(
 
     override fun getItemCount() = channels.size
 
-    fun updateList(newList: List<Channel>) {
+    fun updateList(newList: List<Channel>, activeIdx: Int = activeChannelIndex) {
         channels = newList
+        activeChannelIndex = activeIdx
         notifyDataSetChanged()
     }
 }
