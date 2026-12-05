@@ -11,20 +11,26 @@ import java.net.URLDecoder
 data class Channel(
     val num: Int,
     val name: String,
-    val streamUrl: String
+    val streamUrl: String,
+    val iconUrl: String = "",
+    val plot: String = "",
+    val metaInfo: String = ""
 )
 
 data class SeriesItem(
     val seriesId: Int,
-    val name: String
+    val name: String,
+    val coverUrl: String = "",
+    val plot: String = "",
+    val metaInfo: String = ""
 )
 
 object XtreamApi {
 
     private fun readUrlText(apiUrl: String): String {
         val connection = URL(apiUrl).openConnection() as HttpURLConnection
-        connection.connectTimeout = 10000
-        connection.readTimeout = 20000
+        connection.connectTimeout = 8000
+        connection.readTimeout = 15000
         connection.setRequestProperty("User-Agent", "FastIPTV/1.0")
         return connection.inputStream.bufferedReader().use { it.readText() }
     }
@@ -82,8 +88,9 @@ object XtreamApi {
                 val obj = jsonArray.getJSONObject(i)
                 val streamId = obj.optInt("stream_id")
                 val name = obj.optString("name", "Kanal ${i + 1}")
+                val icon = obj.optString("stream_icon", "")
                 val streamUrl = "$cleanServer/live/$user/$pass/$streamId.ts"
-                list.add(Channel(i + 1, name, streamUrl))
+                list.add(Channel(i + 1, name, streamUrl, iconUrl = icon))
             }
             list
         }
@@ -100,10 +107,38 @@ object XtreamApi {
                 val streamId = obj.optInt("stream_id")
                 val name = obj.optString("name", "Film ${i + 1}")
                 val ext = obj.optString("container_extension", "mp4").ifBlank { "mp4" }
+                val icon = obj.optString("stream_icon", "")
+                val plot = obj.optString("plot", "").ifBlank { obj.optString("description", "") }
+                val rating = obj.optString("rating", "")
+                val year = obj.optString("releasedate", "").ifBlank { obj.optString("year", "") }
+                val meta = listOfNotNull(
+                    year.takeIf { it.isNotBlank() }?.let { "Yıl: $it" },
+                    rating.takeIf { it.isNotBlank() && it != "0" }?.let { "Puan: $it" }
+                ).joinToString("  •  ")
                 val streamUrl = "$cleanServer/movie/$user/$pass/$streamId.$ext"
-                list.add(Channel(i + 1, name, streamUrl))
+                list.add(Channel(i + 1, name, streamUrl, iconUrl = icon, plot = plot, metaInfo = meta))
             }
             list
+        }
+
+    suspend fun fetchVodInfo(server: String, user: String, pass: String, vodId: String): Pair<String, String> =
+        withContext(Dispatchers.IO) {
+            try {
+                val cleanServer = server.trim().removeSuffix("/")
+                val apiUrl = "$cleanServer/player_api.php?username=$user&password=$pass&action=get_vod_info&vod_id=$vodId"
+                val root = JSONObject(readUrlText(apiUrl))
+                val info = root.optJSONObject("info") ?: return@withContext "" to ""
+                val plot = info.optString("plot", "").ifBlank { info.optString("description", "") }
+                val genre = info.optString("genre", "")
+                val duration = info.optString("duration", "")
+                val meta = listOfNotNull(
+                    genre.takeIf { it.isNotBlank() },
+                    duration.takeIf { it.isNotBlank() }
+                ).joinToString("  •  ")
+                plot to meta
+            } catch (_: Exception) {
+                "" to ""
+            }
         }
 
     suspend fun fetchSeriesList(server: String, user: String, pass: String): List<SeriesItem> =
@@ -117,22 +152,35 @@ object XtreamApi {
                 val obj = jsonArray.getJSONObject(i)
                 val seriesId = obj.optInt("series_id")
                 val name = obj.optString("name", "Dizi ${i + 1}")
-                list.add(SeriesItem(seriesId, name))
+                val cover = obj.optString("cover", "")
+                val plot = obj.optString("plot", "")
+                val rating = obj.optString("rating", "")
+                val genre = obj.optString("genre", "")
+                val meta = listOfNotNull(
+                    genre.takeIf { it.isNotBlank() },
+                    rating.takeIf { it.isNotBlank() && it != "0" }?.let { "Puan: $it" }
+                ).joinToString("  •  ")
+                list.add(SeriesItem(seriesId, name, coverUrl = cover, plot = plot, metaInfo = meta))
             }
             list
         }
 
-    suspend fun fetchSeriesEpisodes(
+    suspend fun fetchSeriesDetailsAndEpisodes(
         server: String,
         user: String,
         pass: String,
-        seriesId: Int
-    ): List<Channel> = withContext(Dispatchers.IO) {
+        series: SeriesItem
+    ): Pair<SeriesItem, List<Channel>> = withContext(Dispatchers.IO) {
         val cleanServer = server.trim().removeSuffix("/")
-        val apiUrl = "$cleanServer/player_api.php?username=$user&password=$pass&action=get_series_info&series_id=$seriesId"
+        val apiUrl = "$cleanServer/player_api.php?username=$user&password=$pass&action=get_series_info&series_id=${series.seriesId}"
         val root = JSONObject(readUrlText(apiUrl))
-        val episodesObj = root.optJSONObject("episodes") ?: return@withContext emptyList()
 
+        val info = root.optJSONObject("info")
+        val updatedPlot = info?.optString("plot", "")?.ifBlank { series.plot } ?: series.plot
+        val updatedCover = info?.optString("cover", "")?.ifBlank { series.coverUrl } ?: series.coverUrl
+        val updatedSeries = series.copy(plot = updatedPlot, coverUrl = updatedCover)
+
+        val episodesObj = root.optJSONObject("episodes") ?: return@withContext updatedSeries to emptyList()
         val list = ArrayList<Channel>()
         val seasonKeys = episodesObj.keys().asSequence().toList().sorted()
         var counter = 1
@@ -145,13 +193,25 @@ object XtreamApi {
                 if (id.isBlank()) continue
                 val ext = ep.optString("container_extension", "mp4").ifBlank { "mp4" }
                 val epTitle = ep.optString("title", "Bölüm ${i + 1}")
+                val epInfo = ep.optJSONObject("info")
+                val epPlot = epInfo?.optString("plot", "").orEmpty().ifBlank { updatedPlot }
+                val epThumb = epInfo?.optString("movie_image", "").orEmpty().ifBlank { updatedCover }
                 val label = "S${season.padStart(2, '0')}E${(i + 1).toString().padStart(2, '0')} - $epTitle"
                 val streamUrl = "$cleanServer/series/$user/$pass/$id.$ext"
-                list.add(Channel(counter, label, streamUrl))
+                list.add(
+                    Channel(
+                        num = counter,
+                        name = label,
+                        streamUrl = streamUrl,
+                        iconUrl = epThumb,
+                        plot = epPlot,
+                        metaInfo = updatedSeries.metaInfo
+                    )
+                )
                 counter++
             }
         }
-        list
+        updatedSeries to list
     }
 
     suspend fun fetchM3uPlaylist(m3uUrl: String): List<Channel> =
@@ -159,6 +219,7 @@ object XtreamApi {
             val lines = readUrlText(m3uUrl.trim()).lines()
             val list = ArrayList<Channel>()
             var pendingName: String? = null
+            var pendingLogo: String = ""
             var counter = 1
 
             for (rawLine in lines) {
@@ -166,6 +227,9 @@ object XtreamApi {
                 if (line.isEmpty()) continue
 
                 if (line.startsWith("#EXTINF:", ignoreCase = true)) {
+                    val logoMatch = Regex("""tvg-logo="([^"]*)"""").find(line)
+                    pendingLogo = logoMatch?.groupValues?.getOrNull(1).orEmpty()
+
                     val commaIdx = line.lastIndexOf(',')
                     pendingName = if (commaIdx != -1 && commaIdx + 1 < line.length) {
                         line.substring(commaIdx + 1).trim()
@@ -174,9 +238,10 @@ object XtreamApi {
                     }
                 } else if (!line.startsWith("#")) {
                     val title = pendingName ?: "Kanal $counter"
-                    list.add(Channel(counter, title, line))
+                    list.add(Channel(counter, title, line, iconUrl = pendingLogo))
                     counter++
                     pendingName = null
+                    pendingLogo = ""
                 }
             }
             list
