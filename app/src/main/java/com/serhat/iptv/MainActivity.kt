@@ -38,10 +38,10 @@ class MainActivity : AppCompatActivity() {
 
             adapter = ChannelAdapter(emptyList()) { selectedChannel ->
                 try {
-                    val index = allChannels.indexOf(selectedChannel).coerceAtLeast(0)
+                    val sourceList = if (allChannels.isNotEmpty()) allChannels else listOf(selectedChannel)
+                    ChannelStore.channels = sourceList
+                    val index = sourceList.indexOf(selectedChannel).coerceAtLeast(0)
                     val intent = Intent(this, PlayerActivity::class.java).apply {
-                        putStringArrayListExtra("URLS", ArrayList(allChannels.map { it.streamUrl }))
-                        putStringArrayListExtra("NAMES", ArrayList(allChannels.map { it.name }))
                         putExtra("INDEX", index)
                     }
                     startActivity(intent)
@@ -59,6 +59,7 @@ class MainActivity : AppCompatActivity() {
                 lifecycleScope.launch {
                     try {
                         allChannels = XtreamApi.fetchLiveStreams(server, user, pass)
+                        ChannelStore.channels = allChannels
                         adapter.updateList(allChannels)
                         loginPanel.visibility = View.GONE
                         etSearch.visibility = View.VISIBLE
