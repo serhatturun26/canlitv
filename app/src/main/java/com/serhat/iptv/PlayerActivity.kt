@@ -6,60 +6,68 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.media3.common.MediaItem
-import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 
 class PlayerActivity : AppCompatActivity() {
 
     private var player: ExoPlayer? = null
-    private lateinit var urls: ArrayList<String>
-    private lateinit var names: ArrayList<String>
+    private var channels: List<Channel> = emptyList()
     private var currentIndex = 0
-    private lateinit var tvOverlayTitle: TextView
+    private var tvOverlayTitle: TextView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         try {
             setContentView(R.layout.activity_player)
 
-            urls = intent.getStringArrayListExtra("URLS") ?: arrayListOf()
-            names = intent.getStringArrayListExtra("NAMES") ?: arrayListOf()
+            channels = ChannelStore.channels
             currentIndex = intent.getIntExtra("INDEX", 0)
             tvOverlayTitle = findViewById(R.id.tvOverlayTitle)
 
-            if (urls.isEmpty()) {
-                Toast.makeText(this, "Yayın listesi boş", Toast.LENGTH_SHORT).show()
+            if (channels.isEmpty()) {
+                Toast.makeText(this, "Kanal listesi bulunamadı", Toast.LENGTH_SHORT).show()
                 finish()
                 return
             }
 
-            val loadControl = DefaultLoadControl.Builder()
-                .setBufferDurationsMs(1500, 10000, 500, 1000)
-                .build()
+            val exoPlayer = ExoPlayer.Builder(this).build().apply {
+                addListener(object : Player.Listener {
+                    override fun onPlayerError(error: PlaybackException) {
+                        Toast.makeText(
+                            this@PlayerActivity,
+                            "Yayın hatası: ${error.errorCodeName}",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                })
+            }
 
-            player = ExoPlayer.Builder(this)
-                .setLoadControl(loadControl)
-                .build()
-
-            findViewById<PlayerView>(R.id.playerView).player = player
+            player = exoPlayer
+            findViewById<PlayerView>(R.id.playerView)?.player = exoPlayer
             playChannel(currentIndex)
         } catch (e: Exception) {
-            Toast.makeText(this, "Oynatıcı hatası: ${e.message}", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Oynatıcı başlatılamadı: ${e.message}", Toast.LENGTH_LONG).show()
             finish()
         }
     }
 
     private fun playChannel(index: Int) {
-        if (urls.isEmpty()) return
-        currentIndex = ((index % urls.size) + urls.size) % urls.size
-        val title = names.getOrNull(currentIndex) ?: "Kanal ${currentIndex + 1}"
-        tvOverlayTitle.text = "${currentIndex + 1}. $title"
+        if (channels.isEmpty()) return
+        try {
+            currentIndex = ((index % channels.size) + channels.size) % channels.size
+            val ch = channels[currentIndex]
+            tvOverlayTitle?.text = "${currentIndex + 1}. ${ch.name}"
 
-        val mediaItem = MediaItem.fromUri(urls[currentIndex])
-        player?.setMediaItem(mediaItem)
-        player?.prepare()
-        player?.playWhenReady = true
+            val mediaItem = MediaItem.fromUri(ch.streamUrl)
+            player?.setMediaItem(mediaItem)
+            player?.prepare()
+            player?.playWhenReady = true
+        } catch (e: Exception) {
+            Toast.makeText(this, "Kanal açılamadı: ${e.message}", Toast.LENGTH_SHORT).show()
+        }
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
