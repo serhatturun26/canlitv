@@ -36,11 +36,12 @@ class MainActivity : AppCompatActivity() {
             etUsername.setText(prefs.getString("user", ""))
             etPassword.setText(prefs.getString("pass", ""))
 
-            adapter = ChannelAdapter(emptyList()) { selectedChannel ->
+            adapter = ChannelAdapter(emptyList(), ChannelStore.activeIndex) { selectedChannel ->
                 try {
                     val sourceList = if (allChannels.isNotEmpty()) allChannels else listOf(selectedChannel)
                     ChannelStore.channels = sourceList
                     val index = sourceList.indexOf(selectedChannel).coerceAtLeast(0)
+                    ChannelStore.activeIndex = index
                     val intent = Intent(this, PlayerActivity::class.java).apply {
                         putExtra("INDEX", index)
                     }
@@ -60,7 +61,7 @@ class MainActivity : AppCompatActivity() {
                     try {
                         allChannels = XtreamApi.fetchLiveStreams(server, user, pass)
                         ChannelStore.channels = allChannels
-                        adapter.updateList(allChannels)
+                        adapter.updateList(allChannels, ChannelStore.activeIndex)
                         loginPanel.visibility = View.GONE
                         etSearch.visibility = View.VISIBLE
                         rvChannels.requestFocus()
@@ -89,13 +90,20 @@ class MainActivity : AppCompatActivity() {
                 override fun afterTextChanged(s: Editable?) {
                     val query = s?.toString()?.lowercase().orEmpty()
                     val filtered = allChannels.filter { it.name.lowercase().contains(query) }
-                    adapter.updateList(filtered)
+                    adapter.updateList(filtered, ChannelStore.activeIndex)
                 }
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
             })
         } catch (e: Exception) {
             Toast.makeText(this, "Başlatma hatası: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::adapter.isInitialized && allChannels.isNotEmpty()) {
+            adapter.updateList(allChannels, ChannelStore.activeIndex)
         }
     }
 }
