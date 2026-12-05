@@ -8,16 +8,19 @@ import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
+import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import coil.load
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.MultiFormatWriter
 import kotlinx.coroutines.launch
@@ -43,6 +46,9 @@ class MainActivity : AppCompatActivity() {
     private var displayedSeries: List<SeriesItem> = emptyList()
     private var isShowingSeriesItems = false
 
+    private var selectedMovie: Channel? = null
+    private var selectedSeriesItem: SeriesItem? = null
+
     private lateinit var adapter: ChannelAdapter
 
     private lateinit var etServer: EditText
@@ -55,6 +61,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnTabMovies: Button
     private lateinit var btnTabSeries: Button
     private lateinit var btnBackToSeries: Button
+    private lateinit var detailCard: LinearLayout
+    private lateinit var ivDetailCover: ImageView
+    private lateinit var tvDetailTitle: TextView
+    private lateinit var tvDetailMeta: TextView
+    private lateinit var tvDetailPlot: TextView
+    private lateinit var btnDetailAction: Button
+    private lateinit var btnDetailClose: Button
     private lateinit var etSearch: EditText
     private lateinit var rvChannels: RecyclerView
     private lateinit var loginPanel: LinearLayout
@@ -80,6 +93,13 @@ class MainActivity : AppCompatActivity() {
             btnTabMovies = findViewById(R.id.btnTabMovies)
             btnTabSeries = findViewById(R.id.btnTabSeries)
             btnBackToSeries = findViewById(R.id.btnBackToSeries)
+            detailCard = findViewById(R.id.detailCard)
+            ivDetailCover = findViewById(R.id.ivDetailCover)
+            tvDetailTitle = findViewById(R.id.tvDetailTitle)
+            tvDetailMeta = findViewById(R.id.tvDetailMeta)
+            tvDetailPlot = findViewById(R.id.tvDetailPlot)
+            btnDetailAction = findViewById(R.id.btnDetailAction)
+            btnDetailClose = findViewById(R.id.btnDetailClose)
             etSearch = findViewById(R.id.etSearch)
             rvChannels = findViewById(R.id.rvChannels)
             loginPanel = findViewById(R.id.loginPanel)
@@ -99,18 +119,7 @@ class MainActivity : AppCompatActivity() {
             remoteServer.start()
 
             adapter = ChannelAdapter(emptyList(), ChannelStore.activeIndex) { selectedChannel ->
-                try {
-                    val sourceList = if (displayedPlayables.isNotEmpty()) displayedPlayables else listOf(selectedChannel)
-                    ChannelStore.channels = sourceList
-                    val index = sourceList.indexOf(selectedChannel).coerceAtLeast(0)
-                    ChannelStore.activeIndex = index
-                    val intent = Intent(this, PlayerActivity::class.java).apply {
-                        putExtra("INDEX", index)
-                    }
-                    startActivity(intent)
-                } catch (e: Exception) {
-                    Toast.makeText(this, "Oynatıcı açılamadı: ${e.message}", Toast.LENGTH_LONG).show()
-                }
+                handlePlayableClick(selectedChannel)
             }
 
             rvChannels.layoutManager = LinearLayoutManager(this)
@@ -162,15 +171,36 @@ class MainActivity : AppCompatActivity() {
             btnTabSeries.setOnClickListener { selectSection(Section.SERIES) }
 
             btnBackToSeries.setOnClickListener {
-                seriesViewMode = SeriesViewMode.SERIES_LIST
-                btnBackToSeries.visibility = View.GONE
-                etSearch.setText("")
-                showSeriesList(allSeries)
+                returnToSeriesList()
+            }
+
+            btnDetailClose.setOnClickListener {
+                detailCard.visibility = View.GONE
+                selectedMovie = null
+                selectedSeriesItem = null
+            }
+
+            btnDetailAction.setOnClickListener {
+                val movie = selectedMovie
+                val series = selectedSeriesItem
+                if (movie != null) {
+                    openPlayerWithList(movieChannels, movie)
+                } else if (series != null) {
+                    detailCard.visibility = View.GONE
+                    loadEpisodesForSeries(series)
+                }
+            }
+
+            etSearch.setOnClickListener { focusSearchAndShowKeyboard() }
+            etSearch.setOnFocusChangeListener { _, hasFocus ->
+                if (hasFocus) {
+                    showKeyboardForSearch()
+                }
             }
 
             etSearch.addTextChangedListener(object : TextWatcher {
                 override fun afterTextChanged(s: Editable?) {
-                    val query = s?.toString()?.lowercase().orEmpty()
+                    val query = s?.toString()?.trim()?.lowercase().orEmpty()
                     if (currentSection == Section.SERIES && seriesViewMode == SeriesViewMode.SERIES_LIST) {
                         val filteredSeries = if (query.isEmpty()) {
                             allSeries
@@ -195,8 +225,137 @@ class MainActivity : AppCompatActivity() {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
             })
+
+            onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    if (detailCard.visibility == View.VISIBLE) {
+                        detailCard.visibility = View.GONE
+                        selectedMovie = null
+                        selectedSeriesItem = null
+                    } else if (currentSection == Section.SERIES && seriesViewMode == SeriesViewMode.EPISODES_LIST) {
+                        returnToSeriesList()
+                    } else {
+                        isEnabled = false
+                        onBackPressedDispatcher.onBackPressed()
+                    }
+                }
+            })
         } catch (e: Exception) {
             Toast.makeText(this, "Başlatma hatası: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun focusSearchAndShowKeyboard() {
+        etSearch.isFocusable = true
+        etSearch.isFocusableInTouchMode = true
+        etSearch.requestFocus()
+        showKeyboardForSearch()
+    }
+
+    private fun showKeyboardForSearch() {
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.showSoftInput(etSearch, InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    private fun returnToSeriesList() {
+        seriesViewMode = SeriesViewMode.SERIES_LIST
+        btnBackToSeries.visibility = View.GONE
+        detailCard.visibility = View.GONE
+        selectedMovie = null
+        selectedSeriesItem = null
+        etSearch.setText("")
+        showSeriesList(allSeries)
+    }
+
+    private fun handlePlayableClick(selectedChannel: Channel) {
+        if (currentSection == Section.MOVIES) {
+            showMovieDetail(selectedChannel)
+        } else {
+            openPlayerWithList(displayedPlayables, selectedChannel)
+        }
+    }
+
+    private fun showMovieDetail(movie: Channel) {
+        selectedMovie = movie
+        selectedSeriesItem = null
+        detailCard.visibility = View.VISIBLE
+        tvDetailTitle.text = movie.name
+
+        if (movie.metaInfo.isNotBlank()) {
+            tvDetailMeta.text = movie.metaInfo
+            tvDetailMeta.visibility = View.VISIBLE
+        } else {
+            tvDetailMeta.visibility = View.GONE
+        }
+
+        tvDetailPlot.text = if (movie.plot.isNotBlank()) movie.plot else "Bu film için açıklama bulunmuyor."
+        btnDetailAction.text = "FİLMİ İZLE"
+
+        if (movie.iconUrl.isNotBlank()) {
+            ivDetailCover.visibility = View.VISIBLE
+            ivDetailCover.load(movie.iconUrl) { crossfade(true) }
+        } else {
+            ivDetailCover.visibility = View.GONE
+        }
+
+        if (movie.plot.isBlank() && currentServer.isNotEmpty()) {
+            val streamId = movie.streamUrl.substringAfterLast("/").substringBeforeLast(".")
+            lifecycleScope.launch {
+                val (fetchedPlot, fetchedMeta) = XtreamApi.fetchVodInfo(
+                    currentServer, currentUser, currentPass, streamId
+                )
+                if (selectedMovie?.streamUrl == movie.streamUrl) {
+                    if (fetchedPlot.isNotBlank()) {
+                        tvDetailPlot.text = fetchedPlot
+                        selectedMovie = selectedMovie?.copy(plot = fetchedPlot)
+                    }
+                    if (fetchedMeta.isNotBlank()) {
+                        tvDetailMeta.text = fetchedMeta
+                        tvDetailMeta.visibility = View.VISIBLE
+                    }
+                }
+            }
+        }
+    }
+
+    private fun showSeriesDetail(series: SeriesItem) {
+        selectedSeriesItem = series
+        selectedMovie = null
+        detailCard.visibility = View.VISIBLE
+        tvDetailTitle.text = series.name
+
+        if (series.metaInfo.isNotBlank()) {
+            tvDetailMeta.text = series.metaInfo
+            tvDetailMeta.visibility = View.VISIBLE
+        } else {
+            tvDetailMeta.visibility = View.GONE
+        }
+
+        tvDetailPlot.text = if (series.plot.isNotBlank()) series.plot else "Bu dizi için açıklama bulunmuyor."
+        btnDetailAction.text = "BÖLÜMLERİ AÇ"
+
+        if (series.coverUrl.isNotBlank()) {
+            ivDetailCover.visibility = View.VISIBLE
+            ivDetailCover.load(series.coverUrl) { crossfade(true) }
+        } else {
+            ivDetailCover.visibility = View.GONE
+        }
+    }
+
+    private fun openPlayerWithList(source: List<Channel>, selectedChannel: Channel) {
+        try {
+            val listToPlay = if (source.isNotEmpty()) source else listOf(selectedChannel)
+            ChannelStore.channels = listToPlay
+            val index = listToPlay.indexOf(selectedChannel).coerceAtLeast(0)
+            if (currentSection == Section.LIVE) {
+                ChannelStore.activeIndex = index
+            }
+            val intent = Intent(this, PlayerActivity::class.java).apply {
+                putExtra("INDEX", index)
+            }
+            startActivity(intent)
+        } catch (e: Exception) {
+            Toast.makeText(this, "Oynatıcı açılamadı: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -218,6 +377,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun selectSection(section: Section) {
         currentSection = section
+        detailCard.visibility = View.GONE
+        selectedMovie = null
+        selectedSeriesItem = null
         updateTabStyles()
         etSearch.setText("")
 
@@ -228,10 +390,10 @@ class MainActivity : AppCompatActivity() {
             }
             Section.MOVIES -> {
                 btnBackToSeries.visibility = View.GONE
-                if (movieChannels.isEmpty() && currentServer.isNotEmpty()) {
-                    loadMoviesOnly()
-                } else {
+                if (movieChannels.isNotEmpty()) {
                     showPlayableList(movieChannels, highlightActive = false)
+                } else if (currentServer.isNotEmpty()) {
+                    loadMoviesOnly()
                 }
             }
             Section.SERIES -> {
@@ -241,10 +403,10 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     seriesViewMode = SeriesViewMode.SERIES_LIST
                     btnBackToSeries.visibility = View.GONE
-                    if (allSeries.isEmpty() && currentServer.isNotEmpty()) {
-                        loadSeriesOnly()
-                    } else {
+                    if (allSeries.isNotEmpty()) {
                         showSeriesList(allSeries)
+                    } else if (currentServer.isNotEmpty()) {
+                        loadSeriesOnly()
                     }
                 }
             }
@@ -256,20 +418,7 @@ class MainActivity : AppCompatActivity() {
         displayedPlayables = list
         val activeIdx = if (highlightActive) ChannelStore.activeIndex else -1
         adapter = ChannelAdapter(list, activeIdx) { selectedChannel ->
-            try {
-                val sourceList = if (displayedPlayables.isNotEmpty()) displayedPlayables else listOf(selectedChannel)
-                ChannelStore.channels = sourceList
-                val index = sourceList.indexOf(selectedChannel).coerceAtLeast(0)
-                if (highlightActive) {
-                    ChannelStore.activeIndex = index
-                }
-                val intent = Intent(this, PlayerActivity::class.java).apply {
-                    putExtra("INDEX", index)
-                }
-                startActivity(intent)
-            } catch (e: Exception) {
-                Toast.makeText(this, "Oynatıcı açılamadı: ${e.message}", Toast.LENGTH_LONG).show()
-            }
+            handlePlayableClick(selectedChannel)
         }
         rvChannels.adapter = adapter
     }
@@ -278,12 +427,19 @@ class MainActivity : AppCompatActivity() {
         isShowingSeriesItems = true
         displayedSeries = seriesList
         val mappedAsRows = seriesList.mapIndexed { idx, s ->
-            Channel(idx + 1, "📺 ${s.name}", "")
+            Channel(
+                num = idx + 1,
+                name = s.name,
+                streamUrl = "",
+                iconUrl = s.coverUrl,
+                plot = s.plot,
+                metaInfo = s.metaInfo
+            )
         }
         adapter = ChannelAdapter(mappedAsRows, -1) { clickedRow ->
             val idx = clickedRow.num - 1
             val chosenSeries = displayedSeries.getOrNull(idx) ?: return@ChannelAdapter
-            loadEpisodesForSeries(chosenSeries)
+            showSeriesDetail(chosenSeries)
         }
         rvChannels.adapter = adapter
     }
@@ -292,6 +448,9 @@ class MainActivity : AppCompatActivity() {
         currentServer = server
         currentUser = user
         currentPass = pass
+        movieChannels = emptyList()
+        allSeries = emptyList()
+        currentEpisodes = emptyList()
         btnLoad.isEnabled = false
         btnLoad.text = "YÜKLENİYOR..."
         lifecycleScope.launch {
@@ -302,10 +461,10 @@ class MainActivity : AppCompatActivity() {
                 updateTabStyles()
                 tabBar.visibility = View.VISIBLE
                 btnBackToSeries.visibility = View.GONE
+                detailCard.visibility = View.GONE
                 loginPanel.visibility = View.GONE
                 etSearch.visibility = View.VISIBLE
                 showPlayableList(liveChannels, highlightActive = true)
-                rvChannels.requestFocus()
             } catch (e: Exception) {
                 Toast.makeText(this@MainActivity, "Hata: ${e.message}", Toast.LENGTH_LONG).show()
             } finally {
@@ -347,7 +506,15 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 Toast.makeText(this@MainActivity, "${series.name} bölümleri yükleniyor...", Toast.LENGTH_SHORT).show()
-                val episodes = XtreamApi.fetchSeriesEpisodes(currentServer, currentUser, currentPass, series.seriesId)
+                val (updatedSeries, episodes) = XtreamApi.fetchSeriesDetailsAndEpisodes(
+                    currentServer, currentUser, currentPass, series
+                )
+                val seriesIdx = allSeries.indexOfFirst { it.seriesId == series.seriesId }
+                if (seriesIdx >= 0) {
+                    val mutable = allSeries.toMutableList()
+                    mutable[seriesIdx] = updatedSeries
+                    allSeries = mutable
+                }
                 if (episodes.isEmpty()) {
                     Toast.makeText(this@MainActivity, "Bu dizide bölüm bulunamadı", Toast.LENGTH_SHORT).show()
                     return@launch
@@ -374,10 +541,10 @@ class MainActivity : AppCompatActivity() {
                 updateTabStyles()
                 tabBar.visibility = View.VISIBLE
                 btnBackToSeries.visibility = View.GONE
+                detailCard.visibility = View.GONE
                 loginPanel.visibility = View.GONE
                 etSearch.visibility = View.VISIBLE
                 showPlayableList(liveChannels, highlightActive = true)
-                rvChannels.requestFocus()
             } catch (e: Exception) {
                 Toast.makeText(this@MainActivity, "M3U Hatası: ${e.message}", Toast.LENGTH_LONG).show()
             } finally {
