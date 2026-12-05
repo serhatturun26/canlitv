@@ -15,14 +15,32 @@
         android:padding="16dp"
         android:layout_marginBottom="12dp">
 
-        <TextView
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="XTREAM CODES BAĞLANTISI"
-            android:textColor="#FFD600"
-            android:textStyle="bold"
-            android:textSize="16sp"
-            android:layout_marginBottom="12dp" />
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginBottom="12dp">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="XTREAM / M3U8 GİRİŞ"
+                android:textColor="#FFD600"
+                android:textStyle="bold"
+                android:textSize="16sp" />
+
+            <Button
+                android:id="@+id/btnScanQr"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:text="QR OKUT"
+                android:backgroundTint="#2A2A2A"
+                android:textColor="#FFD600"
+                android:textStyle="bold"
+                android:textSize="12sp" />
+        </LinearLayout>
 
         <EditText
             android:id="@+id/etServer"
@@ -41,7 +59,7 @@
             android:layout_height="wrap_content"
             android:orientation="horizontal"
             android:weightSum="2"
-            android:layout_marginBottom="12dp">
+            android:layout_marginBottom="8dp">
 
             <EditText
                 android:id="@+id/etUsername"
@@ -69,6 +87,18 @@
                 android:singleLine="true"
                 android:layout_marginStart="6dp" />
         </LinearLayout>
+
+        <EditText
+            android:id="@+id/etM3uUrl"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:hint="veya M3U / M3U8 URL (http://.../liste.m3u8)"
+            android:textColor="#FFFFFF"
+            android:textColorHint="#888888"
+            android:background="#2A2A2A"
+            android:paddingHorizontal="12dp"
+            android:singleLine="true"
+            android:layout_marginBottom="12dp" />
 
         <Button
             android:id="@+id/btnLoad"
