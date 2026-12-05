@@ -42,7 +42,6 @@
                 android:textSize="12sp" />
         </LinearLayout>
 
-        <!-- Telefondan Okutulan QR Kod Kutusu -->
         <LinearLayout
             android:id="@+id/qrBox"
             android:layout_width="match_parent"
@@ -141,11 +140,71 @@
             android:textStyle="bold" />
     </LinearLayout>
 
+    <!-- Canlı TV / Filmler / Diziler Sekmeleri -->
+    <LinearLayout
+        android:id="@+id/tabBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:weightSum="3"
+        android:visibility="gone"
+        android:layout_marginBottom="8dp">
+
+        <Button
+            android:id="@+id/btnTabLive"
+            android:layout_width="0dp"
+            android:layout_height="44dp"
+            android:layout_weight="1"
+            android:layout_marginEnd="4dp"
+            android:text="CANLI TV"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:backgroundTint="#FFD600"
+            android:textColor="#000000" />
+
+        <Button
+            android:id="@+id/btnTabMovies"
+            android:layout_width="0dp"
+            android:layout_height="44dp"
+            android:layout_weight="1"
+            android:layout_marginHorizontal="4dp"
+            android:text="FİLMLER"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:backgroundTint="#252525"
+            android:textColor="#FFFFFF" />
+
+        <Button
+            android:id="@+id/btnTabSeries"
+            android:layout_width="0dp"
+            android:layout_height="44dp"
+            android:layout_weight="1"
+            android:layout_marginStart="4dp"
+            android:text="DİZİLER"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:backgroundTint="#252525"
+            android:textColor="#FFFFFF" />
+    </LinearLayout>
+
+    <!-- Dizi Bölümleri Görünümündeyken Dizi Listesine Dönüş Butonu -->
+    <Button
+        android:id="@+id/btnBackToSeries"
+        android:layout_width="match_parent"
+        android:layout_height="42dp"
+        android:text="← DİZİ LİSTESİNE DÖN"
+        android:backgroundTint="#2A2A2A"
+        android:textColor="#FFD600"
+        android:textStyle="bold"
+        android:textSize="12sp"
+        android:visibility="gone"
+        android:layout_marginBottom="8dp" />
+
     <EditText
         android:id="@+id/etSearch"
         android:layout_width="match_parent"
         android:layout_height="44dp"
-        android:hint="Kanal ara..."
+        android:hint="Ara..."
         android:textColor="#FFFFFF"
         android:textColorHint="#888888"
         android:background="#1E1E1E"
