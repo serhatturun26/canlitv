@@ -1,12 +1,15 @@
 package com.serhat.iptv
 
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.KeyEvent
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -31,8 +34,18 @@ class PlayerActivity : AppCompatActivity() {
     private var channels: List<Channel> = emptyList()
     private var currentIndex = 0
     private var tvOverlayTitle: TextView? = null
+    private var topOverlayBar: FrameLayout? = null
     private var channelDrawer: LinearLayout? = null
+    private var rvDrawer: RecyclerView? = null
+    private var drawerAdapter: ChannelAdapter? = null
     private var isFillScreen = false
+
+    private val overlayHandler = Handler(Looper.getMainLooper())
+    private val hideOverlayRunnable = Runnable {
+        if (channelDrawer?.visibility != View.VISIBLE) {
+            topOverlayBar?.visibility = View.GONE
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -43,6 +56,7 @@ class PlayerActivity : AppCompatActivity() {
             channels = ChannelStore.channels
             currentIndex = intent.getIntExtra("INDEX", 0)
             tvOverlayTitle = findViewById(R.id.tvOverlayTitle)
+            topOverlayBar = findViewById(R.id.topOverlayBar)
             playerView = findViewById(R.id.playerView)
             channelDrawer = findViewById(R.id.channelDrawer)
 
@@ -75,6 +89,7 @@ class PlayerActivity : AppCompatActivity() {
                 override fun handleOnBackPressed() {
                     if (channelDrawer?.visibility == View.VISIBLE) {
                         channelDrawer?.visibility = View.GONE
+                        scheduleOverlayHide()
                     } else {
                         isEnabled = false
                         onBackPressedDispatcher.onBackPressed()
@@ -85,6 +100,16 @@ class PlayerActivity : AppCompatActivity() {
             Toast.makeText(this, "Oynatıcı başlatılamadı: ${e.message}", Toast.LENGTH_LONG).show()
             finish()
         }
+    }
+
+    private fun showOverlayTemporarily() {
+        topOverlayBar?.visibility = View.VISIBLE
+        scheduleOverlayHide()
+    }
+
+    private fun scheduleOverlayHide() {
+        overlayHandler.removeCallbacks(hideOverlayRunnable)
+        overlayHandler.postDelayed(hideOverlayRunnable, 4000L)
     }
 
     private fun enableImmersiveMode() {
@@ -99,9 +124,30 @@ class PlayerActivity : AppCompatActivity() {
         val btnChannelList = findViewById<Button>(R.id.btnChannelList)
         val btnAspectRatio = findViewById<Button>(R.id.btnAspectRatio)
 
+        playerView?.setOnClickListener {
+            if (channelDrawer?.visibility == View.VISIBLE) {
+                channelDrawer?.visibility = View.GONE
+                scheduleOverlayHide()
+            } else if (topOverlayBar?.visibility == View.VISIBLE) {
+                topOverlayBar?.visibility = View.GONE
+                overlayHandler.removeCallbacks(hideOverlayRunnable)
+            } else {
+                showOverlayTemporarily()
+            }
+        }
+
         btnChannelList?.setOnClickListener {
             val drawer = channelDrawer ?: return@setOnClickListener
-            drawer.visibility = if (drawer.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            if (drawer.visibility == View.VISIBLE) {
+                drawer.visibility = View.GONE
+                scheduleOverlayHide()
+            } else {
+                drawer.visibility = View.VISIBLE
+                topOverlayBar?.visibility = View.VISIBLE
+                overlayHandler.removeCallbacks(hideOverlayRunnable)
+                drawerAdapter?.updateList(channels, currentIndex)
+                rvDrawer?.scrollToPosition(currentIndex)
+            }
         }
 
         btnAspectRatio?.setOnClickListener {
@@ -113,23 +159,25 @@ class PlayerActivity : AppCompatActivity() {
                 playerView?.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                 btnAspectRatio.text = "ORAN: SIĞDIR"
             }
+            showOverlayTemporarily()
         }
     }
 
     private fun setupChannelDrawer() {
-        val rvDrawer = findViewById<RecyclerView>(R.id.rvDrawerChannels) ?: return
+        rvDrawer = findViewById(R.id.rvDrawerChannels)
         val etSearch = findViewById<EditText>(R.id.etDrawerSearch)
 
-        val drawerAdapter = ChannelAdapter(channels) { selected ->
+        drawerAdapter = ChannelAdapter(channels, currentIndex) { selected ->
             val realIndex = channels.indexOf(selected)
             if (realIndex >= 0) {
                 playChannel(realIndex)
             }
             channelDrawer?.visibility = View.GONE
+            scheduleOverlayHide()
         }
 
-        rvDrawer.layoutManager = LinearLayoutManager(this)
-        rvDrawer.adapter = drawerAdapter
+        rvDrawer?.layoutManager = LinearLayoutManager(this)
+        rvDrawer?.adapter = drawerAdapter
 
         etSearch?.addTextChangedListener(object : TextWatcher {
             override fun afterTextChanged(s: Editable?) {
@@ -139,7 +187,7 @@ class PlayerActivity : AppCompatActivity() {
                 } else {
                     channels.filter { it.name.lowercase().contains(query) }
                 }
-                drawerAdapter.updateList(filtered)
+                drawerAdapter?.updateList(filtered, currentIndex)
             }
 
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -151,13 +199,16 @@ class PlayerActivity : AppCompatActivity() {
         if (channels.isEmpty()) return
         try {
             currentIndex = ((index % channels.size) + channels.size) % channels.size
+            ChannelStore.activeIndex = currentIndex
             val ch = channels[currentIndex]
             tvOverlayTitle?.text = "${currentIndex + 1}. ${ch.name}"
+            drawerAdapter?.updateList(channels, currentIndex)
 
             val mediaItem = MediaItem.fromUri(ch.streamUrl)
             player?.setMediaItem(mediaItem)
             player?.prepare()
             player?.playWhenReady = true
+            showOverlayTemporarily()
         } catch (e: Exception) {
             Toast.makeText(this, "Kanal açılamadı: ${e.message}", Toast.LENGTH_SHORT).show()
         }
@@ -186,6 +237,7 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        overlayHandler.removeCallbacks(hideOverlayRunnable)
         player?.release()
         player = null
     }
