@@ -88,8 +88,7 @@ class PlayerActivity : AppCompatActivity() {
             onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
                     if (channelDrawer?.visibility == View.VISIBLE) {
-                        channelDrawer?.visibility = View.GONE
-                        scheduleOverlayHide()
+                        closeChannelDrawer()
                     } else {
                         isEnabled = false
                         onBackPressedDispatcher.onBackPressed()
@@ -100,6 +99,23 @@ class PlayerActivity : AppCompatActivity() {
             Toast.makeText(this, "Oynatıcı başlatılamadı: ${e.message}", Toast.LENGTH_LONG).show()
             finish()
         }
+    }
+
+    private fun openChannelDrawer() {
+        channelDrawer?.visibility = View.VISIBLE
+        topOverlayBar?.visibility = View.VISIBLE
+        overlayHandler.removeCallbacks(hideOverlayRunnable)
+        drawerAdapter?.updateList(channels, currentIndex)
+        rvDrawer?.scrollToPosition(currentIndex)
+        rvDrawer?.post {
+            rvDrawer?.findViewHolderForAdapterPosition(currentIndex)?.itemView?.requestFocus()
+                ?: rvDrawer?.requestFocus()
+        }
+    }
+
+    private fun closeChannelDrawer() {
+        channelDrawer?.visibility = View.GONE
+        scheduleOverlayHide()
     }
 
     private fun showOverlayTemporarily() {
@@ -126,8 +142,7 @@ class PlayerActivity : AppCompatActivity() {
 
         playerView?.setOnClickListener {
             if (channelDrawer?.visibility == View.VISIBLE) {
-                channelDrawer?.visibility = View.GONE
-                scheduleOverlayHide()
+                closeChannelDrawer()
             } else if (topOverlayBar?.visibility == View.VISIBLE) {
                 topOverlayBar?.visibility = View.GONE
                 overlayHandler.removeCallbacks(hideOverlayRunnable)
@@ -137,16 +152,10 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         btnChannelList?.setOnClickListener {
-            val drawer = channelDrawer ?: return@setOnClickListener
-            if (drawer.visibility == View.VISIBLE) {
-                drawer.visibility = View.GONE
-                scheduleOverlayHide()
+            if (channelDrawer?.visibility == View.VISIBLE) {
+                closeChannelDrawer()
             } else {
-                drawer.visibility = View.VISIBLE
-                topOverlayBar?.visibility = View.VISIBLE
-                overlayHandler.removeCallbacks(hideOverlayRunnable)
-                drawerAdapter?.updateList(channels, currentIndex)
-                rvDrawer?.scrollToPosition(currentIndex)
+                openChannelDrawer()
             }
         }
 
@@ -172,8 +181,7 @@ class PlayerActivity : AppCompatActivity() {
             if (realIndex >= 0) {
                 playChannel(realIndex)
             }
-            channelDrawer?.visibility = View.GONE
-            scheduleOverlayHide()
+            closeChannelDrawer()
         }
 
         rvDrawer?.layoutManager = LinearLayoutManager(this)
@@ -222,14 +230,34 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val isDrawerOpen = channelDrawer?.visibility == View.VISIBLE
+
         return when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_CENTER,
+            KeyEvent.KEYCODE_ENTER,
+            KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                if (!isDrawerOpen) {
+                    openChannelDrawer()
+                    true
+                } else {
+                    super.onKeyDown(keyCode, event)
+                }
+            }
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> {
-                playChannel(currentIndex + 1)
-                true
+                if (isDrawerOpen) {
+                    super.onKeyDown(keyCode, event)
+                } else {
+                    playChannel(currentIndex + 1)
+                    true
+                }
             }
             KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> {
-                playChannel(currentIndex - 1)
-                true
+                if (isDrawerOpen) {
+                    super.onKeyDown(keyCode, event)
+                } else {
+                    playChannel(currentIndex - 1)
+                    true
+                }
             }
             else -> super.onKeyDown(keyCode, event)
         }
