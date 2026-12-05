@@ -1,25 +1,25 @@
 package com.serhat.iptv
 
-import android.Manifest
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.journeyapps.barcodescanner.ScanContract
-import com.journeyapps.barcodescanner.ScanOptions
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.MultiFormatWriter
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
@@ -35,52 +35,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etSearch: EditText
     private lateinit var rvChannels: RecyclerView
     private lateinit var loginPanel: LinearLayout
+    private lateinit var qrBox: LinearLayout
+    private lateinit var ivQrCode: ImageView
+    private lateinit var tvQrAddress: TextView
 
-    private val cameraPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            launchQrScanner()
-        } else {
-            Toast.makeText(this, "QR kod okutmak için kamera izni gerekli", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private val qrScannerLauncher = registerForActivityResult(ScanContract()) { result ->
-        val contents = result.contents
-        if (contents.isNullOrBlank()) return@registerForActivityResult
-
-        val parsed = XtreamApi.parseQrContent(contents)
-        val prefs = getSharedPreferences("iptv_prefs", Context.MODE_PRIVATE)
-
-        if (!parsed.server.isNullOrBlank() && !parsed.username.isNullOrBlank() && !parsed.password.isNullOrBlank()) {
-            etServer.setText(parsed.server)
-            etUsername.setText(parsed.username)
-            etPassword.setText(parsed.password)
-            prefs.edit()
-                .putString("server", parsed.server)
-                .putString("user", parsed.username)
-                .putString("pass", parsed.password)
-                .apply()
-            loadXtreamChannels(parsed.server, parsed.username, parsed.password)
-        } else if (!parsed.m3uUrl.isNullOrBlank()) {
-            etM3uUrl.setText(parsed.m3uUrl)
-            prefs.edit().putString("m3u_url", parsed.m3uUrl).apply()
-            loadM3uChannels(parsed.m3uUrl)
-        } else {
-            Toast.makeText(this, "QR içerik tanınamadı: $contents", Toast.LENGTH_LONG).show()
-        }
-    }
-
-    private fun launchQrScanner() {
-        val options = ScanOptions().apply {
-            setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-            setPrompt("Xtream veya M3U8 QR kodunu okutun")
-            setBeepEnabled(true)
-            setOrientationLocked(false)
-        }
-        qrScannerLauncher.launch(options)
-    }
+    private lateinit var remoteServer: LocalRemoteServer
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -96,12 +55,20 @@ class MainActivity : AppCompatActivity() {
             etSearch = findViewById(R.id.etSearch)
             rvChannels = findViewById(R.id.rvChannels)
             loginPanel = findViewById(R.id.loginPanel)
-            val btnScanQr = findViewById<Button>(R.id.btnScanQr)
+            qrBox = findViewById(R.id.qrBox)
+            ivQrCode = findViewById(R.id.ivQrCode)
+            tvQrAddress = findViewById(R.id.tvQrAddress)
+            val btnShowQr = findViewById<Button>(R.id.btnShowQr)
 
             etServer.setText(prefs.getString("server", ""))
             etUsername.setText(prefs.getString("user", ""))
             etPassword.setText(prefs.getString("pass", ""))
             etM3uUrl.setText(prefs.getString("m3u_url", ""))
+
+            remoteServer = LocalRemoteServer(lifecycleScope) { payload ->
+                applyRemotePayload(payload)
+            }
+            remoteServer.start()
 
             adapter = ChannelAdapter(emptyList(), ChannelStore.activeIndex) { selectedChannel ->
                 try {
@@ -121,16 +88,27 @@ class MainActivity : AppCompatActivity() {
             rvChannels.layoutManager = LinearLayoutManager(this)
             rvChannels.adapter = adapter
 
-            btnScanQr.setOnClickListener {
-                val hasPerm = ContextCompat.checkSelfPermission(
-                    this,
-                    Manifest.permission.CAMERA
-                ) == PackageManager.PERMISSION_GRANTED
-
-                if (hasPerm) {
-                    launchQrScanner()
+            btnShowQr.setOnClickListener {
+                if (qrBox.visibility == View.VISIBLE) {
+                    qrBox.visibility = View.GONE
                 } else {
-                    cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                    val url = remoteServer.getDeviceLocalUrl()
+                    if (url != null) {
+                        val qrBitmap = generateQrBitmap(url, 400)
+                        if (qrBitmap != null) {
+                            ivQrCode.setImageBitmap(qrBitmap)
+                            tvQrAddress.text = "Aynı ağdaki telefondan okutun:\n$url"
+                            qrBox.visibility = View.VISIBLE
+                        } else {
+                            Toast.makeText(this, "QR kod oluşturulamadı", Toast.LENGTH_SHORT).show()
+                        }
+                    } else {
+                        Toast.makeText(
+                            this,
+                            "Yerel IP bulunamadı. Wi-Fi veya aynı ağa bağlı olduğunuzdan emin olun.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
                 }
             }
 
@@ -147,7 +125,7 @@ class MainActivity : AppCompatActivity() {
                     prefs.edit().putString("m3u_url", m3u).apply()
                     loadM3uChannels(m3u)
                 } else {
-                    Toast.makeText(this, "Xtream bilgileri veya M3U8 URL girin ya da QR okutun", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Xtream bilgileri veya M3U8 URL girin ya da QR ile yükleyin", Toast.LENGTH_SHORT).show()
                 }
             }
 
@@ -162,6 +140,46 @@ class MainActivity : AppCompatActivity() {
             })
         } catch (e: Exception) {
             Toast.makeText(this, "Başlatma hatası: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun applyRemotePayload(payload: RemotePlaylistPayload) {
+        val prefs = getSharedPreferences("iptv_prefs", Context.MODE_PRIVATE)
+        qrBox.visibility = View.GONE
+
+        if (payload.type == "m3u" && payload.m3uUrl.isNotBlank()) {
+            etM3uUrl.setText(payload.m3uUrl)
+            prefs.edit().putString("m3u_url", payload.m3uUrl).apply()
+            Toast.makeText(this, "Telefondan M3U/M3U8 alındı, yükleniyor...", Toast.LENGTH_SHORT).show()
+            loadM3uChannels(payload.m3uUrl)
+        } else if (payload.server.isNotBlank() && payload.username.isNotBlank() && payload.password.isNotBlank()) {
+            etServer.setText(payload.server)
+            etUsername.setText(payload.username)
+            etPassword.setText(payload.password)
+            prefs.edit()
+                .putString("server", payload.server)
+                .putString("user", payload.username)
+                .putString("pass", payload.password)
+                .apply()
+            Toast.makeText(this, "Telefondan Xtream alındı, yükleniyor...", Toast.LENGTH_SHORT).show()
+            loadXtreamChannels(payload.server, payload.username, payload.password)
+        } else {
+            Toast.makeText(this, "Gönderilen liste bilgileri eksik", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun generateQrBitmap(content: String, size: Int): Bitmap? {
+        return try {
+            val matrix = MultiFormatWriter().encode(content, BarcodeFormat.QR_CODE, size, size)
+            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.RGB_565)
+            for (x in 0 until size) {
+                for (y in 0 until size) {
+                    bmp.setPixel(x, y, if (matrix.get(x, y)) Color.BLACK else Color.WHITE)
+                }
+            }
+            bmp
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -209,6 +227,13 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         if (::adapter.isInitialized && allChannels.isNotEmpty()) {
             adapter.updateList(allChannels, ChannelStore.activeIndex)
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        if (::remoteServer.isInitialized) {
+            remoteServer.stop()
         }
     }
 }
