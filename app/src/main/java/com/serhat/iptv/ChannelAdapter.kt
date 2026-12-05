@@ -4,8 +4,10 @@ import android.graphics.Color
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageView
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
+import coil.load
 
 class ChannelAdapter(
     private var channels: List<Channel>,
@@ -15,6 +17,7 @@ class ChannelAdapter(
 
     class ViewHolder(view: View) : RecyclerView.ViewHolder(view) {
         val tvNum: TextView = view.findViewById(R.id.tvChannelNumber)
+        val ivCover: ImageView = view.findViewById(R.id.ivChannelCover)
         val tvName: TextView = view.findViewById(R.id.tvChannelName)
     }
 
@@ -29,6 +32,15 @@ class ChannelAdapter(
 
         holder.tvNum.text = if (isActive) "▶ ${item.num}" else item.num.toString()
         holder.tvName.text = item.name
+
+        if (item.iconUrl.isNotBlank()) {
+            holder.ivCover.visibility = View.VISIBLE
+            holder.ivCover.load(item.iconUrl) {
+                crossfade(true)
+            }
+        } else {
+            holder.ivCover.visibility = View.GONE
+        }
 
         fun applyNormalStyle() {
             if (isActive) {
