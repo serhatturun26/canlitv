@@ -24,7 +24,25 @@ import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
 
-    private var allChannels: List<Channel> = emptyList()
+    private enum class Section { LIVE, MOVIES, SERIES }
+    private enum class SeriesViewMode { SERIES_LIST, EPISODES_LIST }
+
+    private var currentSection = Section.LIVE
+    private var seriesViewMode = SeriesViewMode.SERIES_LIST
+
+    private var currentServer = ""
+    private var currentUser = ""
+    private var currentPass = ""
+
+    private var liveChannels: List<Channel> = emptyList()
+    private var movieChannels: List<Channel> = emptyList()
+    private var allSeries: List<SeriesItem> = emptyList()
+    private var currentEpisodes: List<Channel> = emptyList()
+
+    private var displayedPlayables: List<Channel> = emptyList()
+    private var displayedSeries: List<SeriesItem> = emptyList()
+    private var isShowingSeriesItems = false
+
     private lateinit var adapter: ChannelAdapter
 
     private lateinit var etServer: EditText
@@ -32,6 +50,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etPassword: EditText
     private lateinit var etM3uUrl: EditText
     private lateinit var btnLoad: Button
+    private lateinit var tabBar: LinearLayout
+    private lateinit var btnTabLive: Button
+    private lateinit var btnTabMovies: Button
+    private lateinit var btnTabSeries: Button
+    private lateinit var btnBackToSeries: Button
     private lateinit var etSearch: EditText
     private lateinit var rvChannels: RecyclerView
     private lateinit var loginPanel: LinearLayout
@@ -52,6 +75,11 @@ class MainActivity : AppCompatActivity() {
             etPassword = findViewById(R.id.etPassword)
             etM3uUrl = findViewById(R.id.etM3uUrl)
             btnLoad = findViewById(R.id.btnLoad)
+            tabBar = findViewById(R.id.tabBar)
+            btnTabLive = findViewById(R.id.btnTabLive)
+            btnTabMovies = findViewById(R.id.btnTabMovies)
+            btnTabSeries = findViewById(R.id.btnTabSeries)
+            btnBackToSeries = findViewById(R.id.btnBackToSeries)
             etSearch = findViewById(R.id.etSearch)
             rvChannels = findViewById(R.id.rvChannels)
             loginPanel = findViewById(R.id.loginPanel)
@@ -72,7 +100,7 @@ class MainActivity : AppCompatActivity() {
 
             adapter = ChannelAdapter(emptyList(), ChannelStore.activeIndex) { selectedChannel ->
                 try {
-                    val sourceList = if (allChannels.isNotEmpty()) allChannels else listOf(selectedChannel)
+                    val sourceList = if (displayedPlayables.isNotEmpty()) displayedPlayables else listOf(selectedChannel)
                     ChannelStore.channels = sourceList
                     val index = sourceList.indexOf(selectedChannel).coerceAtLeast(0)
                     ChannelStore.activeIndex = index
@@ -120,7 +148,7 @@ class MainActivity : AppCompatActivity() {
 
                 if (s.isNotEmpty() && u.isNotEmpty() && p.isNotEmpty()) {
                     prefs.edit().putString("server", s).putString("user", u).putString("pass", p).apply()
-                    loadXtreamChannels(s, u, p)
+                    loadXtreamAll(s, u, p)
                 } else if (m3u.isNotEmpty()) {
                     prefs.edit().putString("m3u_url", m3u).apply()
                     loadM3uChannels(m3u)
@@ -129,17 +157,233 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
+            btnTabLive.setOnClickListener { selectSection(Section.LIVE) }
+            btnTabMovies.setOnClickListener { selectSection(Section.MOVIES) }
+            btnTabSeries.setOnClickListener { selectSection(Section.SERIES) }
+
+            btnBackToSeries.setOnClickListener {
+                seriesViewMode = SeriesViewMode.SERIES_LIST
+                btnBackToSeries.visibility = View.GONE
+                etSearch.setText("")
+                showSeriesList(allSeries)
+            }
+
             etSearch.addTextChangedListener(object : TextWatcher {
                 override fun afterTextChanged(s: Editable?) {
                     val query = s?.toString()?.lowercase().orEmpty()
-                    val filtered = allChannels.filter { it.name.lowercase().contains(query) }
-                    adapter.updateList(filtered, ChannelStore.activeIndex)
+                    if (currentSection == Section.SERIES && seriesViewMode == SeriesViewMode.SERIES_LIST) {
+                        val filteredSeries = if (query.isEmpty()) {
+                            allSeries
+                        } else {
+                            allSeries.filter { it.name.lowercase().contains(query) }
+                        }
+                        showSeriesList(filteredSeries)
+                    } else {
+                        val baseList = when (currentSection) {
+                            Section.LIVE -> liveChannels
+                            Section.MOVIES -> movieChannels
+                            Section.SERIES -> currentEpisodes
+                        }
+                        val filtered = if (query.isEmpty()) {
+                            baseList
+                        } else {
+                            baseList.filter { it.name.lowercase().contains(query) }
+                        }
+                        showPlayableList(filtered, highlightActive = currentSection == Section.LIVE)
+                    }
                 }
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
             })
         } catch (e: Exception) {
             Toast.makeText(this, "Başlatma hatası: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun updateTabStyles() {
+        val activeBg = Color.parseColor("#FFD600")
+        val activeFg = Color.parseColor("#000000")
+        val inactiveBg = Color.parseColor("#252525")
+        val inactiveFg = Color.parseColor("#FFFFFF")
+
+        btnTabLive.setBackgroundColor(if (currentSection == Section.LIVE) activeBg else inactiveBg)
+        btnTabLive.setTextColor(if (currentSection == Section.LIVE) activeFg else inactiveFg)
+
+        btnTabMovies.setBackgroundColor(if (currentSection == Section.MOVIES) activeBg else inactiveBg)
+        btnTabMovies.setTextColor(if (currentSection == Section.MOVIES) activeFg else inactiveFg)
+
+        btnTabSeries.setBackgroundColor(if (currentSection == Section.SERIES) activeBg else inactiveBg)
+        btnTabSeries.setTextColor(if (currentSection == Section.SERIES) activeFg else inactiveFg)
+    }
+
+    private fun selectSection(section: Section) {
+        currentSection = section
+        updateTabStyles()
+        etSearch.setText("")
+
+        when (section) {
+            Section.LIVE -> {
+                btnBackToSeries.visibility = View.GONE
+                showPlayableList(liveChannels, highlightActive = true)
+            }
+            Section.MOVIES -> {
+                btnBackToSeries.visibility = View.GONE
+                if (movieChannels.isEmpty() && currentServer.isNotEmpty()) {
+                    loadMoviesOnly()
+                } else {
+                    showPlayableList(movieChannels, highlightActive = false)
+                }
+            }
+            Section.SERIES -> {
+                if (seriesViewMode == SeriesViewMode.EPISODES_LIST && currentEpisodes.isNotEmpty()) {
+                    btnBackToSeries.visibility = View.VISIBLE
+                    showPlayableList(currentEpisodes, highlightActive = false)
+                } else {
+                    seriesViewMode = SeriesViewMode.SERIES_LIST
+                    btnBackToSeries.visibility = View.GONE
+                    if (allSeries.isEmpty() && currentServer.isNotEmpty()) {
+                        loadSeriesOnly()
+                    } else {
+                        showSeriesList(allSeries)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun showPlayableList(list: List<Channel>, highlightActive: Boolean) {
+        isShowingSeriesItems = false
+        displayedPlayables = list
+        val activeIdx = if (highlightActive) ChannelStore.activeIndex else -1
+        adapter = ChannelAdapter(list, activeIdx) { selectedChannel ->
+            try {
+                val sourceList = if (displayedPlayables.isNotEmpty()) displayedPlayables else listOf(selectedChannel)
+                ChannelStore.channels = sourceList
+                val index = sourceList.indexOf(selectedChannel).coerceAtLeast(0)
+                if (highlightActive) {
+                    ChannelStore.activeIndex = index
+                }
+                val intent = Intent(this, PlayerActivity::class.java).apply {
+                    putExtra("INDEX", index)
+                }
+                startActivity(intent)
+            } catch (e: Exception) {
+                Toast.makeText(this, "Oynatıcı açılamadı: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+        rvChannels.adapter = adapter
+    }
+
+    private fun showSeriesList(seriesList: List<SeriesItem>) {
+        isShowingSeriesItems = true
+        displayedSeries = seriesList
+        val mappedAsRows = seriesList.mapIndexed { idx, s ->
+            Channel(idx + 1, "📺 ${s.name}", "")
+        }
+        adapter = ChannelAdapter(mappedAsRows, -1) { clickedRow ->
+            val idx = clickedRow.num - 1
+            val chosenSeries = displayedSeries.getOrNull(idx) ?: return@ChannelAdapter
+            loadEpisodesForSeries(chosenSeries)
+        }
+        rvChannels.adapter = adapter
+    }
+
+    private fun loadXtreamAll(server: String, user: String, pass: String) {
+        currentServer = server
+        currentUser = user
+        currentPass = pass
+        btnLoad.isEnabled = false
+        btnLoad.text = "YÜKLENİYOR..."
+        lifecycleScope.launch {
+            try {
+                liveChannels = XtreamApi.fetchLiveStreams(server, user, pass)
+                currentSection = Section.LIVE
+                seriesViewMode = SeriesViewMode.SERIES_LIST
+                updateTabStyles()
+                tabBar.visibility = View.VISIBLE
+                btnBackToSeries.visibility = View.GONE
+                loginPanel.visibility = View.GONE
+                etSearch.visibility = View.VISIBLE
+                showPlayableList(liveChannels, highlightActive = true)
+                rvChannels.requestFocus()
+            } catch (e: Exception) {
+                Toast.makeText(this@MainActivity, "Hata: ${e.message}", Toast.LENGTH_LONG).show()
+            } finally {
+                btnLoad.isEnabled = true
+                btnLoad.text = "KANALLARI YÜKLE"
+            }
+        }
+    }
+
+    private fun loadMoviesOnly() {
+        lifecycleScope.launch {
+            try {
+                Toast.makeText(this@MainActivity, "Filmler yükleniyor...", Toast.LENGTH_SHORT).show()
+                movieChannels = XtreamApi.fetchVodStreams(currentServer, currentUser, currentPass)
+                if (currentSection == Section.MOVIES) {
+                    showPlayableList(movieChannels, highlightActive = false)
+                }
+            } catch (e: Exception) {
+                Toast.makeText(this@MainActivity, "Film listesi hatası: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun loadSeriesOnly() {
+        lifecycleScope.launch {
+            try {
+                Toast.makeText(this@MainActivity, "Diziler yükleniyor...", Toast.LENGTH_SHORT).show()
+                allSeries = XtreamApi.fetchSeriesList(currentServer, currentUser, currentPass)
+                if (currentSection == Section.SERIES && seriesViewMode == SeriesViewMode.SERIES_LIST) {
+                    showSeriesList(allSeries)
+                }
+            } catch (e: Exception) {
+                Toast.makeText(this@MainActivity, "Dizi listesi hatası: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun loadEpisodesForSeries(series: SeriesItem) {
+        lifecycleScope.launch {
+            try {
+                Toast.makeText(this@MainActivity, "${series.name} bölümleri yükleniyor...", Toast.LENGTH_SHORT).show()
+                val episodes = XtreamApi.fetchSeriesEpisodes(currentServer, currentUser, currentPass, series.seriesId)
+                if (episodes.isEmpty()) {
+                    Toast.makeText(this@MainActivity, "Bu dizide bölüm bulunamadı", Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+                currentEpisodes = episodes
+                seriesViewMode = SeriesViewMode.EPISODES_LIST
+                btnBackToSeries.visibility = View.VISIBLE
+                etSearch.setText("")
+                showPlayableList(currentEpisodes, highlightActive = false)
+            } catch (e: Exception) {
+                Toast.makeText(this@MainActivity, "Bölümler alınamadı: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun loadM3uChannels(m3uUrl: String) {
+        btnLoad.isEnabled = false
+        btnLoad.text = "M3U YÜKLENİYOR..."
+        lifecycleScope.launch {
+            try {
+                liveChannels = XtreamApi.fetchM3uPlaylist(m3uUrl)
+                currentSection = Section.LIVE
+                seriesViewMode = SeriesViewMode.SERIES_LIST
+                updateTabStyles()
+                tabBar.visibility = View.VISIBLE
+                btnBackToSeries.visibility = View.GONE
+                loginPanel.visibility = View.GONE
+                etSearch.visibility = View.VISIBLE
+                showPlayableList(liveChannels, highlightActive = true)
+                rvChannels.requestFocus()
+            } catch (e: Exception) {
+                Toast.makeText(this@MainActivity, "M3U Hatası: ${e.message}", Toast.LENGTH_LONG).show()
+            } finally {
+                btnLoad.isEnabled = true
+                btnLoad.text = "KANALLARI YÜKLE"
+            }
         }
     }
 
@@ -162,7 +406,7 @@ class MainActivity : AppCompatActivity() {
                 .putString("pass", payload.password)
                 .apply()
             Toast.makeText(this, "Telefondan Xtream alındı, yükleniyor...", Toast.LENGTH_SHORT).show()
-            loadXtreamChannels(payload.server, payload.username, payload.password)
+            loadXtreamAll(payload.server, payload.username, payload.password)
         } else {
             Toast.makeText(this, "Gönderilen liste bilgileri eksik", Toast.LENGTH_SHORT).show()
         }
@@ -183,50 +427,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun loadXtreamChannels(server: String, user: String, pass: String) {
-        btnLoad.isEnabled = false
-        btnLoad.text = "YÜKLENİYOR..."
-        lifecycleScope.launch {
-            try {
-                allChannels = XtreamApi.fetchLiveStreams(server, user, pass)
-                ChannelStore.channels = allChannels
-                adapter.updateList(allChannels, ChannelStore.activeIndex)
-                loginPanel.visibility = View.GONE
-                etSearch.visibility = View.VISIBLE
-                rvChannels.requestFocus()
-            } catch (e: Exception) {
-                Toast.makeText(this@MainActivity, "Hata: ${e.message}", Toast.LENGTH_LONG).show()
-            } finally {
-                btnLoad.isEnabled = true
-                btnLoad.text = "KANALLARI YÜKLE"
-            }
-        }
-    }
-
-    private fun loadM3uChannels(m3uUrl: String) {
-        btnLoad.isEnabled = false
-        btnLoad.text = "M3U YÜKLENİYOR..."
-        lifecycleScope.launch {
-            try {
-                allChannels = XtreamApi.fetchM3uPlaylist(m3uUrl)
-                ChannelStore.channels = allChannels
-                adapter.updateList(allChannels, ChannelStore.activeIndex)
-                loginPanel.visibility = View.GONE
-                etSearch.visibility = View.VISIBLE
-                rvChannels.requestFocus()
-            } catch (e: Exception) {
-                Toast.makeText(this@MainActivity, "M3U Hatası: ${e.message}", Toast.LENGTH_LONG).show()
-            } finally {
-                btnLoad.isEnabled = true
-                btnLoad.text = "KANALLARI YÜKLE"
-            }
-        }
-    }
-
     override fun onResume() {
         super.onResume()
-        if (::adapter.isInitialized && allChannels.isNotEmpty()) {
-            adapter.updateList(allChannels, ChannelStore.activeIndex)
+        if (::adapter.isInitialized && currentSection == Section.LIVE && !isShowingSeriesItems && displayedPlayables.isNotEmpty()) {
+            adapter.updateList(displayedPlayables, ChannelStore.activeIndex)
         }
     }
 
