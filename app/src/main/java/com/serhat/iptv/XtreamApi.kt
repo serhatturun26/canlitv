@@ -19,14 +19,6 @@ data class SeriesItem(
     val name: String
 )
 
-data class RemotePlaylistPayload(
-    val type: String, // "xtream" veya "m3u"
-    val server: String = "",
-    val username: String = "",
-    val password: String = "",
-    val m3uUrl: String = ""
-)
-
 object XtreamApi {
 
     private fun readUrlText(apiUrl: String): String {
