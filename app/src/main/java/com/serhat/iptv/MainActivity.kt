@@ -1,14 +1,20 @@
 package com.serhat.iptv
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
-import android.widget.*
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -116,15 +122,15 @@ class MainActivity : AppCompatActivity() {
             rvChannels.adapter = adapter
 
             btnScanQr.setOnClickListener {
-                val hasPerm = androidx.core.content.ContextCompat.checkSelfPermission(
+                val hasPerm = ContextCompat.checkSelfPermission(
                     this,
-                    android.Manifest.permission.CAMERA
-                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                    Manifest.permission.CAMERA
+                ) == PackageManager.PERMISSION_GRANTED
 
                 if (hasPerm) {
                     launchQrScanner()
                 } else {
-                    cameraPermissionLauncher.launch(android.Manifest.permission.CAMERA)
+                    cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
                 }
             }
 
