@@ -3,16 +3,16 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:layout_margin="4dp"
+    android:layout_margin="3dp"
     android:background="@drawable/tv_focus_highlight"
-    android:padding="4dp"
+    android:padding="3dp"
     android:focusable="true"
     android:clickable="true">
 
     <ImageView
         android:id="@+id/ivPoster"
         android:layout_width="match_parent"
-        android:layout_height="110dp"
+        android:layout_height="120dp"
         android:scaleType="centerCrop"
         android:background="#242424"
         android:contentDescription="Afiş" />
@@ -21,9 +21,9 @@
         android:id="@+id/tvPosterTitle"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
+        android:layout_marginTop="3dp"
         android:textColor="#EDEDED"
-        android:textSize="11sp"
+        android:textSize="10sp"
         android:maxLines="1"
         android:ellipsize="end" />
 </LinearLayout>
