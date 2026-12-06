@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
@@ -10,20 +9,13 @@
     android:focusable="true"
     android:clickable="true">
 
-    <androidx.media3.ui.AspectRatioFrameLayout
+    <ImageView
+        android:id="@+id/ivPoster"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        app:aspect_ratio="0.67"
-        app:resize_mode="fixed_width">
-
-        <ImageView
-            android:id="@+id/ivPoster"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:scaleType="centerCrop"
-            android:background="#262626"
-            android:contentDescription="Afiş" />
-    </androidx.media3.ui.AspectRatioFrameLayout>
+        android:layout_height="155dp"
+        android:scaleType="centerCrop"
+        android:background="#262626"
+        android:contentDescription="Afiş" />
 
     <TextView
         android:id="@+id/tvPosterTitle"
