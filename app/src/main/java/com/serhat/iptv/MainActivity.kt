@@ -16,8 +16,10 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.zxing.BarcodeFormat
@@ -29,7 +31,7 @@ class MainActivity : AppCompatActivity() {
     private enum class Section { LIVE, MOVIES, SERIES }
     private enum class SeriesViewMode { SERIES_LIST, EPISODES_LIST }
 
-    private var currentSection = Section.LIVE
+    private var currentSection = Section.MOVIES
     private var seriesViewMode = SeriesViewMode.SERIES_LIST
 
     private var currentServer = ""
@@ -41,24 +43,33 @@ class MainActivity : AppCompatActivity() {
     private var allSeries: List<SeriesItem> = emptyList()
     private var currentEpisodes: List<Channel> = emptyList()
 
+    private var vodCategories: List<MediaCategory> = emptyList()
+    private var seriesCategories: List<MediaCategory> = emptyList()
+    private var selectedMovieCategoryId: String? = null
+    private var selectedMovieCategoryName: String = "Tümü"
+    private var selectedSeriesCategoryId: String? = null
+    private var selectedSeriesCategoryName: String = "Tümü"
+
     private var displayedPlayables: List<Channel> = emptyList()
     private var displayedSeries: List<SeriesItem> = emptyList()
-    private var isShowingSeriesItems = false
 
     private var selectedMovie: Channel? = null
     private var selectedSeriesItem: SeriesItem? = null
 
-    private lateinit var adapter: ChannelAdapter
+    private var channelListAdapter: ChannelAdapter? = null
+    private var posterGridAdapter: PosterGridAdapter? = null
 
     private lateinit var etServer: EditText
     private lateinit var etUsername: EditText
     private lateinit var etPassword: EditText
     private lateinit var etM3uUrl: EditText
     private lateinit var btnLoad: Button
-    private lateinit var tabBar: LinearLayout
-    private lateinit var btnTabLive: Button
+    private lateinit var topFilterBar: LinearLayout
+    private lateinit var btnToggleSearch: Button
     private lateinit var btnTabMovies: Button
     private lateinit var btnTabSeries: Button
+    private lateinit var btnCategory: Button
+    private lateinit var tvActiveCategory: TextView
     private lateinit var btnBackToSeries: Button
     private lateinit var detailCard: LinearLayout
     private lateinit var ivDetailCover: ImageView
@@ -73,6 +84,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var qrBox: LinearLayout
     private lateinit var ivQrCode: ImageView
     private lateinit var tvQrAddress: TextView
+    private lateinit var btnNavLive: Button
+    private lateinit var btnNavMoviesSeries: Button
+    private lateinit var btnNavLogin: Button
 
     private lateinit var remoteServer: LocalRemoteServer
 
@@ -87,10 +101,12 @@ class MainActivity : AppCompatActivity() {
             etPassword = findViewById(R.id.etPassword)
             etM3uUrl = findViewById(R.id.etM3uUrl)
             btnLoad = findViewById(R.id.btnLoad)
-            tabBar = findViewById(R.id.tabBar)
-            btnTabLive = findViewById(R.id.btnTabLive)
+            topFilterBar = findViewById(R.id.topFilterBar)
+            btnToggleSearch = findViewById(R.id.btnToggleSearch)
             btnTabMovies = findViewById(R.id.btnTabMovies)
             btnTabSeries = findViewById(R.id.btnTabSeries)
+            btnCategory = findViewById(R.id.btnCategory)
+            tvActiveCategory = findViewById(R.id.tvActiveCategory)
             btnBackToSeries = findViewById(R.id.btnBackToSeries)
             detailCard = findViewById(R.id.detailCard)
             ivDetailCover = findViewById(R.id.ivDetailCover)
@@ -106,6 +122,9 @@ class MainActivity : AppCompatActivity() {
             ivQrCode = findViewById(R.id.ivQrCode)
             tvQrAddress = findViewById(R.id.tvQrAddress)
             val btnShowQr = findViewById<Button>(R.id.btnShowQr)
+            btnNavLive = findViewById(R.id.btnNavLive)
+            btnNavMoviesSeries = findViewById(R.id.btnNavMoviesSeries)
+            btnNavLogin = findViewById(R.id.btnNavLogin)
 
             etServer.setText(prefs.getString("server", ""))
             etUsername.setText(prefs.getString("user", ""))
@@ -117,12 +136,7 @@ class MainActivity : AppCompatActivity() {
             }
             remoteServer.start()
 
-            adapter = ChannelAdapter(emptyList(), ChannelStore.activeIndex) { selectedChannel ->
-                handlePlayableClick(selectedChannel)
-            }
-
-            rvChannels.layoutManager = LinearLayoutManager(this)
-            rvChannels.adapter = adapter
+            updateBottomNavStyles(activeTab = 1)
 
             btnShowQr.setOnClickListener {
                 if (qrBox.visibility == View.VISIBLE) {
@@ -165,12 +179,43 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            btnTabLive.setOnClickListener { selectSection(Section.LIVE) }
+            btnToggleSearch.setOnClickListener {
+                if (etSearch.visibility == View.VISIBLE && etSearch.text.isEmpty()) {
+                    etSearch.visibility = View.GONE
+                } else {
+                    etSearch.visibility = View.VISIBLE
+                    focusSearchAndShowKeyboard()
+                }
+            }
+
             btnTabMovies.setOnClickListener { selectSection(Section.MOVIES) }
             btnTabSeries.setOnClickListener { selectSection(Section.SERIES) }
+            btnCategory.setOnClickListener { openCategoryDialog() }
 
             btnBackToSeries.setOnClickListener {
                 returnToSeriesList()
+            }
+
+            btnNavLive.setOnClickListener {
+                loginPanel.visibility = View.GONE
+                updateBottomNavStyles(activeTab = 0)
+                selectSection(Section.LIVE)
+            }
+
+            btnNavMoviesSeries.setOnClickListener {
+                loginPanel.visibility = View.GONE
+                updateBottomNavStyles(activeTab = 1)
+                if (currentSection == Section.LIVE) {
+                    selectSection(Section.MOVIES)
+                } else {
+                    selectSection(currentSection)
+                }
+            }
+
+            btnNavLogin.setOnClickListener {
+                val willShow = loginPanel.visibility != View.VISIBLE
+                loginPanel.visibility = if (willShow) View.VISIBLE else View.GONE
+                updateBottomNavStyles(activeTab = if (willShow) 2 else 1)
             }
 
             btnDetailClose.setOnClickListener {
@@ -183,7 +228,7 @@ class MainActivity : AppCompatActivity() {
                 val movie = selectedMovie
                 val series = selectedSeriesItem
                 if (movie != null) {
-                    openPlayerWithList(movieChannels, movie)
+                    openPlayerWithList(displayedPlayables.ifEmpty { movieChannels }, movie)
                 } else if (series != null) {
                     detailCard.visibility = View.GONE
                     loadEpisodesForSeries(series)
@@ -199,27 +244,7 @@ class MainActivity : AppCompatActivity() {
 
             etSearch.addTextChangedListener(object : TextWatcher {
                 override fun afterTextChanged(s: Editable?) {
-                    val query = s?.toString()?.trim()?.lowercase().orEmpty()
-                    if (currentSection == Section.SERIES && seriesViewMode == SeriesViewMode.SERIES_LIST) {
-                        val filteredSeries = if (query.isEmpty()) {
-                            allSeries
-                        } else {
-                            allSeries.filter { it.name.lowercase().contains(query) }
-                        }
-                        showSeriesList(filteredSeries)
-                    } else {
-                        val baseList = when (currentSection) {
-                            Section.LIVE -> liveChannels
-                            Section.MOVIES -> movieChannels
-                            Section.SERIES -> currentEpisodes
-                        }
-                        val filtered = if (query.isEmpty()) {
-                            baseList
-                        } else {
-                            baseList.filter { it.name.lowercase().contains(query) }
-                        }
-                        showPlayableList(filtered, highlightActive = currentSection == Section.LIVE)
-                    }
+                    applyCurrentFilters(s?.toString()?.trim()?.lowercase().orEmpty())
                 }
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
@@ -244,6 +269,14 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun updateBottomNavStyles(activeTab: Int) {
+        val activeColor = Color.parseColor("#FFA000")
+        val inactiveColor = Color.parseColor("#BBBBBB")
+        btnNavLive.setTextColor(if (activeTab == 0) activeColor else inactiveColor)
+        btnNavMoviesSeries.setTextColor(if (activeTab == 1) activeColor else inactiveColor)
+        btnNavLogin.setTextColor(if (activeTab == 2) activeColor else inactiveColor)
+    }
+
     private fun focusSearchAndShowKeyboard() {
         etSearch.isFocusable = true
         etSearch.isFocusableInTouchMode = true
@@ -263,7 +296,119 @@ class MainActivity : AppCompatActivity() {
         selectedMovie = null
         selectedSeriesItem = null
         etSearch.setText("")
-        showSeriesList(allSeries)
+        applyCurrentFilters("")
+    }
+
+    private fun openCategoryDialog() {
+        if (currentSection == Section.LIVE) {
+            Toast.makeText(this, "Canlı TV'de arama çubuğunu kullanabilirsiniz", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val cats = if (currentSection == Section.MOVIES) vodCategories else seriesCategories
+        if (cats.isEmpty() && currentServer.isNotEmpty()) {
+            lifecycleScope.launch {
+                if (currentSection == Section.MOVIES) {
+                    vodCategories = XtreamApi.fetchVodCategories(currentServer, currentUser, currentPass)
+                } else {
+                    seriesCategories = XtreamApi.fetchSeriesCategories(currentServer, currentUser, currentPass)
+                }
+                showCategoryPicker(
+                    if (currentSection == Section.MOVIES) vodCategories else seriesCategories
+                )
+            }
+        } else {
+            showCategoryPicker(cats)
+        }
+    }
+
+    private fun showCategoryPicker(categories: List<MediaCategory>) {
+        if (categories.isEmpty()) {
+            Toast.makeText(this, "Kategori bulunamadı", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val names = arrayOf("Tümü") + categories.map { it.categoryName }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Kategori Seç")
+            .setItems(names) { _, which ->
+                if (which == 0) {
+                    if (currentSection == Section.MOVIES) {
+                        selectedMovieCategoryId = null
+                        selectedMovieCategoryName = "Tümü"
+                    } else {
+                        selectedSeriesCategoryId = null
+                        selectedSeriesCategoryName = "Tümü"
+                    }
+                } else {
+                    val chosen = categories[which - 1]
+                    if (currentSection == Section.MOVIES) {
+                        selectedMovieCategoryId = chosen.categoryId
+                        selectedMovieCategoryName = chosen.categoryName
+                    } else {
+                        selectedSeriesCategoryId = chosen.categoryId
+                        selectedSeriesCategoryName = chosen.categoryName
+                    }
+                }
+                applyCurrentFilters(etSearch.text.toString().trim().lowercase())
+            }
+            .show()
+    }
+
+    private fun applyCurrentFilters(query: String) {
+        when (currentSection) {
+            Section.LIVE -> {
+                val filtered = if (query.isEmpty()) liveChannels else liveChannels.filter {
+                    it.name.lowercase().contains(query)
+                }
+                showLiveChannelList(filtered)
+            }
+            Section.MOVIES -> {
+                val catFiltered = selectedMovieCategoryId?.let { catId ->
+                    movieChannels.filter { it.categoryId == catId }
+                } ?: movieChannels
+                val filtered = if (query.isEmpty()) catFiltered else catFiltered.filter {
+                    it.name.lowercase().contains(query)
+                }
+                tvActiveCategory.visibility = View.VISIBLE
+                tvActiveCategory.text = "Filmler  •  $selectedMovieCategoryName (${filtered.size})"
+                showPosterChannels(filtered) { movie -> showMovieDetail(movie) }
+            }
+            Section.SERIES -> {
+                if (seriesViewMode == SeriesViewMode.EPISODES_LIST) {
+                    val filtered = if (query.isEmpty()) currentEpisodes else currentEpisodes.filter {
+                        it.name.lowercase().contains(query)
+                    }
+                    tvActiveCategory.visibility = View.VISIBLE
+                    tvActiveCategory.text = "${selectedSeriesItem?.name ?: "Dizi"}  •  Bölümler (${filtered.size})"
+                    showPosterChannels(filtered) { ep -> openPlayerWithList(filtered, ep) }
+                } else {
+                    val catFiltered = selectedSeriesCategoryId?.let { catId ->
+                        allSeries.filter { it.categoryId == catId }
+                    } ?: allSeries
+                    val filtered = if (query.isEmpty()) catFiltered else catFiltered.filter {
+                        it.name.lowercase().contains(query)
+                    }
+                    displayedSeries = filtered
+                    tvActiveCategory.visibility = View.VISIBLE
+                    tvActiveCategory.text = "Diziler  •  $selectedSeriesCategoryName (${filtered.size})"
+                    val mapped = filtered.mapIndexed { idx, s ->
+                        Channel(
+                            num = idx + 1,
+                            name = s.name,
+                            streamUrl = "",
+                            iconUrl = s.coverUrl,
+                            plot = s.plot,
+                            metaInfo = s.metaInfo,
+                            categoryId = s.categoryId
+                        )
+                    }
+                    showPosterChannels(mapped) { row ->
+                        val s = displayedSeries.getOrNull(row.num - 1) ?: return@showPosterChannels
+                        showSeriesDetail(s)
+                    }
+                }
+            }
+        }
     }
 
     private fun handlePlayableClick(selectedChannel: Channel) {
@@ -287,7 +432,7 @@ class MainActivity : AppCompatActivity() {
             tvDetailMeta.visibility = View.GONE
         }
 
-        tvDetailPlot.text = if (movie.plot.isNotBlank()) movie.plot else "Bu film için açıklama bulunmuyor."
+        tvDetailPlot.text = if (movie.plot.isNotBlank()) movie.plot else "Bu film için açıklama yükleniyor..."
         btnDetailAction.text = "FİLMİ İZLE"
 
         if (movie.iconUrl.isNotBlank()) {
@@ -304,8 +449,8 @@ class MainActivity : AppCompatActivity() {
                     currentServer, currentUser, currentPass, streamId
                 )
                 if (selectedMovie?.streamUrl == movie.streamUrl) {
+                    tvDetailPlot.text = if (fetchedPlot.isNotBlank()) fetchedPlot else "Bu film için açıklama bulunmuyor."
                     if (fetchedPlot.isNotBlank()) {
-                        tvDetailPlot.text = fetchedPlot
                         selectedMovie = selectedMovie?.copy(plot = fetchedPlot)
                     }
                     if (fetchedMeta.isNotBlank()) {
@@ -358,14 +503,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun updateTabStyles() {
-        val activeBg = Color.parseColor("#FFD600")
+    private fun updateTopTabStyles() {
+        val activeBg = Color.parseColor("#FFA000")
         val activeFg = Color.parseColor("#000000")
-        val inactiveBg = Color.parseColor("#252525")
+        val inactiveBg = Color.parseColor("#1E1E1E")
         val inactiveFg = Color.parseColor("#FFFFFF")
-
-        btnTabLive.setBackgroundColor(if (currentSection == Section.LIVE) activeBg else inactiveBg)
-        btnTabLive.setTextColor(if (currentSection == Section.LIVE) activeFg else inactiveFg)
 
         btnTabMovies.setBackgroundColor(if (currentSection == Section.MOVIES) activeBg else inactiveBg)
         btnTabMovies.setTextColor(if (currentSection == Section.MOVIES) activeFg else inactiveFg)
@@ -379,31 +521,36 @@ class MainActivity : AppCompatActivity() {
         detailCard.visibility = View.GONE
         selectedMovie = null
         selectedSeriesItem = null
-        updateTabStyles()
+        updateTopTabStyles()
         etSearch.setText("")
 
         when (section) {
             Section.LIVE -> {
+                topFilterBar.visibility = View.GONE
+                tvActiveCategory.visibility = View.GONE
                 btnBackToSeries.visibility = View.GONE
-                showPlayableList(liveChannels, highlightActive = true)
+                etSearch.visibility = View.VISIBLE
+                showLiveChannelList(liveChannels)
             }
             Section.MOVIES -> {
+                topFilterBar.visibility = View.VISIBLE
                 btnBackToSeries.visibility = View.GONE
                 if (movieChannels.isNotEmpty()) {
-                    showPlayableList(movieChannels, highlightActive = false)
+                    applyCurrentFilters("")
                 } else if (currentServer.isNotEmpty()) {
                     loadMoviesOnly()
                 }
             }
             Section.SERIES -> {
+                topFilterBar.visibility = View.VISIBLE
                 if (seriesViewMode == SeriesViewMode.EPISODES_LIST && currentEpisodes.isNotEmpty()) {
                     btnBackToSeries.visibility = View.VISIBLE
-                    showPlayableList(currentEpisodes, highlightActive = false)
+                    applyCurrentFilters("")
                 } else {
                     seriesViewMode = SeriesViewMode.SERIES_LIST
                     btnBackToSeries.visibility = View.GONE
                     if (allSeries.isNotEmpty()) {
-                        showSeriesList(allSeries)
+                        applyCurrentFilters("")
                     } else if (currentServer.isNotEmpty()) {
                         loadSeriesOnly()
                     }
@@ -412,35 +559,20 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun showPlayableList(list: List<Channel>, highlightActive: Boolean) {
-        isShowingSeriesItems = false
+    private fun showLiveChannelList(list: List<Channel>) {
         displayedPlayables = list
-        val activeIdx = if (highlightActive) ChannelStore.activeIndex else -1
-        adapter = ChannelAdapter(list, activeIdx) { selectedChannel ->
-            handlePlayableClick(selectedChannel)
+        rvChannels.layoutManager = LinearLayoutManager(this)
+        channelListAdapter = ChannelAdapter(list, ChannelStore.activeIndex) { selected ->
+            openPlayerWithList(displayedPlayables, selected)
         }
-        rvChannels.adapter = adapter
+        rvChannels.adapter = channelListAdapter
     }
 
-    private fun showSeriesList(seriesList: List<SeriesItem>) {
-        isShowingSeriesItems = true
-        displayedSeries = seriesList
-        val mappedAsRows = seriesList.mapIndexed { idx, s ->
-            Channel(
-                num = idx + 1,
-                name = s.name,
-                streamUrl = "",
-                iconUrl = s.coverUrl,
-                plot = s.plot,
-                metaInfo = s.metaInfo
-            )
-        }
-        adapter = ChannelAdapter(mappedAsRows, -1) { clickedRow ->
-            val idx = clickedRow.num - 1
-            val chosenSeries = displayedSeries.getOrNull(idx) ?: return@ChannelAdapter
-            showSeriesDetail(chosenSeries)
-        }
-        rvChannels.adapter = adapter
+    private fun showPosterChannels(list: List<Channel>, onItemClick: (Channel) -> Unit) {
+        displayedPlayables = list
+        rvChannels.layoutManager = GridLayoutManager(this, 2)
+        posterGridAdapter = PosterGridAdapter(list, onItemClick)
+        rvChannels.adapter = posterGridAdapter
     }
 
     private fun loadXtreamAll(server: String, user: String, pass: String) {
@@ -450,25 +582,35 @@ class MainActivity : AppCompatActivity() {
         movieChannels = emptyList()
         allSeries = emptyList()
         currentEpisodes = emptyList()
+        vodCategories = emptyList()
+        seriesCategories = emptyList()
+        selectedMovieCategoryId = null
+        selectedMovieCategoryName = "Tümü"
+        selectedSeriesCategoryId = null
+        selectedSeriesCategoryName = "Tümü"
+
         btnLoad.isEnabled = false
         btnLoad.text = "YÜKLENİYOR..."
         lifecycleScope.launch {
             try {
                 liveChannels = XtreamApi.fetchLiveStreams(server, user, pass)
-                currentSection = Section.LIVE
-                seriesViewMode = SeriesViewMode.SERIES_LIST
-                updateTabStyles()
-                tabBar.visibility = View.VISIBLE
+                vodCategories = XtreamApi.fetchVodCategories(server, user, pass)
+                movieChannels = XtreamApi.fetchVodStreams(server, user, pass)
+
+                loginPanel.visibility = View.GONE
+                topFilterBar.visibility = View.VISIBLE
                 btnBackToSeries.visibility = View.GONE
                 detailCard.visibility = View.GONE
-                loginPanel.visibility = View.GONE
-                etSearch.visibility = View.VISIBLE
-                showPlayableList(liveChannels, highlightActive = true)
+                currentSection = Section.MOVIES
+                seriesViewMode = SeriesViewMode.SERIES_LIST
+                updateTopTabStyles()
+                updateBottomNavStyles(activeTab = 1)
+                applyCurrentFilters("")
             } catch (e: Exception) {
                 Toast.makeText(this@MainActivity, "Hata: ${e.message}", Toast.LENGTH_LONG).show()
             } finally {
                 btnLoad.isEnabled = true
-                btnLoad.text = "KANALLARI YÜKLE"
+                btnLoad.text = "LİSTEYİ YÜKLE"
             }
         }
     }
@@ -477,9 +619,12 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 Toast.makeText(this@MainActivity, "Filmler yükleniyor...", Toast.LENGTH_SHORT).show()
+                if (vodCategories.isEmpty()) {
+                    vodCategories = XtreamApi.fetchVodCategories(currentServer, currentUser, currentPass)
+                }
                 movieChannels = XtreamApi.fetchVodStreams(currentServer, currentUser, currentPass)
                 if (currentSection == Section.MOVIES) {
-                    showPlayableList(movieChannels, highlightActive = false)
+                    applyCurrentFilters("")
                 }
             } catch (e: Exception) {
                 Toast.makeText(this@MainActivity, "Film listesi hatası: ${e.message}", Toast.LENGTH_LONG).show()
@@ -491,9 +636,12 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 Toast.makeText(this@MainActivity, "Diziler yükleniyor...", Toast.LENGTH_SHORT).show()
+                if (seriesCategories.isEmpty()) {
+                    seriesCategories = XtreamApi.fetchSeriesCategories(currentServer, currentUser, currentPass)
+                }
                 allSeries = XtreamApi.fetchSeriesList(currentServer, currentUser, currentPass)
                 if (currentSection == Section.SERIES && seriesViewMode == SeriesViewMode.SERIES_LIST) {
-                    showSeriesList(allSeries)
+                    applyCurrentFilters("")
                 }
             } catch (e: Exception) {
                 Toast.makeText(this@MainActivity, "Dizi listesi hatası: ${e.message}", Toast.LENGTH_LONG).show()
@@ -508,6 +656,7 @@ class MainActivity : AppCompatActivity() {
                 val (updatedSeries, episodes) = XtreamApi.fetchSeriesDetailsAndEpisodes(
                     currentServer, currentUser, currentPass, series
                 )
+                selectedSeriesItem = updatedSeries
                 val seriesIdx = allSeries.indexOfFirst { it.seriesId == series.seriesId }
                 if (seriesIdx >= 0) {
                     val mutable = allSeries.toMutableList()
@@ -522,7 +671,7 @@ class MainActivity : AppCompatActivity() {
                 seriesViewMode = SeriesViewMode.EPISODES_LIST
                 btnBackToSeries.visibility = View.VISIBLE
                 etSearch.setText("")
-                showPlayableList(currentEpisodes, highlightActive = false)
+                applyCurrentFilters("")
             } catch (e: Exception) {
                 Toast.makeText(this@MainActivity, "Bölümler alınamadı: ${e.message}", Toast.LENGTH_LONG).show()
             }
@@ -535,20 +684,14 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 liveChannels = XtreamApi.fetchM3uPlaylist(m3uUrl)
-                currentSection = Section.LIVE
-                seriesViewMode = SeriesViewMode.SERIES_LIST
-                updateTabStyles()
-                tabBar.visibility = View.VISIBLE
-                btnBackToSeries.visibility = View.GONE
-                detailCard.visibility = View.GONE
                 loginPanel.visibility = View.GONE
-                etSearch.visibility = View.VISIBLE
-                showPlayableList(liveChannels, highlightActive = true)
+                updateBottomNavStyles(activeTab = 0)
+                selectSection(Section.LIVE)
             } catch (e: Exception) {
                 Toast.makeText(this@MainActivity, "M3U Hatası: ${e.message}", Toast.LENGTH_LONG).show()
             } finally {
                 btnLoad.isEnabled = true
-                btnLoad.text = "KANALLARI YÜKLE"
+                btnLoad.text = "LİSTEYİ YÜKLE"
             }
         }
     }
@@ -595,8 +738,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (::adapter.isInitialized && currentSection == Section.LIVE && !isShowingSeriesItems && displayedPlayables.isNotEmpty()) {
-            adapter.updateList(displayedPlayables, ChannelStore.activeIndex)
+        if (currentSection == Section.LIVE) {
+            channelListAdapter?.updateList(displayedPlayables, ChannelStore.activeIndex)
         }
     }
 
