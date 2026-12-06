@@ -3,311 +3,384 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="#121212"
-    android:padding="16dp">
+    android:background="#0E0E0E">
 
     <LinearLayout
-        android:id="@+id/loginPanel"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="0dp"
+        android:layout_weight="1"
         android:orientation="vertical"
-        android:background="#1E1E1E"
-        android:padding="16dp"
-        android:layout_marginBottom="12dp">
+        android:paddingHorizontal="14dp"
+        android:paddingTop="12dp">
 
+        <!-- Xtream / M3U / QR Giriş Paneli -->
         <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:layout_marginBottom="12dp">
-
-            <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="XTREAM / M3U8 GİRİŞ"
-                android:textColor="#FFD600"
-                android:textStyle="bold"
-                android:textSize="16sp" />
-
-            <Button
-                android:id="@+id/btnShowQr"
-                android:layout_width="wrap_content"
-                android:layout_height="42dp"
-                android:text="QR İLE YÜKLE"
-                android:backgroundTint="#FFD600"
-                android:textColor="#000000"
-                android:textStyle="bold"
-                android:textSize="12sp" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/qrBox"
+            android:id="@+id/loginPanel"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:gravity="center_horizontal"
-            android:background="#252525"
+            android:background="#1A1A1A"
             android:padding="14dp"
-            android:layout_marginBottom="12dp"
-            android:visibility="gone">
-
-            <ImageView
-                android:id="@+id/ivQrCode"
-                android:layout_width="200dp"
-                android:layout_height="200dp"
-                android:background="#FFFFFF"
-                android:padding="8dp"
-                android:contentDescription="QR Kod" />
-
-            <TextView
-                android:id="@+id/tvQrAddress"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="Aynı ağdan tarayıcıda açın"
-                android:textColor="#FFD600"
-                android:textSize="13sp"
-                android:textStyle="bold" />
-        </LinearLayout>
-
-        <EditText
-            android:id="@+id/etServer"
-            android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:hint="Sunucu URL (http://ornek.com:8080)"
-            android:textColor="#FFFFFF"
-            android:textColorHint="#888888"
-            android:background="#2A2A2A"
-            android:paddingHorizontal="12dp"
-            android:singleLine="true"
-            android:layout_marginBottom="8dp" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:weightSum="2"
-            android:layout_marginBottom="8dp">
-
-            <EditText
-                android:id="@+id/etUsername"
-                android:layout_width="0dp"
-                android:layout_height="48dp"
-                android:layout_weight="1"
-                android:hint="Kullanıcı Adı"
-                android:textColor="#FFFFFF"
-                android:textColorHint="#888888"
-                android:background="#2A2A2A"
-                android:paddingHorizontal="12dp"
-                android:singleLine="true"
-                android:layout_marginEnd="6dp" />
-
-            <EditText
-                android:id="@+id/etPassword"
-                android:layout_width="0dp"
-                android:layout_height="48dp"
-                android:layout_weight="1"
-                android:hint="Şifre"
-                android:textColor="#FFFFFF"
-                android:textColorHint="#888888"
-                android:background="#2A2A2A"
-                android:paddingHorizontal="12dp"
-                android:singleLine="true"
-                android:layout_marginStart="6dp" />
-        </LinearLayout>
-
-        <EditText
-            android:id="@+id/etM3uUrl"
-            android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:hint="veya M3U / M3U8 URL (http://.../liste.m3u8)"
-            android:textColor="#FFFFFF"
-            android:textColorHint="#888888"
-            android:background="#2A2A2A"
-            android:paddingHorizontal="12dp"
-            android:singleLine="true"
-            android:layout_marginBottom="12dp" />
-
-        <Button
-            android:id="@+id/btnLoad"
-            android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:text="KANALLARI YÜKLE"
-            android:backgroundTint="#FFD600"
-            android:textColor="#000000"
-            android:textStyle="bold" />
-    </LinearLayout>
-
-    <!-- Canlı TV / Filmler / Diziler Sekmeleri -->
-    <LinearLayout
-        android:id="@+id/tabBar"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:weightSum="3"
-        android:visibility="gone"
-        android:layout_marginBottom="8dp">
-
-        <Button
-            android:id="@+id/btnTabLive"
-            android:layout_width="0dp"
-            android:layout_height="44dp"
-            android:layout_weight="1"
-            android:layout_marginEnd="4dp"
-            android:text="CANLI TV"
-            android:textSize="12sp"
-            android:textStyle="bold"
-            android:backgroundTint="#FFD600"
-            android:textColor="#000000" />
-
-        <Button
-            android:id="@+id/btnTabMovies"
-            android:layout_width="0dp"
-            android:layout_height="44dp"
-            android:layout_weight="1"
-            android:layout_marginHorizontal="4dp"
-            android:text="FİLMLER"
-            android:textSize="12sp"
-            android:textStyle="bold"
-            android:backgroundTint="#252525"
-            android:textColor="#FFFFFF" />
-
-        <Button
-            android:id="@+id/btnTabSeries"
-            android:layout_width="0dp"
-            android:layout_height="44dp"
-            android:layout_weight="1"
-            android:layout_marginStart="4dp"
-            android:text="DİZİLER"
-            android:textSize="12sp"
-            android:textStyle="bold"
-            android:backgroundTint="#252525"
-            android:textColor="#FFFFFF" />
-    </LinearLayout>
-
-    <!-- Dizi Bölümleri Görünümündeyken Dizi Listesine Dönüş Butonu -->
-    <Button
-        android:id="@+id/btnBackToSeries"
-        android:layout_width="match_parent"
-        android:layout_height="42dp"
-        android:text="← DİZİ LİSTESİNE DÖN"
-        android:backgroundTint="#2A2A2A"
-        android:textColor="#FFD600"
-        android:textStyle="bold"
-        android:textSize="12sp"
-        android:visibility="gone"
-        android:layout_marginBottom="8dp" />
-
-    <!-- Seçilen Film / Dizi Detay & Açıklama Kartı -->
-    <LinearLayout
-        android:id="@+id/detailCard"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:background="#1E1E1E"
-        android:padding="12dp"
-        android:layout_marginBottom="8dp"
-        android:visibility="gone">
-
-        <ImageView
-            android:id="@+id/ivDetailCover"
-            android:layout_width="76dp"
-            android:layout_height="108dp"
-            android:layout_marginEnd="12dp"
-            android:scaleType="centerCrop"
-            android:background="#2B2B2B"
-            android:contentDescription="Afiş" />
-
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:orientation="vertical">
-
-            <TextView
-                android:id="@+id/tvDetailTitle"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:textColor="#FFD600"
-                android:textSize="15sp"
-                android:textStyle="bold"
-                android:maxLines="2"
-                android:ellipsize="end" />
-
-            <TextView
-                android:id="@+id/tvDetailMeta"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:textColor="#BBBBBB"
-                android:textSize="12sp"
-                android:visibility="gone" />
-
-            <TextView
-                android:id="@+id/tvDetailPlot"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:textColor="#E0E0E0"
-                android:textSize="12sp"
-                android:maxLines="4"
-                android:ellipsize="end" />
+            android:layout_marginBottom="10dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
-                android:layout_marginTop="10dp">
+                android:gravity="center_vertical"
+                android:layout_marginBottom="10dp">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="FAST IPTV • GİRİŞ"
+                    android:textColor="#FFA000"
+                    android:textStyle="bold"
+                    android:textSize="16sp" />
 
                 <Button
-                    android:id="@+id/btnDetailAction"
+                    android:id="@+id/btnShowQr"
                     android:layout_width="wrap_content"
-                    android:layout_height="38dp"
-                    android:text="OYNAT"
-                    android:backgroundTint="#FFD600"
+                    android:layout_height="40dp"
+                    android:text="QR İLE YÜKLE"
+                    android:backgroundTint="#FFA000"
                     android:textColor="#000000"
                     android:textStyle="bold"
                     android:textSize="12sp" />
+            </LinearLayout>
 
-                <Button
-                    android:id="@+id/btnDetailClose"
+            <LinearLayout
+                android:id="@+id/qrBox"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:gravity="center_horizontal"
+                android:background="#242424"
+                android:padding="12dp"
+                android:layout_marginBottom="10dp"
+                android:visibility="gone">
+
+                <ImageView
+                    android:id="@+id/ivQrCode"
+                    android:layout_width="180dp"
+                    android:layout_height="180dp"
+                    android:background="#FFFFFF"
+                    android:padding="8dp"
+                    android:contentDescription="QR Kod" />
+
+                <TextView
+                    android:id="@+id/tvQrAddress"
                     android:layout_width="wrap_content"
-                    android:layout_height="38dp"
-                    android:layout_marginStart="8dp"
-                    android:text="KAPAT"
-                    android:backgroundTint="#2C2C2C"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="Aynı ağdan tarayıcıda açın"
+                    android:textColor="#FFA000"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <EditText
+                android:id="@+id/etServer"
+                android:layout_width="match_parent"
+                android:layout_height="46dp"
+                android:hint="Sunucu URL (http://ornek.com:8080)"
+                android:textColor="#FFFFFF"
+                android:textColorHint="#888888"
+                android:background="#262626"
+                android:paddingHorizontal="12dp"
+                android:singleLine="true"
+                android:layout_marginBottom="8dp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:weightSum="2"
+                android:layout_marginBottom="8dp">
+
+                <EditText
+                    android:id="@+id/etUsername"
+                    android:layout_width="0dp"
+                    android:layout_height="46dp"
+                    android:layout_weight="1"
+                    android:hint="Kullanıcı Adı"
                     android:textColor="#FFFFFF"
-                    android:textSize="12sp" />
+                    android:textColorHint="#888888"
+                    android:background="#262626"
+                    android:paddingHorizontal="12dp"
+                    android:singleLine="true"
+                    android:layout_marginEnd="6dp" />
+
+                <EditText
+                    android:id="@+id/etPassword"
+                    android:layout_width="0dp"
+                    android:layout_height="46dp"
+                    android:layout_weight="1"
+                    android:hint="Şifre"
+                    android:textColor="#FFFFFF"
+                    android:textColorHint="#888888"
+                    android:background="#262626"
+                    android:paddingHorizontal="12dp"
+                    android:singleLine="true"
+                    android:layout_marginStart="6dp" />
+            </LinearLayout>
+
+            <EditText
+                android:id="@+id/etM3uUrl"
+                android:layout_width="match_parent"
+                android:layout_height="46dp"
+                android:hint="veya M3U / M3U8 URL (http://.../liste.m3u8)"
+                android:textColor="#FFFFFF"
+                android:textColorHint="#888888"
+                android:background="#262626"
+                android:paddingHorizontal="12dp"
+                android:singleLine="true"
+                android:layout_marginBottom="10dp" />
+
+            <Button
+                android:id="@+id/btnLoad"
+                android:layout_width="match_parent"
+                android:layout_height="46dp"
+                android:text="LİSTEYİ YÜKLE"
+                android:backgroundTint="#FFA000"
+                android:textColor="#000000"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- Görseldeki Üst Bar: Arama İkonu + Filmler + Diziler + Kategori -->
+        <LinearLayout
+            android:id="@+id/topFilterBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:visibility="gone"
+            android:layout_marginBottom="8dp">
+
+            <Button
+                android:id="@+id/btnToggleSearch"
+                android:layout_width="44dp"
+                android:layout_height="40dp"
+                android:text="🔍"
+                android:textSize="15sp"
+                android:padding="0dp"
+                android:backgroundTint="#1E1E1E"
+                android:textColor="#FFFFFF" />
+
+            <Button
+                android:id="@+id/btnTabMovies"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:text="Filmler"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:backgroundTint="#FFA000"
+                android:textColor="#000000" />
+
+            <Button
+                android:id="@+id/btnTabSeries"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:text="Diziler"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:backgroundTint="#1E1E1E"
+                android:textColor="#FFFFFF" />
+
+            <Button
+                android:id="@+id/btnCategory"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginStart="6dp"
+                android:paddingHorizontal="12dp"
+                android:text="≡ Kategori"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:backgroundTint="#1E1E1E"
+                android:textColor="#FFFFFF" />
+        </LinearLayout>
+
+        <!-- Seçili Kategori Göstergesi -->
+        <TextView
+            android:id="@+id/tvActiveCategory"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="#FFA000"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:visibility="gone"
+            android:layout_marginBottom="6dp" />
+
+        <!-- Dizi Bölümlerindeyken Dizi Listesine Dönüş -->
+        <Button
+            android:id="@+id/btnBackToSeries"
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:text="← DİZİ LİSTESİNE DÖN"
+            android:backgroundTint="#222222"
+            android:textColor="#FFA000"
+            android:textStyle="bold"
+            android:textSize="12sp"
+            android:visibility="gone"
+            android:layout_marginBottom="8dp" />
+
+        <!-- Seçilen Film / Dizi Afiş + Açıklama Kartı -->
+        <LinearLayout
+            android:id="@+id/detailCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:background="#1A1A1A"
+            android:padding="12dp"
+            android:layout_marginBottom="8dp"
+            android:visibility="gone">
+
+            <ImageView
+                android:id="@+id/ivDetailCover"
+                android:layout_width="82dp"
+                android:layout_height="118dp"
+                android:layout_marginEnd="12dp"
+                android:scaleType="centerCrop"
+                android:background="#282828"
+                android:contentDescription="Afiş" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/tvDetailTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textColor="#FFA000"
+                    android:textSize="15sp"
+                    android:textStyle="bold"
+                    android:maxLines="2"
+                    android:ellipsize="end" />
+
+                <TextView
+                    android:id="@+id/tvDetailMeta"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:textColor="#BBBBBB"
+                    android:textSize="12sp"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/tvDetailPlot"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:textColor="#E5E5E5"
+                    android:textSize="12sp"
+                    android:maxLines="5"
+                    android:ellipsize="end" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:layout_marginTop="10dp">
+
+                    <Button
+                        android:id="@+id/btnDetailAction"
+                        android:layout_width="wrap_content"
+                        android:layout_height="38dp"
+                        android:text="OYNAT"
+                        android:backgroundTint="#FFA000"
+                        android:textColor="#000000"
+                        android:textStyle="bold"
+                        android:textSize="12sp" />
+
+                    <Button
+                        android:id="@+id/btnDetailClose"
+                        android:layout_width="wrap_content"
+                        android:layout_height="38dp"
+                        android:layout_marginStart="8dp"
+                        android:text="KAPAT"
+                        android:backgroundTint="#2A2A2A"
+                        android:textColor="#FFFFFF"
+                        android:textSize="12sp" />
+                </LinearLayout>
             </LinearLayout>
         </LinearLayout>
+
+        <!-- Arama Kutusu -->
+        <EditText
+            android:id="@+id/etSearch"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:hint="Film, dizi veya kanal ara..."
+            android:textColor="#FFFFFF"
+            android:textColorHint="#888888"
+            android:background="#1A1A1A"
+            android:paddingHorizontal="12dp"
+            android:singleLine="true"
+            android:clickable="true"
+            android:focusable="true"
+            android:focusableInTouchMode="true"
+            android:inputType="text"
+            android:imeOptions="actionSearch"
+            android:visibility="gone"
+            android:layout_marginBottom="8dp" />
+
+        <!-- Afiş Grid / Kanal Liste Alanı -->
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/rvChannels"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:focusable="true"
+            android:descendantFocusability="afterDescendants" />
     </LinearLayout>
 
-    <!-- Tıklanabilir ve Klavye Açan Arama Kutusu -->
-    <EditText
-        android:id="@+id/etSearch"
+    <!-- Alt Navigasyon Çubuğu -->
+    <LinearLayout
+        android:id="@+id/bottomNavBar"
         android:layout_width="match_parent"
-        android:layout_height="46dp"
-        android:hint="Kanal, film veya dizi ara..."
-        android:textColor="#FFFFFF"
-        android:textColorHint="#888888"
-        android:background="#1E1E1E"
-        android:paddingHorizontal="12dp"
-        android:singleLine="true"
-        android:clickable="true"
-        android:focusable="true"
-        android:focusableInTouchMode="true"
-        android:inputType="text"
-        android:imeOptions="actionSearch"
-        android:visibility="gone"
-        android:layout_marginBottom="8dp" />
+        android:layout_height="56dp"
+        android:orientation="horizontal"
+        android:background="#141414"
+        android:gravity="center_vertical"
+        android:weightSum="3">
 
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/rvChannels"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:focusable="true"
-        android:descendantFocusability="afterDescendants" />
+        <Button
+            android:id="@+id/btnNavLive"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:backgroundTint="#141414"
+            android:text="📺 Canlı TV"
+            android:textColor="#CCCCCC"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/btnNavMoviesSeries"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:backgroundTint="#141414"
+            android:text="🎬 Dizi &amp; Film"
+            android:textColor="#FFA000"
+            android:textStyle="bold"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/btnNavLogin"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:backgroundTint="#141414"
+            android:text="⚙ Giriş / QR"
+            android:textColor="#CCCCCC"
+            android:textSize="12sp" />
+    </LinearLayout>
 </LinearLayout>
