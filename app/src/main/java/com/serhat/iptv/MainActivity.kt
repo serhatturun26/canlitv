@@ -88,17 +88,17 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var remoteServer: LocalRemoteServer
 
-    private val detailActivityLauncher = registerForActivityResult(
+        private val detailActivityLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
+        if (result.resultCode == -1) {
             val data = result.data ?: return@registerForActivityResult
-            val seriesId = data.getStringExtra("EXTRA_SERIES_ID").orEmpty()
-            val seriesName = data.getStringExtra("EXTRA_TITLE").orEmpty()
-            val coverUrl = data.getStringExtra("EXTRA_COVER_URL").orEmpty()
-            val plot = data.getStringExtra("EXTRA_PLOT").orEmpty()
-            val meta = data.getStringExtra("EXTRA_META").orEmpty()
-            val categoryId = data.getStringExtra("EXTRA_CATEGORY_ID").orEmpty()
+            val seriesId = data.getStringExtra("series_id") ?: ""
+            val seriesName = data.getStringExtra("series_name") ?: ""
+            val coverUrl = data.getStringExtra("series_cover") ?: ""
+            val plot = data.getStringExtra("series_plot") ?: ""
+            val meta = data.getStringExtra("series_meta") ?: ""
+            val categoryId = data.getStringExtra("series_category_id") ?: ""
 
             if (seriesId.isNotBlank() || seriesName.isNotBlank()) {
                 val targetSeries = allSeries.firstOrNull { it.seriesId == seriesId } ?: SeriesItem(
@@ -118,6 +118,7 @@ class MainActivity : AppCompatActivity() {
             focusListSoon()
         }
     }
+
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
