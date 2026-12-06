@@ -11,8 +11,8 @@ android {
         applicationId = "com.serhat.iptv"
         minSdk = 21
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
     }
 
     buildTypes {
@@ -46,9 +46,6 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.3.1")
     implementation("androidx.media3:media3-exoplayer-hls:1.3.1")
     implementation("androidx.media3:media3-ui:1.3.1")
-
-    // Afiş / Kanal Logosu Yükleyici
-    implementation("io.coil-kt:coil:2.6.0")
 
     // QR Kod Görseli Üretimi
     implementation("com.google.zxing:core:3.5.3")
