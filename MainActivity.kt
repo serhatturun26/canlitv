@@ -1,5 +1,6 @@
 package com.serhat.iptv
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -10,13 +11,13 @@ import android.text.TextWatcher
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.InputMethodManager
-import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
@@ -30,7 +31,7 @@ import kotlinx.coroutines.launch
 class MainActivity : AppCompatActivity() {
 
     private companion object {
-        const val POSTER_COLUMNS = 4
+        const val POSTER_COLUMNS = 6
     }
 
     private enum class Section { LIVE, MOVIES, SERIES }
@@ -58,9 +59,6 @@ class MainActivity : AppCompatActivity() {
     private val collapsedCategoryIds = mutableSetOf<String>()
 
     private var displayedPlayables: List<Channel> = emptyList()
-    private var displayedSeries: List<SeriesItem> = emptyList()
-
-    private var selectedMovie: Channel? = null
     private var selectedSeriesItem: SeriesItem? = null
 
     private var channelListAdapter: ChannelAdapter? = null
@@ -70,32 +68,56 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etUsername: EditText
     private lateinit var etPassword: EditText
     private lateinit var etM3uUrl: EditText
-    private lateinit var btnLoad: Button
+    private lateinit var btnLoad: TextView
     private lateinit var topFilterBar: LinearLayout
-    private lateinit var btnToggleSearch: Button
-    private lateinit var btnTabMovies: Button
-    private lateinit var btnTabSeries: Button
-    private lateinit var btnCategory: Button
+    private lateinit var btnToggleSearch: TextView
+    private lateinit var btnTabLive: TextView
+    private lateinit var btnTabMovies: TextView
+    private lateinit var btnTabSeries: TextView
+    private lateinit var btnCategory: TextView
+    private lateinit var btnToggleLogin: TextView
     private lateinit var tvActiveCategory: TextView
-    private lateinit var btnBackToSeries: Button
-    private lateinit var detailCard: LinearLayout
-    private lateinit var ivDetailCover: ImageView
-    private lateinit var tvDetailTitle: TextView
-    private lateinit var tvDetailMeta: TextView
-    private lateinit var tvDetailPlot: TextView
-    private lateinit var btnDetailAction: Button
-    private lateinit var btnDetailClose: Button
+    private lateinit var btnBackToSeries: TextView
     private lateinit var etSearch: EditText
     private lateinit var rvChannels: RecyclerView
     private lateinit var loginPanel: LinearLayout
     private lateinit var qrBox: LinearLayout
     private lateinit var ivQrCode: ImageView
     private lateinit var tvQrAddress: TextView
-    private lateinit var btnNavLive: Button
-    private lateinit var btnNavMoviesSeries: Button
-    private lateinit var btnNavLogin: Button
+    private lateinit var btnShowQr: TextView
 
     private lateinit var remoteServer: LocalRemoteServer
+
+    private val detailActivityLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val data = result.data ?: return@registerForActivityResult
+            val seriesId = data.getStringExtra(MediaDetailActivity.EXTRA_SERIES_ID).orEmpty()
+            val seriesName = data.getStringExtra(MediaDetailActivity.EXTRA_TITLE).orEmpty()
+            val coverUrl = data.getStringExtra(MediaDetailActivity.EXTRA_COVER_URL).orEmpty()
+            val plot = data.getStringExtra(MediaDetailActivity.EXTRA_PLOT).orEmpty()
+            val meta = data.getStringExtra(MediaDetailActivity.EXTRA_META).orEmpty()
+            val categoryId = data.getStringExtra(MediaDetailActivity.EXTRA_CATEGORY_ID).orEmpty()
+
+            if (seriesId.isNotBlank() || seriesName.isNotBlank()) {
+                val targetSeries = allSeries.firstOrNull { it.seriesId == seriesId } ?: SeriesItem(
+                    seriesId = seriesId,
+                    name = seriesName,
+                    coverUrl = coverUrl,
+                    plot = plot,
+                    metaInfo = meta,
+                    categoryId = categoryId
+                )
+                selectedSeriesItem = targetSeries
+                loadEpisodesForSeries(targetSeries)
+            } else {
+                focusListSoon()
+            }
+        } else {
+            focusListSoon()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -110,28 +132,20 @@ class MainActivity : AppCompatActivity() {
             btnLoad = findViewById(R.id.btnLoad)
             topFilterBar = findViewById(R.id.topFilterBar)
             btnToggleSearch = findViewById(R.id.btnToggleSearch)
+            btnTabLive = findViewById(R.id.btnTabLive)
             btnTabMovies = findViewById(R.id.btnTabMovies)
             btnTabSeries = findViewById(R.id.btnTabSeries)
             btnCategory = findViewById(R.id.btnCategory)
+            btnToggleLogin = findViewById(R.id.btnToggleLogin)
             tvActiveCategory = findViewById(R.id.tvActiveCategory)
             btnBackToSeries = findViewById(R.id.btnBackToSeries)
-            detailCard = findViewById(R.id.detailCard)
-            ivDetailCover = findViewById(R.id.ivDetailCover)
-            tvDetailTitle = findViewById(R.id.tvDetailTitle)
-            tvDetailMeta = findViewById(R.id.tvDetailMeta)
-            tvDetailPlot = findViewById(R.id.tvDetailPlot)
-            btnDetailAction = findViewById(R.id.btnDetailAction)
-            btnDetailClose = findViewById(R.id.btnDetailClose)
             etSearch = findViewById(R.id.etSearch)
             rvChannels = findViewById(R.id.rvChannels)
             loginPanel = findViewById(R.id.loginPanel)
             qrBox = findViewById(R.id.qrBox)
             ivQrCode = findViewById(R.id.ivQrCode)
             tvQrAddress = findViewById(R.id.tvQrAddress)
-            val btnShowQr = findViewById<Button>(R.id.btnShowQr)
-            btnNavLive = findViewById(R.id.btnNavLive)
-            btnNavMoviesSeries = findViewById(R.id.btnNavMoviesSeries)
-            btnNavLogin = findViewById(R.id.btnNavLogin)
+            btnShowQr = findViewById(R.id.btnShowQr)
 
             etServer.setText(prefs.getString("server", ""))
             etUsername.setText(prefs.getString("user", ""))
@@ -197,64 +211,40 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            btnTabMovies.setOnClickListener {
-                selectSection(Section.MOVIES)
-                focusListSoon()
-            }
-            btnTabSeries.setOnClickListener {
-                selectSection(Section.SERIES)
-                focusListSoon()
-            }
-            btnCategory.setOnClickListener { openCategoryDialog() }
-
-            btnBackToSeries.setOnClickListener {
-                returnToSeriesList()
-                focusListSoon()
-            }
-
-            btnNavLive.setOnClickListener {
+            btnTabLive.setOnClickListener {
                 loginPanel.visibility = View.GONE
                 selectSection(Section.LIVE)
                 focusListSoon()
             }
 
-            btnNavMoviesSeries.setOnClickListener {
+            btnTabMovies.setOnClickListener {
                 loginPanel.visibility = View.GONE
-                if (currentSection == Section.LIVE) {
-                    selectSection(Section.MOVIES)
-                } else {
-                    selectSection(currentSection)
-                }
+                selectSection(Section.MOVIES)
                 focusListSoon()
             }
 
-            btnNavLogin.setOnClickListener {
+            btnTabSeries.setOnClickListener {
+                loginPanel.visibility = View.GONE
+                selectSection(Section.SERIES)
+                focusListSoon()
+            }
+
+            btnCategory.setOnClickListener { openCategoryDialog() }
+
+            btnToggleLogin.setOnClickListener {
                 val willShow = loginPanel.visibility != View.VISIBLE
                 loginPanel.visibility = if (willShow) View.VISIBLE else View.GONE
                 refreshBarColors()
                 if (willShow) {
-                    etServer.requestFocus()
+                    btnShowQr.requestFocus()
                 } else {
                     focusListSoon()
                 }
             }
 
-            btnDetailClose.setOnClickListener {
-                detailCard.visibility = View.GONE
-                selectedMovie = null
-                selectedSeriesItem = null
+            btnBackToSeries.setOnClickListener {
+                returnToSeriesList()
                 focusListSoon()
-            }
-
-            btnDetailAction.setOnClickListener {
-                val movie = selectedMovie
-                val series = selectedSeriesItem
-                if (movie != null) {
-                    openPlayerWithList(displayedPlayables.ifEmpty { movieChannels }, movie)
-                } else if (series != null) {
-                    detailCard.visibility = View.GONE
-                    loadEpisodesForSeries(series)
-                }
             }
 
             etSearch.setOnClickListener { focusSearchAndShowKeyboard() }
@@ -274,12 +264,7 @@ class MainActivity : AppCompatActivity() {
 
             onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
-                    if (detailCard.visibility == View.VISIBLE) {
-                        detailCard.visibility = View.GONE
-                        selectedMovie = null
-                        selectedSeriesItem = null
-                        focusListSoon()
-                    } else if (currentSection == Section.SERIES && seriesViewMode == SeriesViewMode.EPISODES_LIST) {
+                    if (currentSection == Section.SERIES && seriesViewMode == SeriesViewMode.EPISODES_LIST) {
                         returnToSeriesList()
                         focusListSoon()
                     } else if (etSearch.visibility == View.VISIBLE && currentSection != Section.LIVE) {
@@ -296,6 +281,13 @@ class MainActivity : AppCompatActivity() {
                 }
             })
 
+            btnShowQr.post {
+                if (loginPanel.visibility == View.VISIBLE) {
+                    btnShowQr.requestFocus()
+                    refreshBarColors()
+                }
+            }
+
             restoreFromCacheIfAvailable()
         } catch (e: Exception) {
             Toast.makeText(this, "Başlatma hatası: ${e.message}", Toast.LENGTH_LONG).show()
@@ -304,16 +296,15 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupButtonFocusVisuals() {
         val allButtons = listOf(
+            btnShowQr,
+            btnLoad,
             btnToggleSearch,
+            btnTabLive,
             btnTabMovies,
             btnTabSeries,
             btnCategory,
-            btnBackToSeries,
-            btnDetailAction,
-            btnDetailClose,
-            btnNavLive,
-            btnNavMoviesSeries,
-            btnNavLogin
+            btnToggleLogin,
+            btnBackToSeries
         )
         for (btn in allButtons) {
             btn.setOnFocusChangeListener { _, _ ->
@@ -327,41 +318,37 @@ class MainActivity : AppCompatActivity() {
         val focusedColor = Color.parseColor("#FFD600")
         val normalColor = Color.parseColor("#D4D4D4")
 
+        btnShowQr.setTextColor(if (btnShowQr.isFocused) focusedColor else activeSectionColor)
+        btnLoad.setTextColor(if (btnLoad.isFocused) focusedColor else activeSectionColor)
+
+        val loginOpen = loginPanel.visibility == View.VISIBLE
+
+        btnTabLive.setTextColor(
+            when {
+                btnTabLive.isFocused -> focusedColor
+                !loginOpen && currentSection == Section.LIVE -> activeSectionColor
+                else -> normalColor
+            }
+        )
         btnTabMovies.setTextColor(
             when {
                 btnTabMovies.isFocused -> focusedColor
-                currentSection == Section.MOVIES -> activeSectionColor
+                !loginOpen && currentSection == Section.MOVIES -> activeSectionColor
                 else -> normalColor
             }
         )
         btnTabSeries.setTextColor(
             when {
                 btnTabSeries.isFocused -> focusedColor
-                currentSection == Section.SERIES -> activeSectionColor
+                !loginOpen && currentSection == Section.SERIES -> activeSectionColor
                 else -> normalColor
             }
         )
         btnToggleSearch.setTextColor(if (btnToggleSearch.isFocused) focusedColor else normalColor)
         btnCategory.setTextColor(if (btnCategory.isFocused) focusedColor else normalColor)
-
-        val loginOpen = loginPanel.visibility == View.VISIBLE
-        btnNavLive.setTextColor(
+        btnToggleLogin.setTextColor(
             when {
-                btnNavLive.isFocused -> focusedColor
-                !loginOpen && currentSection == Section.LIVE -> activeSectionColor
-                else -> normalColor
-            }
-        )
-        btnNavMoviesSeries.setTextColor(
-            when {
-                btnNavMoviesSeries.isFocused -> focusedColor
-                !loginOpen && currentSection != Section.LIVE -> activeSectionColor
-                else -> normalColor
-            }
-        )
-        btnNavLogin.setTextColor(
-            when {
-                btnNavLogin.isFocused -> focusedColor
+                btnToggleLogin.isFocused -> focusedColor
                 loginOpen -> activeSectionColor
                 else -> normalColor
             }
@@ -391,7 +378,6 @@ class MainActivity : AppCompatActivity() {
             loginPanel.visibility = View.GONE
             topFilterBar.visibility = View.VISIBLE
             btnBackToSeries.visibility = View.GONE
-            detailCard.visibility = View.GONE
             currentSection = Section.MOVIES
             seriesViewMode = SeriesViewMode.SERIES_LIST
             refreshBarColors()
@@ -417,32 +403,6 @@ class MainActivity : AppCompatActivity() {
                         etSearch.visibility = View.VISIBLE
                         focusSearchAndShowKeyboard()
                         return true
-                    }
-                }
-                KeyEvent.KEYCODE_DPAD_DOWN -> {
-                    val focused = currentFocus
-                    if (focused != null && rvChannels.hasFocus() && focused.focusSearch(View.FOCUS_DOWN) == null) {
-                        val targetBottom = when {
-                            loginPanel.visibility == View.VISIBLE -> btnNavLogin
-                            currentSection == Section.LIVE -> btnNavLive
-                            else -> btnNavMoviesSeries
-                        }
-                        targetBottom.requestFocus()
-                        refreshBarColors()
-                        return true
-                    }
-                }
-                KeyEvent.KEYCODE_DPAD_UP -> {
-                    val focused = currentFocus
-                    if (focused != null && (focused == btnNavLive || focused == btnNavMoviesSeries || focused == btnNavLogin)) {
-                        if (rvChannels.childCount > 0) {
-                            focusListSoon()
-                            return true
-                        } else if (topFilterBar.visibility == View.VISIBLE) {
-                            btnTabMovies.requestFocus()
-                            refreshBarColors()
-                            return true
-                        }
                     }
                 }
             }
@@ -476,8 +436,6 @@ class MainActivity : AppCompatActivity() {
     private fun returnToSeriesList() {
         seriesViewMode = SeriesViewMode.SERIES_LIST
         btnBackToSeries.visibility = View.GONE
-        detailCard.visibility = View.GONE
-        selectedMovie = null
         selectedSeriesItem = null
         etSearch.setText("")
         applyCurrentFilters("")
@@ -601,7 +559,7 @@ class MainActivity : AppCompatActivity() {
                 displayedPlayables = rows.filterIsInstance<MediaGridRow.PosterItem>().map { it.channel }
                 tvActiveCategory.visibility = View.VISIBLE
                 tvActiveCategory.text = "Filmler  •  $selectedMovieCategoryName (${displayedPlayables.size})"
-                showGroupedPosterGrid(rows) { movie -> showMovieDetail(movie) }
+                showGroupedPosterGrid(rows) { movie -> openMovieDetailPage(movie) }
             }
             Section.SERIES -> {
                 if (seriesViewMode == SeriesViewMode.EPISODES_LIST) {
@@ -633,80 +591,42 @@ class MainActivity : AppCompatActivity() {
                         val chosen = allSeries.firstOrNull {
                             it.name == rowChannel.name && it.coverUrl == rowChannel.iconUrl
                         } ?: return@showGroupedPosterGrid
-                        showSeriesDetail(chosen)
+                        openSeriesDetailPage(chosen)
                     }
                 }
             }
         }
     }
 
-    private fun showMovieDetail(movie: Channel) {
-        selectedMovie = movie
-        selectedSeriesItem = null
-        detailCard.visibility = View.VISIBLE
-        tvDetailTitle.text = movie.name
+    private fun openMovieDetailPage(movie: Channel) {
+        val listToPlay = displayedPlayables.ifEmpty { movieChannels }
+        ChannelStore.channels = listToPlay
+        val idx = listToPlay.indexOf(movie).coerceAtLeast(0)
 
-        if (movie.metaInfo.isNotBlank()) {
-            tvDetailMeta.text = movie.metaInfo
-            tvDetailMeta.visibility = View.VISIBLE
-        } else {
-            tvDetailMeta.visibility = View.GONE
+        val intent = Intent(this, MediaDetailActivity::class.java).apply {
+            putExtra(MediaDetailActivity.EXTRA_TYPE, MediaDetailActivity.TYPE_MOVIE)
+            putExtra(MediaDetailActivity.EXTRA_TITLE, movie.name)
+            putExtra(MediaDetailActivity.EXTRA_COVER_URL, movie.iconUrl)
+            putExtra(MediaDetailActivity.EXTRA_META, movie.metaInfo)
+            putExtra(MediaDetailActivity.EXTRA_PLOT, movie.plot)
+            putExtra(MediaDetailActivity.EXTRA_STREAM_URL, movie.streamUrl)
+            putExtra(MediaDetailActivity.EXTRA_PLAYER_INDEX, idx)
         }
-
-        tvDetailPlot.text = if (movie.plot.isNotBlank()) movie.plot else "Bu film için açıklama yükleniyor..."
-        btnDetailAction.text = "FİLMİ İZLE"
-        btnDetailAction.requestFocus()
-
-        if (movie.iconUrl.isNotBlank()) {
-            ivDetailCover.visibility = View.VISIBLE
-            ImageLoaderHelper.loadInto(lifecycleScope, ivDetailCover, movie.iconUrl)
-        } else {
-            ivDetailCover.visibility = View.GONE
-        }
-
-        if (movie.plot.isBlank() && currentServer.isNotEmpty()) {
-            val streamId = movie.streamUrl.substringAfterLast("/").substringBeforeLast(".")
-            lifecycleScope.launch {
-                val (fetchedPlot, fetchedMeta) = XtreamApi.fetchVodInfo(
-                    currentServer, currentUser, currentPass, streamId
-                )
-                if (selectedMovie?.streamUrl == movie.streamUrl) {
-                    tvDetailPlot.text = if (fetchedPlot.isNotBlank()) fetchedPlot else "Bu film için açıklama bulunmuyor."
-                    if (fetchedPlot.isNotBlank()) {
-                        selectedMovie = selectedMovie?.copy(plot = fetchedPlot)
-                    }
-                    if (fetchedMeta.isNotBlank()) {
-                        tvDetailMeta.text = fetchedMeta
-                        tvDetailMeta.visibility = View.VISIBLE
-                    }
-                }
-            }
-        }
+        detailActivityLauncher.launch(intent)
     }
 
-    private fun showSeriesDetail(series: SeriesItem) {
+    private fun openSeriesDetailPage(series: SeriesItem) {
         selectedSeriesItem = series
-        selectedMovie = null
-        detailCard.visibility = View.VISIBLE
-        tvDetailTitle.text = series.name
-
-        if (series.metaInfo.isNotBlank()) {
-            tvDetailMeta.text = series.metaInfo
-            tvDetailMeta.visibility = View.VISIBLE
-        } else {
-            tvDetailMeta.visibility = View.GONE
+        val intent = Intent(this, MediaDetailActivity::class.java).apply {
+            putExtra(MediaDetailActivity.EXTRA_TYPE, MediaDetailActivity.TYPE_SERIES)
+            putExtra(MediaDetailActivity.EXTRA_TITLE, series.name)
+            putExtra(MediaDetailActivity.EXTRA_COVER_URL, series.coverUrl)
+            putExtra(MediaDetailActivity.EXTRA_META, series.metaInfo)
+            putExtra(MediaDetailActivity.EXTRA_PLOT, series.plot)
+            putExtra(MediaDetailActivity.EXTRA_SERIES_ID, series.seriesId)
+            putExtra(MediaDetailActivity.EXTRA_CATEGORY_ID, series.categoryId)
         }
-
-        tvDetailPlot.text = if (series.plot.isNotBlank()) series.plot else "Bu dizi için açıklama bulunmuyor."
-        btnDetailAction.text = "BÖLÜMLERİ AÇ"
-        btnDetailAction.requestFocus()
-
-        if (series.coverUrl.isNotBlank()) {
-            ivDetailCover.visibility = View.VISIBLE
-            ImageLoaderHelper.loadInto(lifecycleScope, ivDetailCover, series.coverUrl)
-        } else {
-            ivDetailCover.visibility = View.GONE
-        }
+        detailActivityLauncher.launch(intent)
     }
 
     private fun openPlayerWithList(source: List<Channel>, selectedChannel: Channel) {
@@ -728,15 +648,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun selectSection(section: Section) {
         currentSection = section
-        detailCard.visibility = View.GONE
-        selectedMovie = null
         selectedSeriesItem = null
         refreshBarColors()
         etSearch.setText("")
 
         when (section) {
             Section.LIVE -> {
-                topFilterBar.visibility = View.GONE
+                topFilterBar.visibility = View.VISIBLE
                 tvActiveCategory.visibility = View.GONE
                 btnBackToSeries.visibility = View.GONE
                 etSearch.visibility = View.VISIBLE
@@ -860,7 +778,6 @@ class MainActivity : AppCompatActivity() {
                     loginPanel.visibility = View.GONE
                     topFilterBar.visibility = View.VISIBLE
                     btnBackToSeries.visibility = View.GONE
-                    detailCard.visibility = View.GONE
                     currentSection = Section.MOVIES
                     seriesViewMode = SeriesViewMode.SERIES_LIST
                     refreshBarColors()
