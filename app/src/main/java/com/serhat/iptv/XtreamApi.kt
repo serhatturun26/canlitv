@@ -14,7 +14,8 @@ data class Channel(
     val streamUrl: String,
     val iconUrl: String = "",
     val plot: String = "",
-    val metaInfo: String = ""
+    val metaInfo: String = "",
+    val categoryId: String = ""
 )
 
 data class SeriesItem(
@@ -22,7 +23,13 @@ data class SeriesItem(
     val name: String,
     val coverUrl: String = "",
     val plot: String = "",
-    val metaInfo: String = ""
+    val metaInfo: String = "",
+    val categoryId: String = ""
+)
+
+data class MediaCategory(
+    val categoryId: String,
+    val categoryName: String
 )
 
 object XtreamApi {
@@ -89,10 +96,53 @@ object XtreamApi {
                 val streamId = obj.optInt("stream_id")
                 val name = obj.optString("name", "Kanal ${i + 1}")
                 val icon = obj.optString("stream_icon", "")
+                val catId = obj.optString("category_id", "")
                 val streamUrl = "$cleanServer/live/$user/$pass/$streamId.ts"
-                list.add(Channel(i + 1, name, streamUrl, iconUrl = icon))
+                list.add(Channel(i + 1, name, streamUrl, iconUrl = icon, categoryId = catId))
             }
             list
+        }
+
+    suspend fun fetchVodCategories(server: String, user: String, pass: String): List<MediaCategory> =
+        withContext(Dispatchers.IO) {
+            try {
+                val cleanServer = server.trim().removeSuffix("/")
+                val apiUrl = "$cleanServer/player_api.php?username=$user&password=$pass&action=get_vod_categories"
+                val jsonArray = JSONArray(readUrlText(apiUrl))
+                val list = ArrayList<MediaCategory>(jsonArray.length())
+                for (i in 0 until jsonArray.length()) {
+                    val obj = jsonArray.getJSONObject(i)
+                    val id = obj.optString("category_id", "")
+                    val name = obj.optString("category_name", "Kategori ${i + 1}")
+                    if (id.isNotBlank()) {
+                        list.add(MediaCategory(id, name))
+                    }
+                }
+                list
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+
+    suspend fun fetchSeriesCategories(server: String, user: String, pass: String): List<MediaCategory> =
+        withContext(Dispatchers.IO) {
+            try {
+                val cleanServer = server.trim().removeSuffix("/")
+                val apiUrl = "$cleanServer/player_api.php?username=$user&password=$pass&action=get_series_categories"
+                val jsonArray = JSONArray(readUrlText(apiUrl))
+                val list = ArrayList<MediaCategory>(jsonArray.length())
+                for (i in 0 until jsonArray.length()) {
+                    val obj = jsonArray.getJSONObject(i)
+                    val id = obj.optString("category_id", "")
+                    val name = obj.optString("category_name", "Kategori ${i + 1}")
+                    if (id.isNotBlank()) {
+                        list.add(MediaCategory(id, name))
+                    }
+                }
+                list
+            } catch (_: Exception) {
+                emptyList()
+            }
         }
 
     suspend fun fetchVodStreams(server: String, user: String, pass: String): List<Channel> =
@@ -108,6 +158,7 @@ object XtreamApi {
                 val name = obj.optString("name", "Film ${i + 1}")
                 val ext = obj.optString("container_extension", "mp4").ifBlank { "mp4" }
                 val icon = obj.optString("stream_icon", "")
+                val catId = obj.optString("category_id", "")
                 val plot = obj.optString("plot", "").ifBlank { obj.optString("description", "") }
                 val rating = obj.optString("rating", "")
                 val year = obj.optString("releasedate", "").ifBlank { obj.optString("year", "") }
@@ -116,7 +167,17 @@ object XtreamApi {
                     rating.takeIf { it.isNotBlank() && it != "0" }?.let { "Puan: $it" }
                 ).joinToString("  •  ")
                 val streamUrl = "$cleanServer/movie/$user/$pass/$streamId.$ext"
-                list.add(Channel(i + 1, name, streamUrl, iconUrl = icon, plot = plot, metaInfo = meta))
+                list.add(
+                    Channel(
+                        num = i + 1,
+                        name = name,
+                        streamUrl = streamUrl,
+                        iconUrl = icon,
+                        plot = plot,
+                        metaInfo = meta,
+                        categoryId = catId
+                    )
+                )
             }
             list
         }
@@ -153,6 +214,7 @@ object XtreamApi {
                 val seriesId = obj.optInt("series_id")
                 val name = obj.optString("name", "Dizi ${i + 1}")
                 val cover = obj.optString("cover", "")
+                val catId = obj.optString("category_id", "")
                 val plot = obj.optString("plot", "")
                 val rating = obj.optString("rating", "")
                 val genre = obj.optString("genre", "")
@@ -160,7 +222,16 @@ object XtreamApi {
                     genre.takeIf { it.isNotBlank() },
                     rating.takeIf { it.isNotBlank() && it != "0" }?.let { "Puan: $it" }
                 ).joinToString("  •  ")
-                list.add(SeriesItem(seriesId, name, coverUrl = cover, plot = plot, metaInfo = meta))
+                list.add(
+                    SeriesItem(
+                        seriesId = seriesId,
+                        name = name,
+                        coverUrl = cover,
+                        plot = plot,
+                        metaInfo = meta,
+                        categoryId = catId
+                    )
+                )
             }
             list
         }
@@ -205,7 +276,8 @@ object XtreamApi {
                         streamUrl = streamUrl,
                         iconUrl = epThumb,
                         plot = epPlot,
-                        metaInfo = updatedSeries.metaInfo
+                        metaInfo = updatedSeries.metaInfo,
+                        categoryId = series.categoryId
                     )
                 )
                 counter++
