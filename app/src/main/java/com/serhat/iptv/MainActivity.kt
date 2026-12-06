@@ -177,7 +177,7 @@ class MainActivity : AppCompatActivity() {
 
                 if (s.isNotEmpty() && u.isNotEmpty() && p.isNotEmpty()) {
                     prefs.edit().putString("server", s).putString("user", u).putString("pass", p).apply()
-                    loadXtreamAll(s, u, p)
+                    loadXtreamAll(s, u, p, showProgressToast = true)
                 } else if (m3u.isNotEmpty()) {
                     prefs.edit().putString("m3u_url", m3u).apply()
                     loadM3uChannels(m3u)
@@ -296,8 +296,46 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             })
+
+            restoreFromCacheIfAvailable()
         } catch (e: Exception) {
             Toast.makeText(this, "Başlatma hatası: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun restoreFromCacheIfAvailable() {
+        lifecycleScope.launch {
+            val cached = PlaylistCacheManager.loadXtreamBundle(this@MainActivity) ?: return@launch
+            if (cached.movieChannels.isEmpty() && cached.liveChannels.isEmpty() && cached.allSeries.isEmpty()) {
+                return@launch
+            }
+
+            currentServer = cached.server
+            currentUser = cached.username
+            currentPass = cached.password
+            liveChannels = cached.liveChannels
+            movieChannels = cached.movieChannels
+            allSeries = cached.allSeries
+            vodCategories = cached.vodCategories
+            seriesCategories = cached.seriesCategories
+
+            etServer.setText(cached.server)
+            etUsername.setText(cached.username)
+            etPassword.setText(cached.password)
+
+            loginPanel.visibility = View.GONE
+            topFilterBar.visibility = View.VISIBLE
+            btnBackToSeries.visibility = View.GONE
+            detailCard.visibility = View.GONE
+            currentSection = Section.MOVIES
+            seriesViewMode = SeriesViewMode.SERIES_LIST
+            updateTopTabStyles()
+            updateBottomNavStyles(activeTab = 1)
+            applyCurrentFilters("")
+            focusListSoon()
+
+            // Arka planda güncel veriyi sessizce tazele
+            loadXtreamAll(cached.server, cached.username, cached.password, showProgressToast = false)
         }
     }
 
@@ -378,6 +416,7 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     seriesCategories = XtreamApi.fetchSeriesCategories(currentServer, currentUser, currentPass)
                 }
+                persistXtreamCache()
                 showCategoryPicker(
                     if (currentSection == Section.MOVIES) vodCategories else seriesCategories
                 )
@@ -700,41 +739,71 @@ class MainActivity : AppCompatActivity() {
         rvChannels.adapter = gridAdapter
     }
 
-    private fun loadXtreamAll(server: String, user: String, pass: String) {
+    private fun persistXtreamCache() {
+        if (currentServer.isBlank() || currentUser.isBlank() || currentPass.isBlank()) return
+        lifecycleScope.launch {
+            PlaylistCacheManager.saveXtreamBundle(
+                this@MainActivity,
+                CachedPlaylistBundle(
+                    server = currentServer,
+                    username = currentUser,
+                    password = currentPass,
+                    liveChannels = liveChannels,
+                    movieChannels = movieChannels,
+                    allSeries = allSeries,
+                    vodCategories = vodCategories,
+                    seriesCategories = seriesCategories
+                )
+            )
+        }
+    }
+
+    private fun loadXtreamAll(server: String, user: String, pass: String, showProgressToast: Boolean = true) {
+        val isNewCredentials = currentServer != server || currentUser != user || currentPass != pass
         currentServer = server
         currentUser = user
         currentPass = pass
-        movieChannels = emptyList()
-        allSeries = emptyList()
-        currentEpisodes = emptyList()
-        vodCategories = emptyList()
-        seriesCategories = emptyList()
-        collapsedCategoryIds.clear()
-        selectedMovieCategoryId = null
-        selectedMovieCategoryName = "Tüm Kategoriler"
-        selectedSeriesCategoryId = null
-        selectedSeriesCategoryName = "Tüm Kategoriler"
 
-        btnLoad.isEnabled = false
-        btnLoad.text = "YÜKLENİYOR..."
+        if (isNewCredentials) {
+            movieChannels = emptyList()
+            allSeries = emptyList()
+            currentEpisodes = emptyList()
+            vodCategories = emptyList()
+            seriesCategories = emptyList()
+            collapsedCategoryIds.clear()
+            selectedMovieCategoryId = null
+            selectedMovieCategoryName = "Tüm Kategoriler"
+            selectedSeriesCategoryId = null
+            selectedSeriesCategoryName = "Tüm Kategoriler"
+        }
+
+        if (showProgressToast) {
+            btnLoad.isEnabled = false
+            btnLoad.text = "YÜKLENİYOR..."
+        }
         lifecycleScope.launch {
             try {
                 liveChannels = XtreamApi.fetchLiveStreams(server, user, pass)
                 vodCategories = XtreamApi.fetchVodCategories(server, user, pass)
                 movieChannels = XtreamApi.fetchVodStreams(server, user, pass)
+                persistXtreamCache()
 
-                loginPanel.visibility = View.GONE
-                topFilterBar.visibility = View.VISIBLE
-                btnBackToSeries.visibility = View.GONE
-                detailCard.visibility = View.GONE
-                currentSection = Section.MOVIES
-                seriesViewMode = SeriesViewMode.SERIES_LIST
-                updateTopTabStyles()
-                updateBottomNavStyles(activeTab = 1)
-                applyCurrentFilters("")
-                focusListSoon()
+                if (showProgressToast || loginPanel.visibility == View.VISIBLE) {
+                    loginPanel.visibility = View.GONE
+                    topFilterBar.visibility = View.VISIBLE
+                    btnBackToSeries.visibility = View.GONE
+                    detailCard.visibility = View.GONE
+                    currentSection = Section.MOVIES
+                    seriesViewMode = SeriesViewMode.SERIES_LIST
+                    updateTopTabStyles()
+                    updateBottomNavStyles(activeTab = 1)
+                    applyCurrentFilters("")
+                    focusListSoon()
+                }
             } catch (e: Exception) {
-                Toast.makeText(this@MainActivity, "Hata: ${e.message}", Toast.LENGTH_LONG).show()
+                if (showProgressToast) {
+                    Toast.makeText(this@MainActivity, "Hata: ${e.message}", Toast.LENGTH_LONG).show()
+                }
             } finally {
                 btnLoad.isEnabled = true
                 btnLoad.text = "LİSTEYİ YÜKLE"
@@ -750,6 +819,7 @@ class MainActivity : AppCompatActivity() {
                     vodCategories = XtreamApi.fetchVodCategories(currentServer, currentUser, currentPass)
                 }
                 movieChannels = XtreamApi.fetchVodStreams(currentServer, currentUser, currentPass)
+                persistXtreamCache()
                 if (currentSection == Section.MOVIES) {
                     applyCurrentFilters("")
                     focusListSoon()
@@ -768,6 +838,7 @@ class MainActivity : AppCompatActivity() {
                     seriesCategories = XtreamApi.fetchSeriesCategories(currentServer, currentUser, currentPass)
                 }
                 allSeries = XtreamApi.fetchSeriesList(currentServer, currentUser, currentPass)
+                persistXtreamCache()
                 if (currentSection == Section.SERIES && seriesViewMode == SeriesViewMode.SERIES_LIST) {
                     applyCurrentFilters("")
                     focusListSoon()
@@ -846,7 +917,7 @@ class MainActivity : AppCompatActivity() {
                 .putString("pass", payload.password)
                 .apply()
             Toast.makeText(this, "Telefondan Xtream alındı, yükleniyor...", Toast.LENGTH_SHORT).show()
-            loadXtreamAll(payload.server, payload.username, payload.password)
+            loadXtreamAll(payload.server, payload.username, payload.password, showProgressToast = true)
         } else {
             Toast.makeText(this, "Gönderilen liste bilgileri eksik", Toast.LENGTH_SHORT).show()
         }
