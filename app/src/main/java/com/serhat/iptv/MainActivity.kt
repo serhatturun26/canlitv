@@ -88,10 +88,10 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var remoteServer: LocalRemoteServer
 
-        private val detailActivityLauncher = registerForActivityResult(
+    private val detailActivityLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        if (result.resultCode == -1) {
+        if (result.resultCode == Activity.RESULT_OK) {
             val data = result.data ?: return@registerForActivityResult
             val seriesId = data.getStringExtra("series_id") ?: ""
             val seriesName = data.getStringExtra("series_name") ?: ""
@@ -118,7 +118,6 @@ class MainActivity : AppCompatActivity() {
             focusListSoon()
         }
     }
-
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
