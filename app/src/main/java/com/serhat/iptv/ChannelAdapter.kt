@@ -1,6 +1,7 @@
 package com.serhat.iptv
 
 import android.graphics.Color
+import android.graphics.Rect
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -61,8 +62,10 @@ class ChannelAdapter(
 
         holder.itemView.setOnFocusChangeListener { v, hasFocus ->
             if (hasFocus) {
-                v.setBackgroundColor(Color.parseColor("#3A3A3A"))
+                v.setBackgroundColor(Color.parseColor("#3B3000"))
+                holder.tvNum.setTextColor(Color.parseColor("#FFD600"))
                 holder.tvName.setTextColor(Color.parseColor("#FFD600"))
+                v.requestRectangleOnScreen(Rect(0, 0, v.width, v.height), false)
             } else {
                 applyNormalStyle()
             }
