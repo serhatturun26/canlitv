@@ -7,7 +7,8 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
-import coil.load
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 
 class ChannelAdapter(
     private var channels: List<Channel>,
@@ -35,9 +36,11 @@ class ChannelAdapter(
 
         if (item.iconUrl.isNotBlank()) {
             holder.ivCover.visibility = View.VISIBLE
-            holder.ivCover.load(item.iconUrl) {
-                crossfade(true)
-            }
+            ImageLoaderHelper.loadInto(
+                CoroutineScope(Dispatchers.Main),
+                holder.ivCover,
+                item.iconUrl
+            )
         } else {
             holder.ivCover.visibility = View.GONE
         }
