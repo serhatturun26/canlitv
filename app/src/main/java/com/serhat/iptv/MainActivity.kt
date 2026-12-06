@@ -29,7 +29,7 @@ import kotlinx.coroutines.launch
 class MainActivity : AppCompatActivity() {
 
     private companion object {
-        const val POSTER_COLUMNS = 4
+        const val POSTER_COLUMNS = 6
     }
 
     private enum class Section { LIVE, MOVIES, SERIES }
