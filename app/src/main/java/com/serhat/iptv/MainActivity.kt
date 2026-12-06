@@ -93,12 +93,12 @@ class MainActivity : AppCompatActivity() {
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
             val data = result.data ?: return@registerForActivityResult
-            val seriesId = data.getStringExtra(MediaDetailActivity.EXTRA_SERIES_ID).orEmpty()
-            val seriesName = data.getStringExtra(MediaDetailActivity.EXTRA_TITLE).orEmpty()
-            val coverUrl = data.getStringExtra(MediaDetailActivity.EXTRA_COVER_URL).orEmpty()
-            val plot = data.getStringExtra(MediaDetailActivity.EXTRA_PLOT).orEmpty()
-            val meta = data.getStringExtra(MediaDetailActivity.EXTRA_META).orEmpty()
-            val categoryId = data.getStringExtra(MediaDetailActivity.EXTRA_CATEGORY_ID).orEmpty()
+            val seriesId = data.getStringExtra("EXTRA_SERIES_ID").orEmpty()
+            val seriesName = data.getStringExtra("EXTRA_TITLE").orEmpty()
+            val coverUrl = data.getStringExtra("EXTRA_COVER_URL").orEmpty()
+            val plot = data.getStringExtra("EXTRA_PLOT").orEmpty()
+            val meta = data.getStringExtra("EXTRA_META").orEmpty()
+            val categoryId = data.getStringExtra("EXTRA_CATEGORY_ID").orEmpty()
 
             if (seriesId.isNotBlank() || seriesName.isNotBlank()) {
                 val targetSeries = allSeries.firstOrNull { it.seriesId == seriesId } ?: SeriesItem(
@@ -604,13 +604,13 @@ class MainActivity : AppCompatActivity() {
         val idx = listToPlay.indexOf(movie).coerceAtLeast(0)
 
         val intent = Intent(this, MediaDetailActivity::class.java).apply {
-            putExtra(MediaDetailActivity.EXTRA_TYPE, MediaDetailActivity.TYPE_MOVIE)
-            putExtra(MediaDetailActivity.EXTRA_TITLE, movie.name)
-            putExtra(MediaDetailActivity.EXTRA_COVER_URL, movie.iconUrl)
-            putExtra(MediaDetailActivity.EXTRA_META, movie.metaInfo)
-            putExtra(MediaDetailActivity.EXTRA_PLOT, movie.plot)
-            putExtra(MediaDetailActivity.EXTRA_STREAM_URL, movie.streamUrl)
-            putExtra(MediaDetailActivity.EXTRA_PLAYER_INDEX, idx)
+            putExtra("EXTRA_TYPE", "TYPE_MOVIE")
+            putExtra("EXTRA_TITLE", movie.name)
+            putExtra("EXTRA_COVER_URL", movie.iconUrl)
+            putExtra("EXTRA_META", movie.metaInfo)
+            putExtra("EXTRA_PLOT", movie.plot)
+            putExtra("EXTRA_STREAM_URL", movie.streamUrl)
+            putExtra("EXTRA_PLAYER_INDEX", idx)
         }
         detailActivityLauncher.launch(intent)
     }
@@ -618,13 +618,13 @@ class MainActivity : AppCompatActivity() {
     private fun openSeriesDetailPage(series: SeriesItem) {
         selectedSeriesItem = series
         val intent = Intent(this, MediaDetailActivity::class.java).apply {
-            putExtra(MediaDetailActivity.EXTRA_TYPE, MediaDetailActivity.TYPE_SERIES)
-            putExtra(MediaDetailActivity.EXTRA_TITLE, series.name)
-            putExtra(MediaDetailActivity.EXTRA_COVER_URL, series.coverUrl)
-            putExtra(MediaDetailActivity.EXTRA_META, series.metaInfo)
-            putExtra(MediaDetailActivity.EXTRA_PLOT, series.plot)
-            putExtra(MediaDetailActivity.EXTRA_SERIES_ID, series.seriesId)
-            putExtra(MediaDetailActivity.EXTRA_CATEGORY_ID, series.categoryId)
+            putExtra("EXTRA_TYPE", "TYPE_SERIES")
+            putExtra("EXTRA_TITLE", series.name)
+            putExtra("EXTRA_COVER_URL", series.coverUrl)
+            putExtra("EXTRA_META", series.metaInfo)
+            putExtra("EXTRA_PLOT", series.plot)
+            putExtra("EXTRA_SERIES_ID", series.seriesId)
+            putExtra("EXTRA_CATEGORY_ID", series.categoryId)
         }
         detailActivityLauncher.launch(intent)
     }
