@@ -93,12 +93,12 @@ class MainActivity : AppCompatActivity() {
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
             val data = result.data ?: return@registerForActivityResult
-            val seriesId = data.getStringExtra(MediaDetailActivity.RESULT_SERIES_ID).orEmpty()
-            val seriesName = data.getStringExtra(MediaDetailActivity.RESULT_SERIES_NAME).orEmpty()
-            val coverUrl = data.getStringExtra(MediaDetailActivity.RESULT_SERIES_COVER).orEmpty()
-            val plot = data.getStringExtra(MediaDetailActivity.RESULT_SERIES_PLOT).orEmpty()
-            val meta = data.getStringExtra(MediaDetailActivity.RESULT_SERIES_META).orEmpty()
-            val categoryId = data.getStringExtra(MediaDetailActivity.RESULT_SERIES_CATEGORY_ID).orEmpty()
+            val seriesId = data.getStringExtra(MediaDetailActivity.EXTRA_SERIES_ID).orEmpty()
+            val seriesName = data.getStringExtra(MediaDetailActivity.EXTRA_TITLE).orEmpty()
+            val coverUrl = data.getStringExtra(MediaDetailActivity.EXTRA_COVER_URL).orEmpty()
+            val plot = data.getStringExtra(MediaDetailActivity.EXTRA_PLOT).orEmpty()
+            val meta = data.getStringExtra(MediaDetailActivity.EXTRA_META).orEmpty()
+            val categoryId = data.getStringExtra(MediaDetailActivity.EXTRA_CATEGORY_ID).orEmpty()
 
             if (seriesId.isNotBlank() || seriesName.isNotBlank()) {
                 val targetSeries = allSeries.firstOrNull { it.seriesId == seriesId } ?: SeriesItem(
