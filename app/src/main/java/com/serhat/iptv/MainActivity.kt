@@ -411,14 +411,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun handlePlayableClick(selectedChannel: Channel) {
-        if (currentSection == Section.MOVIES) {
-            showMovieDetail(selectedChannel)
-        } else {
-            openPlayerWithList(displayedPlayables, selectedChannel)
-        }
-    }
-
     private fun showMovieDetail(movie: Channel) {
         selectedMovie = movie
         selectedSeriesItem = null
@@ -570,7 +562,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showPosterChannels(list: List<Channel>, onItemClick: (Channel) -> Unit) {
         displayedPlayables = list
-        rvChannels.layoutManager = GridLayoutManager(this, 2)
+        rvChannels.layoutManager = GridLayoutManager(this, 3)
         posterGridAdapter = PosterGridAdapter(list, onItemClick)
         rvChannels.adapter = posterGridAdapter
     }
