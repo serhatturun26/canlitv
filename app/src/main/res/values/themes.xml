@@ -1,8 +1,0 @@
-<resources>
-    <style name="Theme.FastIPTV" parent="Theme.MaterialComponents.DayNight.NoActionBar">
-        <item name="colorPrimary">#FFD600</item>
-        <item name="colorPrimaryVariant">#C7A500</item>
-        <item name="colorOnPrimary">#000000</item>
-        <item name="android:windowBackground">#121212</item>
-    </style>
-</resources>
