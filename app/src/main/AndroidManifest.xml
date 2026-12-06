@@ -14,9 +14,9 @@
 
     <application
         android:allowBackup="true"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@drawable/tv_play_pill"
         android:label="FAST IPTV"
-        android:roundIcon="@mipmap/ic_launcher_round"
+        android:roundIcon="@drawable/tv_play_pill"
         android:supportsRtl="true"
         android:theme="@style/Theme.AppCompat.NoActionBar"
         android:usesCleartextTraffic="true">
