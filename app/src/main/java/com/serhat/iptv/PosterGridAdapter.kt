@@ -1,6 +1,7 @@
 package com.serhat.iptv
 
 import android.graphics.Color
+import android.graphics.Rect
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -47,15 +48,17 @@ class PosterGridAdapter(
             item.iconUrl
         )
 
-        holder.itemView.setBackgroundColor(Color.parseColor("#181818"))
+        holder.itemView.scaleX = 1.0f
+        holder.itemView.scaleY = 1.0f
         holder.tvTitle.setTextColor(Color.parseColor("#FFFFFF"))
 
         holder.itemView.setOnFocusChangeListener { v, hasFocus ->
             if (hasFocus) {
-                v.setBackgroundColor(Color.parseColor("#2E2700"))
+                v.animate().scaleX(1.03f).scaleY(1.03f).setDuration(120L).start()
                 holder.tvTitle.setTextColor(Color.parseColor("#FFD600"))
+                v.requestRectangleOnScreen(Rect(0, 0, v.width, v.height), false)
             } else {
-                v.setBackgroundColor(Color.parseColor("#181818"))
+                v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(120L).start()
                 holder.tvTitle.setTextColor(Color.parseColor("#FFFFFF"))
             }
         }
