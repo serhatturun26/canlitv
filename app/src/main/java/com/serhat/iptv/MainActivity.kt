@@ -1,5 +1,6 @@
 package com.serhat.iptv
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -90,7 +91,7 @@ class MainActivity : AppCompatActivity() {
     private val detailActivityLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        if (result.resultCode == MediaDetailActivity.RESULT_OPEN_SERIES_EPISODES) {
+        if (result.resultCode == Activity.RESULT_OK) {
             val data = result.data ?: return@registerForActivityResult
             val seriesId = data.getStringExtra(MediaDetailActivity.RESULT_SERIES_ID).orEmpty()
             val seriesName = data.getStringExtra(MediaDetailActivity.RESULT_SERIES_NAME).orEmpty()
@@ -99,16 +100,20 @@ class MainActivity : AppCompatActivity() {
             val meta = data.getStringExtra(MediaDetailActivity.RESULT_SERIES_META).orEmpty()
             val categoryId = data.getStringExtra(MediaDetailActivity.RESULT_SERIES_CATEGORY_ID).orEmpty()
 
-            val targetSeries = allSeries.firstOrNull { it.seriesId == seriesId } ?: SeriesItem(
-                seriesId = seriesId,
-                name = seriesName,
-                coverUrl = coverUrl,
-                plot = plot,
-                metaInfo = meta,
-                categoryId = categoryId
-            )
-            selectedSeriesItem = targetSeries
-            loadEpisodesForSeries(targetSeries)
+            if (seriesId.isNotBlank() || seriesName.isNotBlank()) {
+                val targetSeries = allSeries.firstOrNull { it.seriesId == seriesId } ?: SeriesItem(
+                    seriesId = seriesId,
+                    name = seriesName,
+                    coverUrl = coverUrl,
+                    plot = plot,
+                    metaInfo = meta,
+                    categoryId = categoryId
+                )
+                selectedSeriesItem = targetSeries
+                loadEpisodesForSeries(targetSeries)
+            } else {
+                focusListSoon()
+            }
         } else {
             focusListSoon()
         }
