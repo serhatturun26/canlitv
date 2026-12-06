@@ -29,6 +29,10 @@ import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
 
+    private companion object {
+        const val POSTER_COLUMNS = 4
+    }
+
     private enum class Section { LIVE, MOVIES, SERIES }
     private enum class SeriesViewMode { SERIES_LIST, EPISODES_LIST }
 
@@ -47,9 +51,11 @@ class MainActivity : AppCompatActivity() {
     private var vodCategories: List<MediaCategory> = emptyList()
     private var seriesCategories: List<MediaCategory> = emptyList()
     private var selectedMovieCategoryId: String? = null
-    private var selectedMovieCategoryName: String = "Tümü"
+    private var selectedMovieCategoryName: String = "Tüm Kategoriler"
     private var selectedSeriesCategoryId: String? = null
-    private var selectedSeriesCategoryName: String = "Tümü"
+    private var selectedSeriesCategoryName: String = "Tüm Kategoriler"
+
+    private val collapsedCategoryIds = mutableSetOf<String>()
 
     private var displayedPlayables: List<Channel> = emptyList()
     private var displayedSeries: List<SeriesItem> = emptyList()
@@ -379,20 +385,21 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Kategori bulunamadı", Toast.LENGTH_SHORT).show()
             return
         }
-        val names = arrayOf("Tümü") + categories.map { it.categoryName }.toTypedArray()
+        val names = arrayOf("Tüm Kategoriler (Gruplu)") + categories.map { it.categoryName }.toTypedArray()
         AlertDialog.Builder(this)
             .setTitle("Kategori Seç")
             .setItems(names) { _, which ->
                 if (which == 0) {
                     if (currentSection == Section.MOVIES) {
                         selectedMovieCategoryId = null
-                        selectedMovieCategoryName = "Tümü"
+                        selectedMovieCategoryName = "Tüm Kategoriler"
                     } else {
                         selectedSeriesCategoryId = null
-                        selectedSeriesCategoryName = "Tümü"
+                        selectedSeriesCategoryName = "Tüm Kategoriler"
                     }
                 } else {
                     val chosen = categories[which - 1]
+                    collapsedCategoryIds.remove(chosen.categoryId)
                     if (currentSection == Section.MOVIES) {
                         selectedMovieCategoryId = chosen.categoryId
                         selectedMovieCategoryName = chosen.categoryName
@@ -407,6 +414,52 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun buildGroupedRows(
+        items: List<Channel>,
+        categories: List<MediaCategory>,
+        selectedCategoryId: String?,
+        query: String
+    ): List<MediaGridRow> {
+        val textFiltered = if (query.isEmpty()) {
+            items
+        } else {
+            items.filter { it.name.lowercase().contains(query) }
+        }
+
+        val targetItems = selectedCategoryId?.let { catId ->
+            textFiltered.filter { it.categoryId == catId }
+        } ?: textFiltered
+
+        val byCategory = targetItems.groupBy { it.categoryId.ifBlank { "other" } }
+        val orderedIds = buildList {
+            if (selectedCategoryId != null) {
+                add(selectedCategoryId)
+            } else {
+                categories.forEach { cat ->
+                    if (byCategory.containsKey(cat.categoryId)) add(cat.categoryId)
+                }
+                byCategory.keys.forEach { key ->
+                    if (!contains(key)) add(key)
+                }
+            }
+        }
+
+        val catNameMap = categories.associate { it.categoryId to it.categoryName }
+        val rows = ArrayList<MediaGridRow>()
+
+        for (catId in orderedIds) {
+            val groupItems = byCategory[catId].orEmpty()
+            if (groupItems.isEmpty()) continue
+            val catTitle = catNameMap[catId] ?: if (catId == "other") "Diğer" else "Kategori $catId"
+            val isCollapsed = query.isEmpty() && selectedCategoryId == null && collapsedCategoryIds.contains(catId)
+            rows.add(MediaGridRow.CategoryHeader(catId, catTitle, groupItems.size, isCollapsed))
+            if (!isCollapsed) {
+                groupItems.forEach { ch -> rows.add(MediaGridRow.PosterItem(ch)) }
+            }
+        }
+        return rows
+    }
+
     private fun applyCurrentFilters(query: String) {
         when (currentSection) {
             Section.LIVE -> {
@@ -416,35 +469,24 @@ class MainActivity : AppCompatActivity() {
                 showLiveChannelList(filtered)
             }
             Section.MOVIES -> {
-                val catFiltered = selectedMovieCategoryId?.let { catId ->
-                    movieChannels.filter { it.categoryId == catId }
-                } ?: movieChannels
-                val filtered = if (query.isEmpty()) catFiltered else catFiltered.filter {
-                    it.name.lowercase().contains(query)
-                }
+                val rows = buildGroupedRows(movieChannels, vodCategories, selectedMovieCategoryId, query)
+                displayedPlayables = rows.filterIsInstance<MediaGridRow.PosterItem>().map { it.channel }
                 tvActiveCategory.visibility = View.VISIBLE
-                tvActiveCategory.text = "Filmler  •  $selectedMovieCategoryName (${filtered.size})"
-                showPosterChannels(filtered) { movie -> showMovieDetail(movie) }
+                tvActiveCategory.text = "Filmler  •  $selectedMovieCategoryName (${displayedPlayables.size})"
+                showGroupedPosterGrid(rows) { movie -> showMovieDetail(movie) }
             }
             Section.SERIES -> {
                 if (seriesViewMode == SeriesViewMode.EPISODES_LIST) {
                     val filtered = if (query.isEmpty()) currentEpisodes else currentEpisodes.filter {
                         it.name.lowercase().contains(query)
                     }
+                    displayedPlayables = filtered
                     tvActiveCategory.visibility = View.VISIBLE
                     tvActiveCategory.text = "${selectedSeriesItem?.name ?: "Dizi"}  •  Bölümler (${filtered.size})"
-                    showPosterChannels(filtered) { ep -> openPlayerWithList(filtered, ep) }
+                    val epRows = filtered.map { MediaGridRow.PosterItem(it) }
+                    showGroupedPosterGrid(epRows) { ep -> openPlayerWithList(filtered, ep) }
                 } else {
-                    val catFiltered = selectedSeriesCategoryId?.let { catId ->
-                        allSeries.filter { it.categoryId == catId }
-                    } ?: allSeries
-                    val filtered = if (query.isEmpty()) catFiltered else catFiltered.filter {
-                        it.name.lowercase().contains(query)
-                    }
-                    displayedSeries = filtered
-                    tvActiveCategory.visibility = View.VISIBLE
-                    tvActiveCategory.text = "Diziler  •  $selectedSeriesCategoryName (${filtered.size})"
-                    val mapped = filtered.mapIndexed { idx, s ->
+                    val mappedAll = allSeries.mapIndexed { idx, s ->
                         Channel(
                             num = idx + 1,
                             name = s.name,
@@ -455,9 +497,15 @@ class MainActivity : AppCompatActivity() {
                             categoryId = s.categoryId
                         )
                     }
-                    showPosterChannels(mapped) { row ->
-                        val s = displayedSeries.getOrNull(row.num - 1) ?: return@showPosterChannels
-                        showSeriesDetail(s)
+                    val rows = buildGroupedRows(mappedAll, seriesCategories, selectedSeriesCategoryId, query)
+                    displayedPlayables = rows.filterIsInstance<MediaGridRow.PosterItem>().map { it.channel }
+                    tvActiveCategory.visibility = View.VISIBLE
+                    tvActiveCategory.text = "Diziler  •  $selectedSeriesCategoryName (${displayedPlayables.size})"
+                    showGroupedPosterGrid(rows) { rowChannel ->
+                        val chosen = allSeries.firstOrNull {
+                            it.name == rowChannel.name && it.coverUrl == rowChannel.iconUrl
+                        } ?: return@showGroupedPosterGrid
+                        showSeriesDetail(chosen)
                     }
                 }
             }
@@ -615,11 +663,33 @@ class MainActivity : AppCompatActivity() {
         rvChannels.adapter = channelListAdapter
     }
 
-    private fun showPosterChannels(list: List<Channel>, onItemClick: (Channel) -> Unit) {
-        displayedPlayables = list
-        rvChannels.layoutManager = GridLayoutManager(this, 3)
-        posterGridAdapter = PosterGridAdapter(list, onItemClick)
-        rvChannels.adapter = posterGridAdapter
+    private fun showGroupedPosterGrid(rows: List<MediaGridRow>, onPosterClick: (Channel) -> Unit) {
+        val gridAdapter = PosterGridAdapter(
+            rows = rows,
+            onHeaderClick = { catId ->
+                if (collapsedCategoryIds.contains(catId)) {
+                    collapsedCategoryIds.remove(catId)
+                } else {
+                    collapsedCategoryIds.add(catId)
+                }
+                applyCurrentFilters(etSearch.text.toString().trim().lowercase())
+            },
+            onPosterClick = onPosterClick
+        )
+        posterGridAdapter = gridAdapter
+
+        val layoutManager = GridLayoutManager(this, POSTER_COLUMNS).apply {
+            spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+                override fun getSpanSize(position: Int): Int {
+                    return when (gridAdapter.getItemViewType(position)) {
+                        1 -> POSTER_COLUMNS
+                        else -> 1
+                    }
+                }
+            }
+        }
+        rvChannels.layoutManager = layoutManager
+        rvChannels.adapter = gridAdapter
     }
 
     private fun loadXtreamAll(server: String, user: String, pass: String) {
@@ -631,10 +701,11 @@ class MainActivity : AppCompatActivity() {
         currentEpisodes = emptyList()
         vodCategories = emptyList()
         seriesCategories = emptyList()
+        collapsedCategoryIds.clear()
         selectedMovieCategoryId = null
-        selectedMovieCategoryName = "Tümü"
+        selectedMovieCategoryName = "Tüm Kategoriler"
         selectedSeriesCategoryId = null
-        selectedSeriesCategoryName = "Tümü"
+        selectedSeriesCategoryName = "Tüm Kategoriler"
 
         btnLoad.isEnabled = false
         btnLoad.text = "YÜKLENİYOR..."
