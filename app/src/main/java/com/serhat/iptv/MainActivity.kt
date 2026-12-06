@@ -20,7 +20,6 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import coil.load
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.MultiFormatWriter
 import kotlinx.coroutines.launch
@@ -293,7 +292,7 @@ class MainActivity : AppCompatActivity() {
 
         if (movie.iconUrl.isNotBlank()) {
             ivDetailCover.visibility = View.VISIBLE
-            ivDetailCover.load(movie.iconUrl) { crossfade(true) }
+            ImageLoaderHelper.loadInto(lifecycleScope, ivDetailCover, movie.iconUrl)
         } else {
             ivDetailCover.visibility = View.GONE
         }
@@ -336,7 +335,7 @@ class MainActivity : AppCompatActivity() {
 
         if (series.coverUrl.isNotBlank()) {
             ivDetailCover.visibility = View.VISIBLE
-            ivDetailCover.load(series.coverUrl) { crossfade(true) }
+            ImageLoaderHelper.loadInto(lifecycleScope, ivDetailCover, series.coverUrl)
         } else {
             ivDetailCover.visibility = View.GONE
         }
