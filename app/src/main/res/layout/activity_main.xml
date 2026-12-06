@@ -309,93 +309,137 @@
         android:id="@+id/detailCard"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:background="#181818"
-        android:padding="10dp"
-        android:layout_marginBottom="6dp"
+        android:orientation="vertical"
+        android:background="#121212"
+        android:layout_marginBottom="8dp"
         android:visibility="gone">
 
-        <ImageView
-            android:id="@+id/ivDetailCover"
-            android:layout_width="72dp"
-            android:layout_height="100dp"
-            android:layout_marginEnd="10dp"
-            android:scaleType="centerCrop"
-            android:background="#262626"
-            android:contentDescription="Afiş" />
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="96dp">
+
+            <ImageView
+                android:id="@+id/ivDetailBackdrop"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:scaleType="centerCrop"
+                android:alpha="0.32"
+                android:background="#1E1E1E"
+                android:contentDescription="Arka Plan" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="#990E0E0E" />
+        </FrameLayout>
 
         <LinearLayout
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:orientation="vertical">
+            android:orientation="horizontal"
+            android:paddingHorizontal="12dp"
+            android:layout_marginTop="-56dp">
 
-            <TextView
-                android:id="@+id/tvDetailTitle"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:textColor="#FFA000"
-                android:textSize="14sp"
-                android:textStyle="bold"
-                android:maxLines="1"
-                android:ellipsize="end" />
-
-            <TextView
-                android:id="@+id/tvDetailMeta"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:textColor="#AAAAAA"
-                android:textSize="11sp"
-                android:visibility="gone" />
-
-            <TextView
-                android:id="@+id/tvDetailPlot"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:textColor="#DDDDDD"
-                android:textSize="11sp"
-                android:maxLines="4"
-                android:ellipsize="end" />
+            <ImageView
+                android:id="@+id/ivDetailCover"
+                android:layout_width="96dp"
+                android:layout_height="140dp"
+                android:layout_marginEnd="14dp"
+                android:scaleType="fitXY"
+                android:background="#242424"
+                android:contentDescription="Afiş" />
 
             <LinearLayout
-                android:layout_width="match_parent"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:layout_marginTop="8dp">
+                android:layout_weight="1"
+                android:paddingTop="58dp"
+                android:orientation="vertical">
 
                 <TextView
-                    android:id="@+id/btnDetailAction"
-                    android:layout_width="wrap_content"
-                    android:layout_height="34dp"
-                    android:paddingHorizontal="16dp"
-                    android:gravity="center"
-                    android:text="OYNAT"
-                    android:background="@drawable/tv_focus_highlight"
-                    android:textColor="#FFD600"
-                    android:textStyle="bold"
-                    android:textSize="11sp"
-                    android:focusable="true"
-                    android:clickable="true"
-                    android:nextFocusRight="@+id/btnDetailClose" />
-
-                <TextView
-                    android:id="@+id/btnDetailClose"
-                    android:layout_width="wrap_content"
-                    android:layout_height="34dp"
-                    android:paddingHorizontal="16dp"
-                    android:layout_marginStart="8dp"
-                    android:gravity="center"
-                    android:text="KAPAT"
-                    android:background="@drawable/tv_focus_highlight"
+                    android:id="@+id/tvDetailTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
                     android:textColor="#FFFFFF"
-                    android:textSize="11sp"
-                    android:focusable="true"
-                    android:clickable="true"
-                    android:nextFocusLeft="@+id/btnDetailAction" />
+                    android:textSize="16sp"
+                    android:textStyle="bold"
+                    android:maxLines="2"
+                    android:ellipsize="end" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:layout_marginTop="6dp">
+
+                    <TextView
+                        android:id="@+id/tvDetailMeta"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/tv_badge_dark"
+                        android:paddingHorizontal="8dp"
+                        android:paddingVertical="3dp"
+                        android:textColor="#FFA000"
+                        android:textSize="11sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:layout_marginTop="10dp">
+
+                    <TextView
+                        android:id="@+id/btnDetailAction"
+                        android:layout_width="wrap_content"
+                        android:layout_height="38dp"
+                        android:paddingHorizontal="24dp"
+                        android:gravity="center"
+                        android:text="Oynat"
+                        android:background="@drawable/tv_play_pill"
+                        android:textColor="#111111"
+                        android:textStyle="bold"
+                        android:textSize="13sp"
+                        android:focusable="true"
+                        android:clickable="true"
+                        android:nextFocusRight="@+id/btnDetailClose"
+                        android:nextFocusDown="@+id/rvChannels" />
+
+                    <TextView
+                        android:id="@+id/btnDetailClose"
+                        android:layout_width="wrap_content"
+                        android:layout_height="38dp"
+                        android:paddingHorizontal="14dp"
+                        android:layout_marginStart="8dp"
+                        android:gravity="center"
+                        android:text="Kapat"
+                        android:background="@drawable/tv_focus_highlight"
+                        android:textColor="#E0E0E0"
+                        android:textSize="12sp"
+                        android:focusable="true"
+                        android:clickable="true"
+                        android:nextFocusLeft="@+id/btnDetailAction"
+                        android:nextFocusDown="@+id/rvChannels" />
+                </LinearLayout>
             </LinearLayout>
         </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvDetailPlot"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingHorizontal="12dp"
+            android:paddingTop="10dp"
+            android:paddingBottom="12dp"
+            android:textColor="#D6D6D6"
+            android:textSize="12sp"
+            android:lineSpacingExtra="2dp"
+            android:maxLines="6"
+            android:ellipsize="end" />
     </LinearLayout>
 
     <!-- Arama Kutusu -->
