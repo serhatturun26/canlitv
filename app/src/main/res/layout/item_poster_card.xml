@@ -3,29 +3,27 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:layout_margin="3dp"
+    android:layout_margin="4dp"
     android:background="@drawable/tv_focus_highlight"
-    android:padding="3dp"
+    android:padding="4dp"
     android:focusable="true"
-    android:focusableInTouchMode="true"
     android:clickable="true">
 
     <ImageView
         android:id="@+id/ivPoster"
         android:layout_width="match_parent"
-        android:layout_height="112dp"
+        android:layout_height="110dp"
         android:scaleType="centerCrop"
-        android:background="#262626"
+        android:background="#242424"
         android:contentDescription="Afiş" />
 
     <TextView
         android:id="@+id/tvPosterTitle"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="3dp"
-        android:textColor="#FFFFFF"
+        android:layout_marginTop="4dp"
+        android:textColor="#EDEDED"
         android:textSize="11sp"
-        android:textStyle="bold"
         android:maxLines="1"
         android:ellipsize="end" />
 </LinearLayout>
