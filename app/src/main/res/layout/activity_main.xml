@@ -47,7 +47,9 @@
                     android:backgroundTint="#FFA000"
                     android:textColor="#000000"
                     android:textStyle="bold"
-                    android:textSize="12sp" />
+                    android:textSize="12sp"
+                    android:focusable="true"
+                    android:focusableInTouchMode="true" />
             </LinearLayout>
 
             <LinearLayout
@@ -90,6 +92,7 @@
                 android:background="#262626"
                 android:paddingHorizontal="12dp"
                 android:singleLine="true"
+                android:nextFocusDown="@+id/etUsername"
                 android:layout_marginBottom="8dp" />
 
             <LinearLayout
@@ -110,6 +113,8 @@
                     android:background="#262626"
                     android:paddingHorizontal="12dp"
                     android:singleLine="true"
+                    android:nextFocusRight="@+id/etPassword"
+                    android:nextFocusDown="@+id/etM3uUrl"
                     android:layout_marginEnd="6dp" />
 
                 <EditText
@@ -123,6 +128,8 @@
                     android:background="#262626"
                     android:paddingHorizontal="12dp"
                     android:singleLine="true"
+                    android:nextFocusLeft="@+id/etUsername"
+                    android:nextFocusDown="@+id/etM3uUrl"
                     android:layout_marginStart="6dp" />
             </LinearLayout>
 
@@ -136,6 +143,7 @@
                 android:background="#262626"
                 android:paddingHorizontal="12dp"
                 android:singleLine="true"
+                android:nextFocusDown="@+id/btnLoad"
                 android:layout_marginBottom="10dp" />
 
             <Button
@@ -145,10 +153,12 @@
                 android:text="LİSTEYİ YÜKLE"
                 android:backgroundTint="#FFA000"
                 android:textColor="#000000"
-                android:textStyle="bold" />
+                android:textStyle="bold"
+                android:focusable="true"
+                android:focusableInTouchMode="true" />
         </LinearLayout>
 
-        <!-- Görseldeki Üst Bar: Arama İkonu + Filmler + Diziler + Kategori -->
+        <!-- Üst Bar: Arama İkonu + Filmler + Diziler + Kategori -->
         <LinearLayout
             android:id="@+id/topFilterBar"
             android:layout_width="match_parent"
@@ -166,7 +176,11 @@
                 android:textSize="15sp"
                 android:padding="0dp"
                 android:backgroundTint="#1E1E1E"
-                android:textColor="#FFFFFF" />
+                android:textColor="#FFFFFF"
+                android:focusable="true"
+                android:focusableInTouchMode="true"
+                android:nextFocusRight="@+id/btnTabMovies"
+                android:nextFocusDown="@+id/rvChannels" />
 
             <Button
                 android:id="@+id/btnTabMovies"
@@ -178,7 +192,12 @@
                 android:textSize="13sp"
                 android:textStyle="bold"
                 android:backgroundTint="#FFA000"
-                android:textColor="#000000" />
+                android:textColor="#000000"
+                android:focusable="true"
+                android:focusableInTouchMode="true"
+                android:nextFocusLeft="@+id/btnToggleSearch"
+                android:nextFocusRight="@+id/btnTabSeries"
+                android:nextFocusDown="@+id/rvChannels" />
 
             <Button
                 android:id="@+id/btnTabSeries"
@@ -190,7 +209,12 @@
                 android:textSize="13sp"
                 android:textStyle="bold"
                 android:backgroundTint="#1E1E1E"
-                android:textColor="#FFFFFF" />
+                android:textColor="#FFFFFF"
+                android:focusable="true"
+                android:focusableInTouchMode="true"
+                android:nextFocusLeft="@+id/btnTabMovies"
+                android:nextFocusRight="@+id/btnCategory"
+                android:nextFocusDown="@+id/rvChannels" />
 
             <Button
                 android:id="@+id/btnCategory"
@@ -202,7 +226,11 @@
                 android:textSize="13sp"
                 android:textStyle="bold"
                 android:backgroundTint="#1E1E1E"
-                android:textColor="#FFFFFF" />
+                android:textColor="#FFFFFF"
+                android:focusable="true"
+                android:focusableInTouchMode="true"
+                android:nextFocusLeft="@+id/btnTabSeries"
+                android:nextFocusDown="@+id/rvChannels" />
         </LinearLayout>
 
         <!-- Seçili Kategori Göstergesi -->
@@ -227,6 +255,9 @@
             android:textStyle="bold"
             android:textSize="12sp"
             android:visibility="gone"
+            android:focusable="true"
+            android:focusableInTouchMode="true"
+            android:nextFocusDown="@+id/rvChannels"
             android:layout_marginBottom="8dp" />
 
         <!-- Seçilen Film / Dizi Afiş + Açıklama Kartı -->
@@ -298,7 +329,10 @@
                         android:backgroundTint="#FFA000"
                         android:textColor="#000000"
                         android:textStyle="bold"
-                        android:textSize="12sp" />
+                        android:textSize="12sp"
+                        android:focusable="true"
+                        android:focusableInTouchMode="true"
+                        android:nextFocusRight="@+id/btnDetailClose" />
 
                     <Button
                         android:id="@+id/btnDetailClose"
@@ -308,7 +342,10 @@
                         android:text="KAPAT"
                         android:backgroundTint="#2A2A2A"
                         android:textColor="#FFFFFF"
-                        android:textSize="12sp" />
+                        android:textSize="12sp"
+                        android:focusable="true"
+                        android:focusableInTouchMode="true"
+                        android:nextFocusLeft="@+id/btnDetailAction" />
                 </LinearLayout>
             </LinearLayout>
         </LinearLayout>
@@ -329,6 +366,7 @@
             android:focusableInTouchMode="true"
             android:inputType="text"
             android:imeOptions="actionSearch"
+            android:nextFocusDown="@+id/rvChannels"
             android:visibility="gone"
             android:layout_marginBottom="8dp" />
 
@@ -339,7 +377,9 @@
             android:layout_height="0dp"
             android:layout_weight="1"
             android:focusable="true"
-            android:descendantFocusability="afterDescendants" />
+            android:descendantFocusability="afterDescendants"
+            android:nextFocusUp="@+id/btnTabMovies"
+            android:nextFocusDown="@+id/btnNavMoviesSeries" />
     </LinearLayout>
 
     <!-- Alt Navigasyon Çubuğu -->
@@ -360,7 +400,11 @@
             android:backgroundTint="#141414"
             android:text="📺 Canlı TV"
             android:textColor="#CCCCCC"
-            android:textSize="12sp" />
+            android:textSize="12sp"
+            android:focusable="true"
+            android:focusableInTouchMode="true"
+            android:nextFocusUp="@+id/rvChannels"
+            android:nextFocusRight="@+id/btnNavMoviesSeries" />
 
         <Button
             android:id="@+id/btnNavMoviesSeries"
@@ -371,7 +415,12 @@
             android:text="🎬 Dizi &amp; Film"
             android:textColor="#FFA000"
             android:textStyle="bold"
-            android:textSize="12sp" />
+            android:textSize="12sp"
+            android:focusable="true"
+            android:focusableInTouchMode="true"
+            android:nextFocusUp="@+id/rvChannels"
+            android:nextFocusLeft="@+id/btnNavLive"
+            android:nextFocusRight="@+id/btnNavLogin" />
 
         <Button
             android:id="@+id/btnNavLogin"
@@ -381,6 +430,10 @@
             android:backgroundTint="#141414"
             android:text="⚙ Giriş / QR"
             android:textColor="#CCCCCC"
-            android:textSize="12sp" />
+            android:textSize="12sp"
+            android:focusable="true"
+            android:focusableInTouchMode="true"
+            android:nextFocusUp="@+id/rvChannels"
+            android:nextFocusLeft="@+id/btnNavMoviesSeries" />
     </LinearLayout>
 </LinearLayout>
