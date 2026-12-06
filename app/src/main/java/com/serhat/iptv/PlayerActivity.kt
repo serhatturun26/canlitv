@@ -1,14 +1,14 @@
 package com.serhat.iptv
 
+import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.text.Editable
-import android.text.TextWatcher
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.Button
-import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -19,9 +19,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.MediaItem
-import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
@@ -31,259 +29,311 @@ import androidx.recyclerview.widget.RecyclerView
 class PlayerActivity : AppCompatActivity() {
 
     private var player: ExoPlayer? = null
-    private var playerView: PlayerView? = null
-    private var channels: List<Channel> = emptyList()
-    private var currentIndex = 0
-    private var tvOverlayTitle: TextView? = null
-    private var topOverlayBar: FrameLayout? = null
-    private var channelDrawer: LinearLayout? = null
-    private var rvDrawer: RecyclerView? = null
-    private var drawerAdapter: ChannelAdapter? = null
-    private var isFillScreen = false
+    private lateinit var playerView: PlayerView
+    private lateinit var drawerContainer: LinearLayout
+    private lateinit var rvDrawerChannels: RecyclerView
+    private lateinit var tvNowPlaying: TextView
+    private lateinit var btnToggleDrawer: Button
+    private lateinit var btnAspectRatio: Button
+    private lateinit var btnBackPlayer: Button
+    private lateinit var drawerAdapter: ChannelAdapter
 
-    private val overlayHandler = Handler(Looper.getMainLooper())
-    private val hideOverlayRunnable = Runnable {
-        if (channelDrawer?.visibility != View.VISIBLE) {
-            topOverlayBar?.visibility = View.GONE
-        }
-    }
+    private var currentIndex = 0
+    private var aspectModeIndex = 0
+    private val resizeModes = listOf(
+        AspectRatioFrameLayout.RESIZE_MODE_FIT to "ORAN: FIT",
+        AspectRatioFrameLayout.RESIZE_MODE_FILL to "ORAN: FILL",
+        AspectRatioFrameLayout.RESIZE_MODE_ZOOM to "ORAN: ZOOM"
+    )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        try {
-            setContentView(R.layout.activity_player)
-            enableImmersiveMode()
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        hideSystemBars()
 
-            channels = ChannelStore.channels
-            currentIndex = intent.getIntExtra("INDEX", 0)
-            tvOverlayTitle = findViewById(R.id.tvOverlayTitle)
-            topOverlayBar = findViewById(R.id.topOverlayBar)
-            playerView = findViewById(R.id.playerView)
-            channelDrawer = findViewById(R.id.channelDrawer)
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
 
-            if (channels.isEmpty()) {
-                Toast.makeText(this, "Kanal listesi bulunamadı", Toast.LENGTH_SHORT).show()
-                finish()
-                return
+        playerView = PlayerView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            useController = true
+            setShowNextButton(true)
+            setShowPreviousButton(true)
+        }
+        root.addView(playerView)
+
+        // Üst Kumanda / Dokunmatik Kontrol Barı
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.parseColor("#B3121212"))
+            setPadding(12, 10, 12, 10)
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP
+            )
+        }
+
+        btnBackPlayer = Button(this).apply {
+            text = "← GERİ"
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#2A2A2A"))
+            isFocusable = true
+            isFocusableInTouchMode = true
+            setOnClickListener { finish() }
+        }
+        topBar.addView(btnBackPlayer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, 96))
+
+        tvNowPlaying = TextView(this).apply {
+            text = ""
+            textSize = 14f
+            setTextColor(Color.parseColor("#FFD600"))
+            maxLines = 1
+            setPadding(16, 0, 16, 0)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        topBar.addView(tvNowPlaying)
+
+        btnAspectRatio = Button(this).apply {
+            text = resizeModes[0].second
+            textSize = 11f
+            setTextColor(Color.BLACK)
+            setBackgroundColor(Color.parseColor("#FFA000"))
+            isFocusable = true
+            isFocusableInTouchMode = true
+            setOnClickListener { cycleAspectRatio() }
+        }
+        topBar.addView(
+            btnAspectRatio,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, 96).apply {
+                marginEnd = 10
             }
+        )
 
-            val loadControl = DefaultLoadControl.Builder()
-                .setBufferDurationsMs(1000, 8000, 350, 800)
-                .build()
+        btnToggleDrawer = Button(this).apply {
+            text = "☰ LİSTE"
+            textSize = 12f
+            setTextColor(Color.BLACK)
+            setBackgroundColor(Color.parseColor("#FFD600"))
+            isFocusable = true
+            isFocusableInTouchMode = true
+            setOnClickListener { toggleDrawer() }
+        }
+        topBar.addView(btnToggleDrawer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, 96))
 
-            val exoPlayer = ExoPlayer.Builder(this)
-                .setLoadControl(loadControl)
-                .build()
-                .apply {
-                    addListener(object : Player.Listener {
-                        override fun onPlayerError(error: PlaybackException) {
-                            Toast.makeText(
-                                this@PlayerActivity,
-                                "Yayın hatası: ${error.errorCodeName}",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
-                    })
-                }
+        root.addView(topBar)
 
-            player = exoPlayer
-            playerView?.player = exoPlayer
+        // Sağ Kanal / Bölüm Çekmecesi
+        drawerContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#E6161616"))
+            setPadding(12, 12, 12, 12)
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(
+                (resources.displayMetrics.widthPixels * 0.36f).toInt().coerceAtLeast(320),
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                Gravity.END
+            ).apply {
+                topMargin = 116
+            }
+        }
 
-            setupControls()
-            setupChannelDrawer()
-            playChannel(currentIndex)
+        val tvDrawerHeader = TextView(this).apply {
+            text = "KANALLAR / BÖLÜMLER"
+            textSize = 14f
+            setTextColor(Color.parseColor("#FFD600"))
+            setPadding(8, 6, 8, 10)
+        }
+        drawerContainer.addView(tvDrawerHeader)
 
-            onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-                override fun handleOnBackPressed() {
-                    if (channelDrawer?.visibility == View.VISIBLE) {
-                        closeChannelDrawer()
-                    } else {
-                        isEnabled = false
-                        onBackPressedDispatcher.onBackPressed()
-                    }
-                }
-            })
-        } catch (e: Exception) {
-            Toast.makeText(this, "Oynatıcı başlatılamadı: ${e.message}", Toast.LENGTH_LONG).show()
+        rvDrawerChannels = RecyclerView(this).apply {
+            layoutManager = LinearLayoutManager(this@PlayerActivity)
+            isFocusable = true
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        }
+        drawerContainer.addView(rvDrawerChannels)
+        root.addView(drawerContainer)
+
+        setContentView(root)
+
+        val list = ChannelStore.channels
+        currentIndex = intent.getIntExtra("INDEX", ChannelStore.activeIndex).coerceIn(0, (list.size - 1).coerceAtLeast(0))
+
+        drawerAdapter = ChannelAdapter(list, currentIndex) { selected ->
+            val targetIdx = list.indexOf(selected)
+            if (targetIdx >= 0) {
+                playAtIndex(targetIdx)
+                setDrawerVisible(false)
+            }
+        }
+        rvDrawerChannels.adapter = drawerAdapter
+
+        initPlayer()
+        if (list.isNotEmpty()) {
+            playAtIndex(currentIndex)
+        } else {
+            Toast.makeText(this, "Oynatılacak yayın bulunamadı", Toast.LENGTH_SHORT).show()
             finish()
         }
-    }
 
-    private fun openChannelDrawer() {
-        channelDrawer?.visibility = View.VISIBLE
-        topOverlayBar?.visibility = View.VISIBLE
-        overlayHandler.removeCallbacks(hideOverlayRunnable)
-        drawerAdapter?.updateList(channels, currentIndex)
-        rvDrawer?.scrollToPosition(currentIndex)
-        rvDrawer?.post {
-            rvDrawer?.findViewHolderForAdapterPosition(currentIndex)?.itemView?.requestFocus()
-                ?: rvDrawer?.requestFocus()
-        }
-    }
-
-    private fun closeChannelDrawer() {
-        channelDrawer?.visibility = View.GONE
-        scheduleOverlayHide()
-    }
-
-    private fun showOverlayTemporarily() {
-        topOverlayBar?.visibility = View.VISIBLE
-        scheduleOverlayHide()
-    }
-
-    private fun scheduleOverlayHide() {
-        overlayHandler.removeCallbacks(hideOverlayRunnable)
-        overlayHandler.postDelayed(hideOverlayRunnable, 4000L)
-    }
-
-    private fun enableImmersiveMode() {
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        val controller = WindowInsetsControllerCompat(window, window.decorView)
-        controller.hide(WindowInsetsCompat.Type.systemBars())
-        controller.systemBarsBehavior =
-            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-    }
-
-    private fun setupControls() {
-        val btnBack = findViewById<Button>(R.id.btnBack)
-        val btnChannelList = findViewById<Button>(R.id.btnChannelList)
-        val btnAspectRatio = findViewById<Button>(R.id.btnAspectRatio)
-
-        btnBack?.setOnClickListener {
-            if (channelDrawer?.visibility == View.VISIBLE) {
-                closeChannelDrawer()
-            } else {
-                finish()
-            }
-        }
-
-        playerView?.setOnClickListener {
-            if (channelDrawer?.visibility == View.VISIBLE) {
-                closeChannelDrawer()
-            } else if (topOverlayBar?.visibility == View.VISIBLE) {
-                topOverlayBar?.visibility = View.GONE
-                overlayHandler.removeCallbacks(hideOverlayRunnable)
-            } else {
-                showOverlayTemporarily()
-            }
-        }
-
-        btnChannelList?.setOnClickListener {
-            if (channelDrawer?.visibility == View.VISIBLE) {
-                closeChannelDrawer()
-            } else {
-                openChannelDrawer()
-            }
-        }
-
-        btnAspectRatio?.setOnClickListener {
-            isFillScreen = !isFillScreen
-            if (isFillScreen) {
-                playerView?.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                btnAspectRatio.text = "ORAN: TAM DOLDUR"
-            } else {
-                playerView?.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                btnAspectRatio.text = "ORAN: SIĞDIR"
-            }
-            showOverlayTemporarily()
-        }
-    }
-
-    private fun setupChannelDrawer() {
-        rvDrawer = findViewById(R.id.rvDrawerChannels)
-        val etSearch = findViewById<EditText>(R.id.etDrawerSearch)
-
-        drawerAdapter = ChannelAdapter(channels, currentIndex) { selected ->
-            val realIndex = channels.indexOf(selected)
-            if (realIndex >= 0) {
-                playChannel(realIndex)
-            }
-            closeChannelDrawer()
-        }
-
-        rvDrawer?.layoutManager = LinearLayoutManager(this)
-        rvDrawer?.adapter = drawerAdapter
-
-        etSearch?.addTextChangedListener(object : TextWatcher {
-            override fun afterTextChanged(s: Editable?) {
-                val query = s?.toString()?.lowercase().orEmpty()
-                val filtered = if (query.isEmpty()) {
-                    channels
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (drawerContainer.visibility == View.VISIBLE) {
+                    setDrawerVisible(false)
                 } else {
-                    channels.filter { it.name.lowercase().contains(query) }
+                    finish()
                 }
-                drawerAdapter?.updateList(filtered, currentIndex)
             }
-
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
         })
     }
 
-    private fun playChannel(index: Int) {
-        if (channels.isEmpty()) return
-        try {
-            currentIndex = ((index % channels.size) + channels.size) % channels.size
-            ChannelStore.activeIndex = currentIndex
-            val ch = channels[currentIndex]
-            tvOverlayTitle?.text = "${currentIndex + 1}. ${ch.name}"
-            drawerAdapter?.updateList(channels, currentIndex)
-
-            val mediaItem = MediaItem.fromUri(ch.streamUrl)
-            player?.setMediaItem(mediaItem)
-            player?.prepare()
-            player?.playWhenReady = true
-            showOverlayTemporarily()
-        } catch (e: Exception) {
-            Toast.makeText(this, "Kanal açılamadı: ${e.message}", Toast.LENGTH_SHORT).show()
+    private fun hideSystemBars() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, window.decorView).let { controller ->
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
     }
 
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) {
-            enableImmersiveMode()
+    private fun initPlayer() {
+        val exo = ExoPlayer.Builder(this).build().apply {
+            playWhenReady = true
+            addListener(object : Player.Listener {
+                override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                    Toast.makeText(
+                        this@PlayerActivity,
+                        "Yayın hatası: ${error.errorCodeName}",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            })
+        }
+        player = exo
+        playerView.player = exo
+    }
+
+    private fun playAtIndex(index: Int) {
+        val list = ChannelStore.channels
+        if (list.isEmpty()) return
+        val safeIndex = index.coerceIn(0, list.lastIndex)
+        currentIndex = safeIndex
+        ChannelStore.activeIndex = safeIndex
+
+        val item = list[safeIndex]
+        tvNowPlaying.text = "${item.num}. ${item.name}"
+        drawerAdapter.updateList(list, safeIndex)
+
+        player?.apply {
+            setMediaItem(MediaItem.fromUri(Uri.parse(item.streamUrl)))
+            prepare()
+            play()
+        }
+    }
+
+    private fun cycleAspectRatio() {
+        aspectModeIndex = (aspectModeIndex + 1) % resizeModes.size
+        val (mode, label) = resizeModes[aspectModeIndex]
+        playerView.resizeMode = mode
+        btnAspectRatio.text = label
+        Toast.makeText(this, label, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun toggleDrawer() {
+        setDrawerVisible(drawerContainer.visibility != View.VISIBLE)
+    }
+
+    private fun setDrawerVisible(visible: Boolean) {
+        drawerContainer.visibility = if (visible) View.VISIBLE else View.GONE
+        if (visible) {
+            rvDrawerChannels.scrollToPosition(currentIndex)
+            rvDrawerChannels.post {
+                val targetHolder = rvDrawerChannels.findViewHolderForAdapterPosition(currentIndex)
+                if (targetHolder != null) {
+                    targetHolder.itemView.requestFocus()
+                } else {
+                    rvDrawerChannels.getChildAt(0)?.requestFocus()
+                }
+            }
+        } else {
+            playerView.requestFocus()
         }
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val isDrawerOpen = channelDrawer?.visibility == View.VISIBLE
-
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            val drawerOpen = drawerContainer.visibility == View.VISIBLE
             when (event.keyCode) {
+                KeyEvent.KEYCODE_MENU,
+                KeyEvent.KEYCODE_INFO,
+                KeyEvent.KEYCODE_GUIDE -> {
+                    toggleDrawer()
+                    return true
+                }
                 KeyEvent.KEYCODE_DPAD_CENTER,
-                KeyEvent.KEYCODE_ENTER,
-                KeyEvent.KEYCODE_NUMPAD_ENTER,
-                KeyEvent.KEYCODE_BUTTON_SELECT,
-                KeyEvent.KEYCODE_BUTTON_A -> {
-                    if (!isDrawerOpen) {
-                        openChannelDrawer()
+                KeyEvent.KEYCODE_ENTER -> {
+                    if (!drawerOpen && currentFocus == null || currentFocus == playerView) {
+                        toggleDrawer()
                         return true
                     }
                 }
-                KeyEvent.KEYCODE_DPAD_UP,
-                KeyEvent.KEYCODE_CHANNEL_UP -> {
-                    if (!isDrawerOpen) {
-                        playChannel(currentIndex + 1)
+                KeyEvent.KEYCODE_CHANNEL_UP,
+                KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                    if (ChannelStore.channels.isNotEmpty()) {
+                        val nextIdx = (currentIndex + 1) % ChannelStore.channels.size
+                        playAtIndex(nextIdx)
                         return true
                     }
                 }
-                KeyEvent.KEYCODE_DPAD_DOWN,
-                KeyEvent.KEYCODE_CHANNEL_DOWN -> {
-                    if (!isDrawerOpen) {
-                        playChannel(currentIndex - 1)
+                KeyEvent.KEYCODE_CHANNEL_DOWN,
+                KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                    if (ChannelStore.channels.isNotEmpty()) {
+                        val prevIdx = if (currentIndex - 1 < 0) ChannelStore.channels.lastIndex else currentIndex - 1
+                        playAtIndex(prevIdx)
+                        return true
+                    }
+                }
+                KeyEvent.KEYCODE_DPAD_UP -> {
+                    if (!drawerOpen && currentFocus == playerView && ChannelStore.channels.isNotEmpty()) {
+                        val nextIdx = (currentIndex + 1) % ChannelStore.channels.size
+                        playAtIndex(nextIdx)
+                        return true
+                    }
+                }
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (!drawerOpen && currentFocus == playerView && ChannelStore.channels.isNotEmpty()) {
+                        val prevIdx = if (currentIndex - 1 < 0) ChannelStore.channels.lastIndex else currentIndex - 1
+                        playAtIndex(prevIdx)
                         return true
                     }
                 }
             }
         }
-
         return super.dispatchKeyEvent(event)
     }
 
     override fun onStop() {
         super.onStop()
-        overlayHandler.removeCallbacks(hideOverlayRunnable)
+        player?.pause()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
         player?.release()
         player = null
     }
