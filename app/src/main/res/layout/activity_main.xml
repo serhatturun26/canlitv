@@ -51,7 +51,8 @@
                     android:textStyle="bold"
                     android:textSize="12sp"
                     android:focusable="true"
-                    android:clickable="true" />
+                    android:clickable="true"
+                    android:nextFocusDown="@+id/etServer" />
             </LinearLayout>
 
             <LinearLayout
@@ -89,10 +90,12 @@
                 android:layout_height="42dp"
                 android:hint="Sunucu URL (http://ornek.com:8080)"
                 android:textColor="#FFFFFF"
-                android:textColorHint="#777777"
-                android:background="#242424"
+                android:textColorHint="#888888"
+                android:background="@drawable/tv_input_focus"
                 android:paddingHorizontal="10dp"
                 android:singleLine="true"
+                android:nextFocusUp="@+id/btnShowQr"
+                android:nextFocusDown="@+id/etUsername"
                 android:layout_marginBottom="6dp" />
 
             <LinearLayout
@@ -109,10 +112,13 @@
                     android:layout_weight="1"
                     android:hint="Kullanıcı Adı"
                     android:textColor="#FFFFFF"
-                    android:textColorHint="#777777"
-                    android:background="#242424"
+                    android:textColorHint="#888888"
+                    android:background="@drawable/tv_input_focus"
                     android:paddingHorizontal="10dp"
                     android:singleLine="true"
+                    android:nextFocusUp="@+id/etServer"
+                    android:nextFocusRight="@+id/etPassword"
+                    android:nextFocusDown="@+id/etM3uUrl"
                     android:layout_marginEnd="6dp" />
 
                 <EditText
@@ -122,10 +128,13 @@
                     android:layout_weight="1"
                     android:hint="Şifre"
                     android:textColor="#FFFFFF"
-                    android:textColorHint="#777777"
-                    android:background="#242424"
+                    android:textColorHint="#888888"
+                    android:background="@drawable/tv_input_focus"
                     android:paddingHorizontal="10dp"
                     android:singleLine="true"
+                    android:nextFocusUp="@+id/etServer"
+                    android:nextFocusLeft="@+id/etUsername"
+                    android:nextFocusDown="@+id/etM3uUrl"
                     android:layout_marginStart="6dp" />
             </LinearLayout>
 
@@ -135,10 +144,12 @@
                 android:layout_height="42dp"
                 android:hint="veya M3U / M3U8 URL"
                 android:textColor="#FFFFFF"
-                android:textColorHint="#777777"
-                android:background="#242424"
+                android:textColorHint="#888888"
+                android:background="@drawable/tv_input_focus"
                 android:paddingHorizontal="10dp"
                 android:singleLine="true"
+                android:nextFocusUp="@+id/etUsername"
+                android:nextFocusDown="@+id/btnLoad"
                 android:layout_marginBottom="8dp" />
 
             <TextView
@@ -152,7 +163,9 @@
                 android:textStyle="bold"
                 android:textSize="13sp"
                 android:focusable="true"
-                android:clickable="true" />
+                android:clickable="true"
+                android:nextFocusUp="@+id/etM3uUrl"
+                android:nextFocusDown="@+id/btnNavLogin" />
         </LinearLayout>
 
         <!-- Üst Sekme ve Filtre Barı -->
@@ -361,8 +374,8 @@
             android:layout_height="38dp"
             android:hint="Film, dizi veya kanal ara..."
             android:textColor="#FFFFFF"
-            android:textColorHint="#777777"
-            android:background="#181818"
+            android:textColorHint="#888888"
+            android:background="@drawable/tv_input_focus"
             android:paddingHorizontal="10dp"
             android:textSize="12sp"
             android:singleLine="true"
@@ -445,7 +458,7 @@
             android:textSize="11sp"
             android:focusable="true"
             android:clickable="true"
-            android:nextFocusUp="@+id/rvChannels"
+            android:nextFocusUp="@+id/btnLoad"
             android:nextFocusLeft="@+id/btnNavMoviesSeries" />
     </LinearLayout>
 </LinearLayout>
