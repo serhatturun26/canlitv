@@ -10,7 +10,6 @@ import android.text.TextWatcher
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.InputMethodManager
-import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -70,30 +69,30 @@ class MainActivity : AppCompatActivity() {
     private lateinit var etUsername: EditText
     private lateinit var etPassword: EditText
     private lateinit var etM3uUrl: EditText
-    private lateinit var btnLoad: Button
+    private lateinit var btnLoad: TextView
     private lateinit var topFilterBar: LinearLayout
-    private lateinit var btnToggleSearch: Button
-    private lateinit var btnTabMovies: Button
-    private lateinit var btnTabSeries: Button
-    private lateinit var btnCategory: Button
+    private lateinit var btnToggleSearch: TextView
+    private lateinit var btnTabMovies: TextView
+    private lateinit var btnTabSeries: TextView
+    private lateinit var btnCategory: TextView
     private lateinit var tvActiveCategory: TextView
-    private lateinit var btnBackToSeries: Button
+    private lateinit var btnBackToSeries: TextView
     private lateinit var detailCard: LinearLayout
     private lateinit var ivDetailCover: ImageView
     private lateinit var tvDetailTitle: TextView
     private lateinit var tvDetailMeta: TextView
     private lateinit var tvDetailPlot: TextView
-    private lateinit var btnDetailAction: Button
-    private lateinit var btnDetailClose: Button
+    private lateinit var btnDetailAction: TextView
+    private lateinit var btnDetailClose: TextView
     private lateinit var etSearch: EditText
     private lateinit var rvChannels: RecyclerView
     private lateinit var loginPanel: LinearLayout
     private lateinit var qrBox: LinearLayout
     private lateinit var ivQrCode: ImageView
     private lateinit var tvQrAddress: TextView
-    private lateinit var btnNavLive: Button
-    private lateinit var btnNavMoviesSeries: Button
-    private lateinit var btnNavLogin: Button
+    private lateinit var btnNavLive: TextView
+    private lateinit var btnNavMoviesSeries: TextView
+    private lateinit var btnNavLogin: TextView
 
     private lateinit var remoteServer: LocalRemoteServer
 
@@ -128,7 +127,7 @@ class MainActivity : AppCompatActivity() {
             qrBox = findViewById(R.id.qrBox)
             ivQrCode = findViewById(R.id.ivQrCode)
             tvQrAddress = findViewById(R.id.tvQrAddress)
-            val btnShowQr = findViewById<Button>(R.id.btnShowQr)
+            val btnShowQr = findViewById<TextView>(R.id.btnShowQr)
             btnNavLive = findViewById(R.id.btnNavLive)
             btnNavMoviesSeries = findViewById(R.id.btnNavMoviesSeries)
             btnNavLogin = findViewById(R.id.btnNavLogin)
@@ -143,7 +142,8 @@ class MainActivity : AppCompatActivity() {
             }
             remoteServer.start()
 
-            updateBottomNavStyles(activeTab = 1)
+            setupButtonFocusVisuals()
+            refreshBarColors()
 
             btnShowQr.setOnClickListener {
                 if (qrBox.visibility == View.VISIBLE) {
@@ -213,14 +213,12 @@ class MainActivity : AppCompatActivity() {
 
             btnNavLive.setOnClickListener {
                 loginPanel.visibility = View.GONE
-                updateBottomNavStyles(activeTab = 0)
                 selectSection(Section.LIVE)
                 focusListSoon()
             }
 
             btnNavMoviesSeries.setOnClickListener {
                 loginPanel.visibility = View.GONE
-                updateBottomNavStyles(activeTab = 1)
                 if (currentSection == Section.LIVE) {
                     selectSection(Section.MOVIES)
                 } else {
@@ -232,7 +230,7 @@ class MainActivity : AppCompatActivity() {
             btnNavLogin.setOnClickListener {
                 val willShow = loginPanel.visibility != View.VISIBLE
                 loginPanel.visibility = if (willShow) View.VISIBLE else View.GONE
-                updateBottomNavStyles(activeTab = if (willShow) 2 else 1)
+                refreshBarColors()
                 if (willShow) {
                     etServer.requestFocus()
                 } else {
@@ -303,6 +301,72 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun setupButtonFocusVisuals() {
+        val allButtons = listOf(
+            btnToggleSearch,
+            btnTabMovies,
+            btnTabSeries,
+            btnCategory,
+            btnBackToSeries,
+            btnDetailAction,
+            btnDetailClose,
+            btnNavLive,
+            btnNavMoviesSeries,
+            btnNavLogin
+        )
+        for (btn in allButtons) {
+            btn.setOnFocusChangeListener { _, _ ->
+                refreshBarColors()
+            }
+        }
+    }
+
+    private fun refreshBarColors() {
+        val activeSectionColor = Color.parseColor("#FFA000")
+        val focusedColor = Color.parseColor("#FFD600")
+        val normalColor = Color.parseColor("#D4D4D4")
+
+        btnTabMovies.setTextColor(
+            when {
+                btnTabMovies.isFocused -> focusedColor
+                currentSection == Section.MOVIES -> activeSectionColor
+                else -> normalColor
+            }
+        )
+        btnTabSeries.setTextColor(
+            when {
+                btnTabSeries.isFocused -> focusedColor
+                currentSection == Section.SERIES -> activeSectionColor
+                else -> normalColor
+            }
+        )
+        btnToggleSearch.setTextColor(if (btnToggleSearch.isFocused) focusedColor else normalColor)
+        btnCategory.setTextColor(if (btnCategory.isFocused) focusedColor else normalColor)
+
+        val loginOpen = loginPanel.visibility == View.VISIBLE
+        btnNavLive.setTextColor(
+            when {
+                btnNavLive.isFocused -> focusedColor
+                !loginOpen && currentSection == Section.LIVE -> activeSectionColor
+                else -> normalColor
+            }
+        )
+        btnNavMoviesSeries.setTextColor(
+            when {
+                btnNavMoviesSeries.isFocused -> focusedColor
+                !loginOpen && currentSection != Section.LIVE -> activeSectionColor
+                else -> normalColor
+            }
+        )
+        btnNavLogin.setTextColor(
+            when {
+                btnNavLogin.isFocused -> focusedColor
+                loginOpen -> activeSectionColor
+                else -> normalColor
+            }
+        )
+    }
+
     private fun restoreFromCacheIfAvailable() {
         lifecycleScope.launch {
             val cached = PlaylistCacheManager.loadXtreamBundle(this@MainActivity) ?: return@launch
@@ -329,12 +393,10 @@ class MainActivity : AppCompatActivity() {
             detailCard.visibility = View.GONE
             currentSection = Section.MOVIES
             seriesViewMode = SeriesViewMode.SERIES_LIST
-            updateTopTabStyles()
-            updateBottomNavStyles(activeTab = 1)
+            refreshBarColors()
             applyCurrentFilters("")
             focusListSoon()
 
-            // Arka planda güncel veriyi sessizce tazele
             loadXtreamAll(cached.server, cached.username, cached.password, showProgressToast = false)
         }
     }
@@ -356,6 +418,32 @@ class MainActivity : AppCompatActivity() {
                         return true
                     }
                 }
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    val focused = currentFocus
+                    if (focused != null && rvChannels.hasFocus() && focused.focusSearch(View.FOCUS_DOWN) == null) {
+                        val targetBottom = when {
+                            loginPanel.visibility == View.VISIBLE -> btnNavLogin
+                            currentSection == Section.LIVE -> btnNavLive
+                            else -> btnNavMoviesSeries
+                        }
+                        targetBottom.requestFocus()
+                        refreshBarColors()
+                        return true
+                    }
+                }
+                KeyEvent.KEYCODE_DPAD_UP -> {
+                    val focused = currentFocus
+                    if (focused != null && (focused == btnNavLive || focused == btnNavMoviesSeries || focused == btnNavLogin)) {
+                        if (rvChannels.childCount > 0) {
+                            focusListSoon()
+                            return true
+                        } else if (topFilterBar.visibility == View.VISIBLE) {
+                            btnTabMovies.requestFocus()
+                            refreshBarColors()
+                            return true
+                        }
+                    }
+                }
             }
         }
         return super.dispatchKeyEvent(event)
@@ -370,14 +458,6 @@ class MainActivity : AppCompatActivity() {
                 rvChannels.requestFocus()
             }
         }
-    }
-
-    private fun updateBottomNavStyles(activeTab: Int) {
-        val activeColor = Color.parseColor("#FFA000")
-        val inactiveColor = Color.parseColor("#BBBBBB")
-        btnNavLive.setTextColor(if (activeTab == 0) activeColor else inactiveColor)
-        btnNavMoviesSeries.setTextColor(if (activeTab == 1) activeColor else inactiveColor)
-        btnNavLogin.setTextColor(if (activeTab == 2) activeColor else inactiveColor)
     }
 
     private fun focusSearchAndShowKeyboard() {
@@ -645,25 +725,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun updateTopTabStyles() {
-        val activeBg = Color.parseColor("#FFA000")
-        val activeFg = Color.parseColor("#000000")
-        val inactiveBg = Color.parseColor("#1E1E1E")
-        val inactiveFg = Color.parseColor("#FFFFFF")
-
-        btnTabMovies.setBackgroundColor(if (currentSection == Section.MOVIES) activeBg else inactiveBg)
-        btnTabMovies.setTextColor(if (currentSection == Section.MOVIES) activeFg else inactiveFg)
-
-        btnTabSeries.setBackgroundColor(if (currentSection == Section.SERIES) activeBg else inactiveBg)
-        btnTabSeries.setTextColor(if (currentSection == Section.SERIES) activeFg else inactiveFg)
-    }
-
     private fun selectSection(section: Section) {
         currentSection = section
         detailCard.visibility = View.GONE
         selectedMovie = null
         selectedSeriesItem = null
-        updateTopTabStyles()
+        refreshBarColors()
         etSearch.setText("")
 
         when (section) {
@@ -795,8 +862,7 @@ class MainActivity : AppCompatActivity() {
                     detailCard.visibility = View.GONE
                     currentSection = Section.MOVIES
                     seriesViewMode = SeriesViewMode.SERIES_LIST
-                    updateTopTabStyles()
-                    updateBottomNavStyles(activeTab = 1)
+                    refreshBarColors()
                     applyCurrentFilters("")
                     focusListSoon()
                 }
@@ -886,7 +952,6 @@ class MainActivity : AppCompatActivity() {
             try {
                 liveChannels = XtreamApi.fetchM3uPlaylist(m3uUrl)
                 loginPanel.visibility = View.GONE
-                updateBottomNavStyles(activeTab = 0)
                 selectSection(Section.LIVE)
                 focusListSoon()
             } catch (e: Exception) {
