@@ -283,6 +283,13 @@ class MainActivity : AppCompatActivity() {
                     } else if (currentSection == Section.SERIES && seriesViewMode == SeriesViewMode.EPISODES_LIST) {
                         returnToSeriesList()
                         focusListSoon()
+                    } else if (etSearch.visibility == View.VISIBLE && currentSection != Section.LIVE) {
+                        if (etSearch.text.isNotEmpty()) {
+                            etSearch.setText("")
+                        } else {
+                            etSearch.visibility = View.GONE
+                            focusListSoon()
+                        }
                     } else {
                         isEnabled = false
                         onBackPressedDispatcher.onBackPressed()
@@ -390,6 +397,7 @@ class MainActivity : AppCompatActivity() {
             .setTitle("Kategori Seç")
             .setItems(names) { _, which ->
                 if (which == 0) {
+                    collapsedCategoryIds.clear()
                     if (currentSection == Section.MOVIES) {
                         selectedMovieCategoryId = null
                         selectedMovieCategoryName = "Tüm Kategoriler"
