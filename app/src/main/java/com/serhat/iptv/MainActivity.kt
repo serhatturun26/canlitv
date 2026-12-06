@@ -80,6 +80,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvActiveCategory: TextView
     private lateinit var btnBackToSeries: TextView
     private lateinit var detailCard: LinearLayout
+    private lateinit var ivDetailBackdrop: ImageView
     private lateinit var ivDetailCover: ImageView
     private lateinit var tvDetailTitle: TextView
     private lateinit var tvDetailMeta: TextView
@@ -117,6 +118,7 @@ class MainActivity : AppCompatActivity() {
             tvActiveCategory = findViewById(R.id.tvActiveCategory)
             btnBackToSeries = findViewById(R.id.btnBackToSeries)
             detailCard = findViewById(R.id.detailCard)
+            ivDetailBackdrop = findViewById(R.id.ivDetailBackdrop)
             ivDetailCover = findViewById(R.id.ivDetailCover)
             tvDetailTitle = findViewById(R.id.tvDetailTitle)
             tvDetailMeta = findViewById(R.id.tvDetailMeta)
@@ -312,13 +314,16 @@ class MainActivity : AppCompatActivity() {
             btnCategory,
             btnToggleLogin,
             btnBackToSeries,
-            btnDetailAction,
             btnDetailClose
         )
         for (btn in allButtons) {
             btn.setOnFocusChangeListener { _, _ ->
                 refreshBarColors()
             }
+        }
+        btnDetailAction.setOnFocusChangeListener { v, hasFocus ->
+            v.scaleX = if (hasFocus) 1.05f else 1.0f
+            v.scaleY = if (hasFocus) 1.05f else 1.0f
         }
     }
 
@@ -610,6 +615,18 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun bindDetailArtwork(imageUrl: String) {
+        if (imageUrl.isNotBlank()) {
+            ivDetailCover.visibility = View.VISIBLE
+            ivDetailBackdrop.visibility = View.VISIBLE
+            ImageLoaderHelper.loadInto(lifecycleScope, ivDetailCover, imageUrl)
+            ImageLoaderHelper.loadInto(lifecycleScope, ivDetailBackdrop, imageUrl)
+        } else {
+            ivDetailCover.visibility = View.GONE
+            ivDetailBackdrop.visibility = View.GONE
+        }
+    }
+
     private fun showMovieDetail(movie: Channel) {
         selectedMovie = movie
         selectedSeriesItem = null
@@ -624,15 +641,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         tvDetailPlot.text = if (movie.plot.isNotBlank()) movie.plot else "Bu film için açıklama yükleniyor..."
-        btnDetailAction.text = "FİLMİ İZLE"
+        btnDetailAction.text = "Oynat"
         btnDetailAction.requestFocus()
-
-        if (movie.iconUrl.isNotBlank()) {
-            ivDetailCover.visibility = View.VISIBLE
-            ImageLoaderHelper.loadInto(lifecycleScope, ivDetailCover, movie.iconUrl)
-        } else {
-            ivDetailCover.visibility = View.GONE
-        }
+        bindDetailArtwork(movie.iconUrl)
 
         if (movie.plot.isBlank() && currentServer.isNotEmpty()) {
             val streamId = movie.streamUrl.substringAfterLast("/").substringBeforeLast(".")
@@ -668,15 +679,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         tvDetailPlot.text = if (series.plot.isNotBlank()) series.plot else "Bu dizi için açıklama bulunmuyor."
-        btnDetailAction.text = "BÖLÜMLERİ AÇ"
+        btnDetailAction.text = "Bölümleri Aç"
         btnDetailAction.requestFocus()
-
-        if (series.coverUrl.isNotBlank()) {
-            ivDetailCover.visibility = View.VISIBLE
-            ImageLoaderHelper.loadInto(lifecycleScope, ivDetailCover, series.coverUrl)
-        } else {
-            ivDetailCover.visibility = View.GONE
-        }
+        bindDetailArtwork(series.coverUrl)
     }
 
     private fun openPlayerWithList(source: List<Channel>, selectedChannel: Channel) {
