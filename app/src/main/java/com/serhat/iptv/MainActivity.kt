@@ -90,6 +90,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var qrBox: LinearLayout
     private lateinit var ivQrCode: ImageView
     private lateinit var tvQrAddress: TextView
+    private lateinit var btnShowQr: TextView
     private lateinit var btnNavLive: TextView
     private lateinit var btnNavMoviesSeries: TextView
     private lateinit var btnNavLogin: TextView
@@ -127,7 +128,7 @@ class MainActivity : AppCompatActivity() {
             qrBox = findViewById(R.id.qrBox)
             ivQrCode = findViewById(R.id.ivQrCode)
             tvQrAddress = findViewById(R.id.tvQrAddress)
-            val btnShowQr = findViewById<TextView>(R.id.btnShowQr)
+            btnShowQr = findViewById(R.id.btnShowQr)
             btnNavLive = findViewById(R.id.btnNavLive)
             btnNavMoviesSeries = findViewById(R.id.btnNavMoviesSeries)
             btnNavLogin = findViewById(R.id.btnNavLogin)
@@ -232,7 +233,7 @@ class MainActivity : AppCompatActivity() {
                 loginPanel.visibility = if (willShow) View.VISIBLE else View.GONE
                 refreshBarColors()
                 if (willShow) {
-                    etServer.requestFocus()
+                    btnShowQr.requestFocus()
                 } else {
                     focusListSoon()
                 }
@@ -295,6 +296,13 @@ class MainActivity : AppCompatActivity() {
                 }
             })
 
+            btnShowQr.post {
+                if (loginPanel.visibility == View.VISIBLE) {
+                    btnShowQr.requestFocus()
+                    refreshBarColors()
+                }
+            }
+
             restoreFromCacheIfAvailable()
         } catch (e: Exception) {
             Toast.makeText(this, "Başlatma hatası: ${e.message}", Toast.LENGTH_LONG).show()
@@ -303,6 +311,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupButtonFocusVisuals() {
         val allButtons = listOf(
+            btnShowQr,
+            btnLoad,
             btnToggleSearch,
             btnTabMovies,
             btnTabSeries,
@@ -325,6 +335,9 @@ class MainActivity : AppCompatActivity() {
         val activeSectionColor = Color.parseColor("#FFA000")
         val focusedColor = Color.parseColor("#FFD600")
         val normalColor = Color.parseColor("#D4D4D4")
+
+        btnShowQr.setTextColor(if (btnShowQr.isFocused) focusedColor else activeSectionColor)
+        btnLoad.setTextColor(if (btnLoad.isFocused) focusedColor else activeSectionColor)
 
         btnTabMovies.setTextColor(
             when {
@@ -434,7 +447,11 @@ class MainActivity : AppCompatActivity() {
                 KeyEvent.KEYCODE_DPAD_UP -> {
                     val focused = currentFocus
                     if (focused != null && (focused == btnNavLive || focused == btnNavMoviesSeries || focused == btnNavLogin)) {
-                        if (rvChannels.childCount > 0) {
+                        if (loginPanel.visibility == View.VISIBLE) {
+                            btnLoad.requestFocus()
+                            refreshBarColors()
+                            return true
+                        } else if (rvChannels.childCount > 0) {
                             focusListSoon()
                             return true
                         } else if (topFilterBar.visibility == View.VISIBLE) {
