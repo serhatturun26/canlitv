@@ -28,6 +28,19 @@ class PosterGridAdapter(
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         val item = items[position]
         holder.tvTitle.text = item.name
+
+        holder.ivPoster.post {
+            val w = holder.ivPoster.width
+            if (w > 0) {
+                val targetHeight = (w * 1.45f).toInt()
+                if (holder.ivPoster.layoutParams.height != targetHeight) {
+                    holder.ivPoster.layoutParams = holder.ivPoster.layoutParams.apply {
+                        height = targetHeight
+                    }
+                }
+            }
+        }
+
         ImageLoaderHelper.loadInto(
             CoroutineScope(Dispatchers.Main),
             holder.ivPoster,
