@@ -88,7 +88,7 @@ class PosterGridAdapter(
                 p.ivPoster.post {
                     val w = p.ivPoster.width
                     if (w > 0) {
-                        val targetHeight = (w * 1.22f).toInt()
+                        val targetHeight = (w * 1.05f).toInt().coerceAtMost(240)
                         if (p.ivPoster.layoutParams.height != targetHeight) {
                             p.ivPoster.layoutParams = p.ivPoster.layoutParams.apply {
                                 height = targetHeight
@@ -105,16 +105,18 @@ class PosterGridAdapter(
 
                 p.itemView.scaleX = 1.0f
                 p.itemView.scaleY = 1.0f
-                p.tvTitle.setTextColor(Color.parseColor("#FFFFFF"))
+                p.tvTitle.setTextColor(Color.parseColor("#EDEDED"))
 
                 p.itemView.setOnFocusChangeListener { v, hasFocus ->
                     if (hasFocus) {
-                        v.animate().scaleX(1.03f).scaleY(1.03f).setDuration(110L).start()
+                        v.scaleX = 1.02f
+                        v.scaleY = 1.02f
                         p.tvTitle.setTextColor(Color.parseColor("#FFD600"))
                         v.requestRectangleOnScreen(Rect(0, 0, v.width, v.height), false)
                     } else {
-                        v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(110L).start()
-                        p.tvTitle.setTextColor(Color.parseColor("#FFFFFF"))
+                        v.scaleX = 1.0f
+                        v.scaleY = 1.0f
+                        p.tvTitle.setTextColor(Color.parseColor("#EDEDED"))
                     }
                 }
 
