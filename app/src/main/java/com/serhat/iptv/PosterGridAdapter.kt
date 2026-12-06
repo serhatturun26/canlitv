@@ -84,11 +84,13 @@ class PosterGridAdapter(
                 val p = holder as PosterViewHolder
                 val item = row.channel
                 p.tvTitle.text = item.name
+                p.ivPoster.scaleType = ImageView.ScaleType.FIT_XY
+                p.ivPoster.adjustViewBounds = false
 
                 p.ivPoster.post {
                     val w = p.ivPoster.width
                     if (w > 0) {
-                        val targetHeight = (w * 1.38f).toInt().coerceAtMost(230)
+                        val targetHeight = (w * 1.48f).toInt().coerceAtLeast(120)
                         if (p.ivPoster.layoutParams.height != targetHeight) {
                             p.ivPoster.layoutParams = p.ivPoster.layoutParams.apply {
                                 height = targetHeight
