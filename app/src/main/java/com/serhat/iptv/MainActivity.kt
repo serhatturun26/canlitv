@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
@@ -182,24 +183,33 @@ class MainActivity : AppCompatActivity() {
             btnToggleSearch.setOnClickListener {
                 if (etSearch.visibility == View.VISIBLE && etSearch.text.isEmpty()) {
                     etSearch.visibility = View.GONE
+                    focusListSoon()
                 } else {
                     etSearch.visibility = View.VISIBLE
                     focusSearchAndShowKeyboard()
                 }
             }
 
-            btnTabMovies.setOnClickListener { selectSection(Section.MOVIES) }
-            btnTabSeries.setOnClickListener { selectSection(Section.SERIES) }
+            btnTabMovies.setOnClickListener {
+                selectSection(Section.MOVIES)
+                focusListSoon()
+            }
+            btnTabSeries.setOnClickListener {
+                selectSection(Section.SERIES)
+                focusListSoon()
+            }
             btnCategory.setOnClickListener { openCategoryDialog() }
 
             btnBackToSeries.setOnClickListener {
                 returnToSeriesList()
+                focusListSoon()
             }
 
             btnNavLive.setOnClickListener {
                 loginPanel.visibility = View.GONE
                 updateBottomNavStyles(activeTab = 0)
                 selectSection(Section.LIVE)
+                focusListSoon()
             }
 
             btnNavMoviesSeries.setOnClickListener {
@@ -210,18 +220,25 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     selectSection(currentSection)
                 }
+                focusListSoon()
             }
 
             btnNavLogin.setOnClickListener {
                 val willShow = loginPanel.visibility != View.VISIBLE
                 loginPanel.visibility = if (willShow) View.VISIBLE else View.GONE
                 updateBottomNavStyles(activeTab = if (willShow) 2 else 1)
+                if (willShow) {
+                    etServer.requestFocus()
+                } else {
+                    focusListSoon()
+                }
             }
 
             btnDetailClose.setOnClickListener {
                 detailCard.visibility = View.GONE
                 selectedMovie = null
                 selectedSeriesItem = null
+                focusListSoon()
             }
 
             btnDetailAction.setOnClickListener {
@@ -256,8 +273,10 @@ class MainActivity : AppCompatActivity() {
                         detailCard.visibility = View.GONE
                         selectedMovie = null
                         selectedSeriesItem = null
+                        focusListSoon()
                     } else if (currentSection == Section.SERIES && seriesViewMode == SeriesViewMode.EPISODES_LIST) {
                         returnToSeriesList()
+                        focusListSoon()
                     } else {
                         isEnabled = false
                         onBackPressedDispatcher.onBackPressed()
@@ -266,6 +285,39 @@ class MainActivity : AppCompatActivity() {
             })
         } catch (e: Exception) {
             Toast.makeText(this, "Başlatma hatası: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_MENU,
+                KeyEvent.KEYCODE_INFO -> {
+                    if (topFilterBar.visibility == View.VISIBLE && currentSection != Section.LIVE) {
+                        openCategoryDialog()
+                        return true
+                    }
+                }
+                KeyEvent.KEYCODE_SEARCH -> {
+                    if (topFilterBar.visibility == View.VISIBLE || currentSection == Section.LIVE) {
+                        etSearch.visibility = View.VISIBLE
+                        focusSearchAndShowKeyboard()
+                        return true
+                    }
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun focusListSoon() {
+        rvChannels.post {
+            val firstChild = rvChannels.getChildAt(0)
+            if (firstChild != null) {
+                firstChild.requestFocus()
+            } else {
+                rvChannels.requestFocus()
+            }
         }
     }
 
@@ -350,6 +402,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 applyCurrentFilters(etSearch.text.toString().trim().lowercase())
+                focusListSoon()
             }
             .show()
     }
@@ -426,6 +479,7 @@ class MainActivity : AppCompatActivity() {
 
         tvDetailPlot.text = if (movie.plot.isNotBlank()) movie.plot else "Bu film için açıklama yükleniyor..."
         btnDetailAction.text = "FİLMİ İZLE"
+        btnDetailAction.requestFocus()
 
         if (movie.iconUrl.isNotBlank()) {
             ivDetailCover.visibility = View.VISIBLE
@@ -469,6 +523,7 @@ class MainActivity : AppCompatActivity() {
 
         tvDetailPlot.text = if (series.plot.isNotBlank()) series.plot else "Bu dizi için açıklama bulunmuyor."
         btnDetailAction.text = "BÖLÜMLERİ AÇ"
+        btnDetailAction.requestFocus()
 
         if (series.coverUrl.isNotBlank()) {
             ivDetailCover.visibility = View.VISIBLE
@@ -598,6 +653,7 @@ class MainActivity : AppCompatActivity() {
                 updateTopTabStyles()
                 updateBottomNavStyles(activeTab = 1)
                 applyCurrentFilters("")
+                focusListSoon()
             } catch (e: Exception) {
                 Toast.makeText(this@MainActivity, "Hata: ${e.message}", Toast.LENGTH_LONG).show()
             } finally {
@@ -617,6 +673,7 @@ class MainActivity : AppCompatActivity() {
                 movieChannels = XtreamApi.fetchVodStreams(currentServer, currentUser, currentPass)
                 if (currentSection == Section.MOVIES) {
                     applyCurrentFilters("")
+                    focusListSoon()
                 }
             } catch (e: Exception) {
                 Toast.makeText(this@MainActivity, "Film listesi hatası: ${e.message}", Toast.LENGTH_LONG).show()
@@ -634,6 +691,7 @@ class MainActivity : AppCompatActivity() {
                 allSeries = XtreamApi.fetchSeriesList(currentServer, currentUser, currentPass)
                 if (currentSection == Section.SERIES && seriesViewMode == SeriesViewMode.SERIES_LIST) {
                     applyCurrentFilters("")
+                    focusListSoon()
                 }
             } catch (e: Exception) {
                 Toast.makeText(this@MainActivity, "Dizi listesi hatası: ${e.message}", Toast.LENGTH_LONG).show()
@@ -664,6 +722,7 @@ class MainActivity : AppCompatActivity() {
                 btnBackToSeries.visibility = View.VISIBLE
                 etSearch.setText("")
                 applyCurrentFilters("")
+                focusListSoon()
             } catch (e: Exception) {
                 Toast.makeText(this@MainActivity, "Bölümler alınamadı: ${e.message}", Toast.LENGTH_LONG).show()
             }
@@ -679,6 +738,7 @@ class MainActivity : AppCompatActivity() {
                 loginPanel.visibility = View.GONE
                 updateBottomNavStyles(activeTab = 0)
                 selectSection(Section.LIVE)
+                focusListSoon()
             } catch (e: Exception) {
                 Toast.makeText(this@MainActivity, "M3U Hatası: ${e.message}", Toast.LENGTH_LONG).show()
             } finally {
