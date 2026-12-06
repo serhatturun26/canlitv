@@ -1,5 +1,6 @@
 package com.serhat.iptv
 
+import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
@@ -26,14 +27,6 @@ class MediaDetailActivity : AppCompatActivity() {
         const val EXTRA_PLAYER_INDEX = "EXTRA_PLAYER_INDEX"
         const val EXTRA_SERIES_ID = "EXTRA_SERIES_ID"
         const val EXTRA_CATEGORY_ID = "EXTRA_CATEGORY_ID"
-
-        const val RESULT_OPEN_SERIES_EPISODES = 1001
-        const val RESULT_SERIES_ID = "RESULT_SERIES_ID"
-        const val RESULT_SERIES_NAME = "RESULT_SERIES_NAME"
-        const val RESULT_SERIES_COVER = "RESULT_SERIES_COVER"
-        const val RESULT_SERIES_PLOT = "RESULT_SERIES_PLOT"
-        const val RESULT_SERIES_META = "RESULT_SERIES_META"
-        const val RESULT_SERIES_CATEGORY_ID = "RESULT_SERIES_CATEGORY_ID"
 
         private const val PREFS_NAME = "iptv_prefs"
     }
@@ -93,14 +86,14 @@ class MediaDetailActivity : AppCompatActivity() {
             btnAction.text = "Bölümleri Aç"
             btnAction.setOnClickListener {
                 val resultIntent = Intent().apply {
-                    putExtra(RESULT_SERIES_ID, seriesId)
-                    putExtra(RESULT_SERIES_NAME, title)
-                    putExtra(RESULT_SERIES_COVER, coverUrl)
-                    putExtra(RESULT_SERIES_PLOT, initialPlot)
-                    putExtra(RESULT_SERIES_META, initialMeta)
-                    putExtra(RESULT_SERIES_CATEGORY_ID, categoryId)
+                    putExtra(EXTRA_SERIES_ID, seriesId)
+                    putExtra(EXTRA_TITLE, title)
+                    putExtra(EXTRA_COVER_URL, coverUrl)
+                    putExtra(EXTRA_PLOT, initialPlot)
+                    putExtra(EXTRA_META, initialMeta)
+                    putExtra(EXTRA_CATEGORY_ID, categoryId)
                 }
-                setResult(RESULT_OPEN_SERIES_EPISODES, resultIntent)
+                setResult(Activity.RESULT_OK, resultIntent)
                 finish()
             }
         } else {
