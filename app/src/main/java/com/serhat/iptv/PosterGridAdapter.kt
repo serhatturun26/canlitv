@@ -11,65 +11,122 @@ import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 
-class PosterGridAdapter(
-    private var items: List<Channel>,
-    private val onClick: (Channel) -> Unit
-) : RecyclerView.Adapter<PosterGridAdapter.ViewHolder>() {
+sealed class MediaGridRow {
+    data class CategoryHeader(
+        val categoryId: String,
+        val title: String,
+        val totalCount: Int,
+        val isCollapsed: Boolean
+    ) : MediaGridRow()
 
-    class ViewHolder(view: View) : RecyclerView.ViewHolder(view) {
+    data class PosterItem(
+        val channel: Channel
+    ) : MediaGridRow()
+}
+
+class PosterGridAdapter(
+    private var rows: List<MediaGridRow>,
+    private val onHeaderClick: (String) -> Unit,
+    private val onPosterClick: (Channel) -> Unit
+) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+
+    companion object {
+        private const val VIEW_TYPE_HEADER = 1
+        private const val VIEW_TYPE_POSTER = 2
+    }
+
+    class HeaderViewHolder(view: View) : RecyclerView.ViewHolder(view) {
+        val tvTitle: TextView = view.findViewById(R.id.tvCategoryHeaderTitle)
+        val tvCount: TextView = view.findViewById(R.id.tvCategoryHeaderCount)
+    }
+
+    class PosterViewHolder(view: View) : RecyclerView.ViewHolder(view) {
         val ivPoster: ImageView = view.findViewById(R.id.ivPoster)
         val tvTitle: TextView = view.findViewById(R.id.tvPosterTitle)
     }
 
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
-        val v = LayoutInflater.from(parent.context).inflate(R.layout.item_poster_card, parent, false)
-        return ViewHolder(v)
+    override fun getItemViewType(position: Int): Int {
+        return when (rows[position]) {
+            is MediaGridRow.CategoryHeader -> VIEW_TYPE_HEADER
+            is MediaGridRow.PosterItem -> VIEW_TYPE_POSTER
+        }
     }
 
-    override fun onBindViewHolder(holder: ViewHolder, position: Int) {
-        val item = items[position]
-        holder.tvTitle.text = item.name
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+        val inflater = LayoutInflater.from(parent.context)
+        return if (viewType == VIEW_TYPE_HEADER) {
+            HeaderViewHolder(inflater.inflate(R.layout.item_category_header, parent, false))
+        } else {
+            PosterViewHolder(inflater.inflate(R.layout.item_poster_card, parent, false))
+        }
+    }
 
-        holder.ivPoster.post {
-            val w = holder.ivPoster.width
-            if (w > 0) {
-                val targetHeight = (w * 1.45f).toInt()
-                if (holder.ivPoster.layoutParams.height != targetHeight) {
-                    holder.ivPoster.layoutParams = holder.ivPoster.layoutParams.apply {
-                        height = targetHeight
+    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+        when (val row = rows[position]) {
+            is MediaGridRow.CategoryHeader -> {
+                val h = holder as HeaderViewHolder
+                val arrow = if (row.isCollapsed) "▸" else "▾"
+                h.tvTitle.text = "$arrow  ${row.title}"
+                h.tvCount.text = "${row.totalCount}"
+
+                h.itemView.setOnFocusChangeListener { v, hasFocus ->
+                    if (hasFocus) {
+                        h.tvTitle.setTextColor(Color.parseColor("#FFD600"))
+                        v.requestRectangleOnScreen(Rect(0, 0, v.width, v.height), false)
+                    } else {
+                        h.tvTitle.setTextColor(Color.parseColor("#FFA000"))
                     }
                 }
+                h.itemView.setOnClickListener { onHeaderClick(row.categoryId) }
+            }
+
+            is MediaGridRow.PosterItem -> {
+                val p = holder as PosterViewHolder
+                val item = row.channel
+                p.tvTitle.text = item.name
+
+                p.ivPoster.post {
+                    val w = p.ivPoster.width
+                    if (w > 0) {
+                        val targetHeight = (w * 1.22f).toInt()
+                        if (p.ivPoster.layoutParams.height != targetHeight) {
+                            p.ivPoster.layoutParams = p.ivPoster.layoutParams.apply {
+                                height = targetHeight
+                            }
+                        }
+                    }
+                }
+
+                ImageLoaderHelper.loadInto(
+                    CoroutineScope(Dispatchers.Main),
+                    p.ivPoster,
+                    item.iconUrl
+                )
+
+                p.itemView.scaleX = 1.0f
+                p.itemView.scaleY = 1.0f
+                p.tvTitle.setTextColor(Color.parseColor("#FFFFFF"))
+
+                p.itemView.setOnFocusChangeListener { v, hasFocus ->
+                    if (hasFocus) {
+                        v.animate().scaleX(1.03f).scaleY(1.03f).setDuration(110L).start()
+                        p.tvTitle.setTextColor(Color.parseColor("#FFD600"))
+                        v.requestRectangleOnScreen(Rect(0, 0, v.width, v.height), false)
+                    } else {
+                        v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(110L).start()
+                        p.tvTitle.setTextColor(Color.parseColor("#FFFFFF"))
+                    }
+                }
+
+                p.itemView.setOnClickListener { onPosterClick(item) }
             }
         }
-
-        ImageLoaderHelper.loadInto(
-            CoroutineScope(Dispatchers.Main),
-            holder.ivPoster,
-            item.iconUrl
-        )
-
-        holder.itemView.scaleX = 1.0f
-        holder.itemView.scaleY = 1.0f
-        holder.tvTitle.setTextColor(Color.parseColor("#FFFFFF"))
-
-        holder.itemView.setOnFocusChangeListener { v, hasFocus ->
-            if (hasFocus) {
-                v.animate().scaleX(1.03f).scaleY(1.03f).setDuration(120L).start()
-                holder.tvTitle.setTextColor(Color.parseColor("#FFD600"))
-                v.requestRectangleOnScreen(Rect(0, 0, v.width, v.height), false)
-            } else {
-                v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(120L).start()
-                holder.tvTitle.setTextColor(Color.parseColor("#FFFFFF"))
-            }
-        }
-
-        holder.itemView.setOnClickListener { onClick(item) }
     }
 
-    override fun getItemCount() = items.size
+    override fun getItemCount() = rows.size
 
-    fun updateList(newItems: List<Channel>) {
-        items = newItems
+    fun updateRows(newRows: List<MediaGridRow>) {
+        rows = newRows
         notifyDataSetChanged()
     }
 }
