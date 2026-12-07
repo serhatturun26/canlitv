@@ -10,20 +10,27 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.*
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -32,44 +39,48 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
-import kotlinx.coroutines.delay
+import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
 
-private val JoeTvColorScheme = darkColorScheme(
-    primary = Color(0xFF38BDF8),
-    onPrimary = Color(0xFF06202C),
-    primaryContainer = Color(0xFF0E2A47),
-    onPrimaryContainer = Color(0xFFE0F2FE),
-    secondary = Color(0xFFFBBF24),
-    onSecondary = Color(0xFF231600),
-    background = Color(0xFF05080F),
-    onBackground = Color(0xFFF8FAFC),
-    surface = Color(0xE60B1120),
-    onSurface = Color(0xFFF8FAFC),
-    surfaceVariant = Color(0xCC162033),
-    onSurfaceVariant = Color(0xFF94A3B8),
-    outline = Color(0xFF334155)
+private val OrangeAccent = Color(0xFFFF8C00)
+private val PureBlack = Color(0xFF000000)
+private val CardDark = Color(0xFF1A1A1A)
+private val CardBorderDark = Color(0xFF333333)
+private val NavBarDark = Color(0xFF141414)
+
+private val JoeOrangeScheme = darkColorScheme(
+    primary = OrangeAccent,
+    onPrimary = Color.Black,
+    primaryContainer = Color(0xFF2B1A05),
+    onPrimaryContainer = Color(0xFFFFE0B2),
+    secondary = OrangeAccent,
+    background = PureBlack,
+    onBackground = Color.White,
+    surface = PureBlack,
+    onSurface = Color.White,
+    surfaceVariant = CardDark,
+    onSurfaceVariant = Color(0xFFB3B3B3),
+    outline = CardBorderDark
 )
 
-private const val ALL_GROUP = "__ALL__"
-private const val FAV_GROUP = "__FAV__"
+private enum class BottomTab(val label: String, val icon: ImageVector) {
+    HOME("Ana Sayfa", Icons.Default.Home),
+    LIVE("Canlı TV", Icons.Default.Tv),
+    RADIO("Radyo", Icons.Default.Radio),
+    VOD("Dizi & Film", Icons.Default.Movie),
+    SETTINGS("Ayarlar", Icons.Default.Settings)
+}
 
 class MainActivity : ComponentActivity() {
-
     private var player: ExoPlayer? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
         player = ExoPlayer.Builder(this).build()
-
         setContent {
-            MaterialTheme(colorScheme = JoeTvColorScheme) {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background
-                ) {
-                    TvOverlayPlayerScreen(exoPlayer = player!!)
+            MaterialTheme(colorScheme = JoeOrangeScheme) {
+                Surface(modifier = Modifier.fillMaxSize(), color = PureBlack) {
+                    JoeMediaApp(exoPlayer = player!!)
                 }
             }
         }
@@ -83,429 +94,606 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun TvOverlayPlayerScreen(exoPlayer: ExoPlayer) {
+fun JoeMediaApp(exoPlayer: ExoPlayer) {
     val context = LocalContext.current
-    val favoritesStore = remember { FavoritesStore(context) }
-    val savedConfig = remember { favoritesStore.loadSourceConfig() }
+    val store = remember { FavoritesStore(context) }
+    val saved = remember { store.loadSourceConfig() }
     val scope = rememberCoroutineScope()
-    val channelListState = rememberLazyListState()
 
-    val firstChannelFocusRequester = remember { FocusRequester() }
-    val menuButtonFocusRequester = remember { FocusRequester() }
+    var currentTab by remember { mutableStateOf(BottomTab.HOME) }
+    var detailItem by remember { mutableStateOf<MediaEntry?>(null) }
+    var playingItem by remember { mutableStateOf<MediaEntry?>(null) }
 
-    var isMenuOpen by remember { mutableStateOf(true) }
-    var showSourceDialog by remember { mutableStateOf(false) }
+    var isXtream by remember { mutableStateOf(saved.mode == 1) }
+    var m3uInput by remember { mutableStateOf(saved.m3uUrl) }
+    var host by remember { mutableStateOf(saved.xtreamHost) }
+    var user by remember { mutableStateOf(saved.xtreamUser) }
+    var pass by remember { mutableStateOf(saved.xtreamPass) }
 
-    var sourceMode by remember { mutableIntStateOf(savedConfig.mode) }
-    var streamOrPlaylistUrl by remember { mutableStateOf(savedConfig.m3uUrl) }
-    var xtreamHost by remember { mutableStateOf(savedConfig.xtreamHost) }
-    var xtreamUser by remember { mutableStateOf(savedConfig.xtreamUser) }
-    var xtreamPass by remember { mutableStateOf(savedConfig.xtreamPass) }
+    var catalog by remember { mutableStateOf(LoadedCatalog()) }
+    var recentChannels by remember { mutableStateOf<List<MediaEntry>>(emptyList()) }
+    var favoriteIds by remember { mutableStateOf(store.getFavoriteUrls()) }
+    var isLoading by remember { mutableStateOf(false) }
+    var statusMessage by remember { mutableStateOf("Ayarlar sekmesinden Xtream veya M3U8 yükleyin.") }
 
-    var channels by remember { mutableStateOf<List<ChannelItem>>(emptyList()) }
-    var favoriteUrls by remember { mutableStateOf(favoritesStore.getFavoriteUrls()) }
-    var selectedGroup by remember { mutableStateOf(ALL_GROUP) }
+    var searchOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
 
-    var activeChannel by remember { mutableStateOf<ChannelItem?>(null) }
-    var showZapBanner by remember { mutableStateOf(false) }
-    var zapTrigger by remember { mutableIntStateOf(0) }
-    var statusText by remember { mutableStateOf("Menüden kaynak yükleyin veya kanal seçin.") }
-    var isLoading by remember { mutableStateOf(false) }
+    // Canlı TV durumları
+    var liveCategoryFilter by remember { mutableStateOf<String?>(null) }
+    var showCategoryPicker by remember { mutableStateOf(false) }
 
-    val groups = remember(channels) {
-        channels.map { it.group }.distinct()
-    }
+    // Dizi & Film durumları
+    var vodMode by remember { mutableStateOf("Diziler") } // "Filmler" veya "Diziler"
+    var vodCategoryFilter by remember { mutableStateOf<String?>(null) }
+    var showVodCategoryPicker by remember { mutableStateOf(false) }
 
-    val filteredChannels = remember(channels, favoriteUrls, selectedGroup, searchQuery) {
-        channels.filter { channel ->
-            val matchesGroup = when (selectedGroup) {
-                ALL_GROUP -> true
-                FAV_GROUP -> favoriteUrls.contains(channel.url)
-                else -> channel.group == selectedGroup
-            }
-            val matchesSearch = searchQuery.isBlank() ||
-                channel.name.contains(searchQuery.trim(), ignoreCase = true)
-            matchesGroup && matchesSearch
+    fun startPlayback(item: MediaEntry, fromStart: Boolean = true) {
+        playingItem = item
+        if (item.kind == MediaKind.LIVE || item.kind == MediaKind.RADIO) {
+            recentChannels = listOf(item) + recentChannels.filterNot { it.streamUrl == item.streamUrl }
         }
-    }
-
-    fun playChannel(channel: ChannelItem, openBanner: Boolean = true) {
-        activeChannel = channel
-        exoPlayer.setMediaItem(MediaItem.fromUri(channel.url))
+        exoPlayer.setMediaItem(MediaItem.fromUri(item.streamUrl))
         exoPlayer.prepare()
+        if (!fromStart && item.progress > 0f && exoPlayer.duration > 0) {
+            exoPlayer.seekTo((exoPlayer.duration * item.progress).toLong())
+        }
         exoPlayer.playWhenReady = true
-        statusText = "Yayın: ${channel.name}"
-        if (openBanner) {
-            showZapBanner = true
-            zapTrigger += 1
-        }
     }
 
-    fun switchChannelByOffset(offset: Int) {
-        val pool = if (filteredChannels.isNotEmpty()) filteredChannels else channels
-        if (pool.isEmpty()) return
-        val currentIdx = pool.indexOfFirst { it.url == activeChannel?.url && it.name == activeChannel?.name }
-        val targetIdx = if (currentIdx == -1) 0 else (currentIdx + offset + pool.size) % pool.size
-        val target = pool[targetIdx]
-        playChannel(target, openBanner = true)
-        scope.launch {
-            channelListState.animateScrollToItem(targetIdx)
-        }
-    }
-
-    // Alt Zap bilgi barı 4 saniye sonra otomatik gizlensin
-    LaunchedEffect(zapTrigger, showZapBanner) {
-        if (showZapBanner) {
-            delay(4000)
-            showZapBanner = false
-        }
-    }
-
-    // Geri tuşu: Menü açıksa kapat, kapalıysa menüyü aç
-    BackHandler(enabled = !showSourceDialog) {
-        if (isMenuOpen) {
-            isMenuOpen = false
-            runCatching { menuButtonFocusRequester.requestFocus() }
-        } else {
-            isMenuOpen = true
-        }
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black)
-            .onPreviewKeyEvent { keyEvent ->
-                if (keyEvent.type != KeyEventType.KeyDown || showSourceDialog) {
-                    return@onPreviewKeyEvent false
-                }
-                when (keyEvent.key) {
-                    Key.ChannelUp -> {
-                        switchChannelByOffset(-1)
-                        true
-                    }
-                    Key.ChannelDown -> {
-                        switchChannelByOffset(1)
-                        true
-                    }
-                    Key.DirectionUp -> {
-                        if (!isMenuOpen) {
-                            switchChannelByOffset(-1)
-                            true
-                        } else false
-                    }
-                    Key.DirectionDown -> {
-                        if (!isMenuOpen) {
-                            switchChannelByOffset(1)
-                            true
-                        } else false
-                    }
-                    Key.DirectionCenter, Key.Enter -> {
-                        if (!isMenuOpen) {
-                            isMenuOpen = true
-                            true
-                        } else false
-                    }
-                    Key.MediaPlayPause -> {
-                        exoPlayer.playWhenReady = !exoPlayer.playWhenReady
-                        true
-                    }
-                    else -> false
-                }
-            }
-    ) {
-        // 1. TAM EKRAN YAYIN KATMANI
-        AndroidView(
-            factory = { ctx ->
-                PlayerView(ctx).apply {
-                    player = exoPlayer
-                    useController = !isMenuOpen
-                    isFocusable = false
-                }
-            },
-            update = { playerView ->
-                playerView.useController = !isMenuOpen
-            },
-            modifier = Modifier.fillMaxSize()
+    fun triggerLoad() {
+        store.saveSourceConfig(
+            SavedSourceConfig(
+                mode = if (isXtream) 1 else 0,
+                m3uUrl = m3uInput,
+                xtreamHost = host,
+                xtreamUser = user,
+                xtreamPass = pass
+            )
         )
-
-        // 2. MENÜ KAPALIYKEN SAĞ ÜST HIZLI MENÜ BUTONU
-        if (!isMenuOpen) {
-            var isBtnFocused by remember { mutableStateOf(false) }
-
-            Surface(
-                color = if (isBtnFocused) MaterialTheme.colorScheme.primary else Color(0xB3090D16),
-                shape = RoundedCornerShape(999.dp),
-                border = BorderStroke(
-                    width = if (isBtnFocused) 2.dp else 1.dp,
-                    color = if (isBtnFocused) Color.White else MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)
-                ),
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(14.dp)
-                    .focusRequester(menuButtonFocusRequester)
-                    .onFocusChanged { isBtnFocused = it.isFocused }
-                    .focusable()
-                    .clickable { isMenuOpen = true }
-            ) {
-                Text(
-                    text = "☰ Kanallar & Menü",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = if (isBtnFocused) MaterialTheme.colorScheme.onPrimary else Color.White,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
-                )
+        scope.launch {
+            isLoading = true
+            statusMessage = "İçerikler yükleniyor..."
+            try {
+                val loaded = PlaylistParser.loadCatalog(isXtream, m3uInput, host, user, pass)
+                catalog = loaded
+                statusMessage = "Yüklendi: ${loaded.liveChannels.size} TV • ${loaded.movies.size} Film • ${loaded.series.size} Dizi"
+                currentTab = BottomTab.HOME
+            } catch (e: Exception) {
+                statusMessage = "Hata: ${e.localizedMessage ?: "Bağlantı başarısız"}"
+            } finally {
+                isLoading = false
             }
         }
+    }
 
-        // 3. YARI SAYDAM SOL KATEGORİ + KANAL MENÜSÜ (Güneş TV tarzı overlay)
-        if (isMenuOpen) {
-            Row(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .fillMaxWidth(0.76f)
-                    .background(Color(0xE6080E1A))
-                    .padding(10.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                // SOL SÜTUN: KATEGORİLER + KAYNAK BUTONU
-                Column(
+    BackHandler(enabled = playingItem != null || detailItem != null || searchOpen) {
+        when {
+            playingItem != null -> {
+                exoPlayer.pause()
+                playingItem = null
+            }
+            detailItem != null -> detailItem = null
+            searchOpen -> {
+                searchOpen = false
+                searchQuery = ""
+            }
+        }
+    }
+
+    // 1. TAM EKRAN OYNATICI (20797.jpg)
+    if (playingItem != null) {
+        val current = playingItem!!
+        var isPaused by remember { mutableStateOf(!exoPlayer.playWhenReady) }
+        val pool = if (current.kind == MediaKind.RADIO) catalog.radios else catalog.liveChannels
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(PureBlack)
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
                     modifier = Modifier
-                        .width(175.dp)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xB3111B2E))
-                        .padding(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        text = "JOE TV",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
-                    )
-
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        item(key = ALL_GROUP) {
-                            GroupNavItem(
-                                title = "Tüm Kanallar (${channels.size})",
-                                selected = selectedGroup == ALL_GROUP,
-                                onClick = { selectedGroup = ALL_GROUP }
-                            )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        IconButton(onClick = {
+                            exoPlayer.pause()
+                            playingItem = null
+                        }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Geri", tint = Color.White)
                         }
-                        item(key = FAV_GROUP) {
-                            GroupNavItem(
-                                title = "★ Favoriler (${favoriteUrls.size})",
-                                selected = selectedGroup == FAV_GROUP,
-                                onClick = { selectedGroup = FAV_GROUP }
-                            )
-                        }
-                        itemsIndexed(groups, key = { idx, g -> "${idx}_$g" }) { _, groupName ->
-                            GroupNavItem(
-                                title = groupName,
-                                selected = selectedGroup == groupName,
-                                onClick = { selectedGroup = groupName }
-                            )
-                        }
-                    }
-
-                    var isSourceBtnFocused by remember { mutableStateOf(false) }
-                    Button(
-                        onClick = { showSourceDialog = true },
-                        shape = RoundedCornerShape(10.dp),
-                        border = if (isSourceBtnFocused) BorderStroke(2.dp, Color.White) else null,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(42.dp)
-                            .onFocusChanged { isSourceBtnFocused = it.isFocused }
-                    ) {
                         Text(
-                            text = if (channels.isEmpty()) "+ Kaynak Yükle" else "⚙ Kaynak / Hesap",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
+                            text = current.title.uppercase(),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Icon(Icons.Default.FilterList, contentDescription = null, tint = Color.White)
+                        Icon(Icons.Default.Tune, contentDescription = null, tint = Color.White)
+                        Icon(Icons.Default.AspectRatio, contentDescription = null, tint = Color.White)
+                    }
                 }
 
-                // ORTA/SAĞ SÜTUN: ARAMA + KANAL LİSTESİ
-                Column(
+                Box(
                     modifier = Modifier
+                        .fillMaxWidth()
                         .weight(1f)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xB3111B2E))
-                        .padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .background(Color.Black),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            label = { Text("Kanal ara...") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.weight(1f)
-                        )
+                    AndroidView(
+                        factory = { ctx ->
+                            PlayerView(ctx).apply {
+                                player = exoPlayer
+                                useController = false
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
 
-                        var isCloseFocused by remember { mutableStateOf(false) }
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (isCloseFocused) MaterialTheme.colorScheme.primary else Color(0x881E293B),
-                            border = BorderStroke(
-                                width = if (isCloseFocused) 2.dp else 1.dp,
-                                color = if (isCloseFocused) Color.White else MaterialTheme.colorScheme.outline
-                            ),
-                            modifier = Modifier
-                                .height(54.dp)
-                                .onFocusChanged { isCloseFocused = it.isFocused }
-                                .focusable()
-                                .clickable { isMenuOpen = false }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(18.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(
+                            onClick = { exoPlayer.seekTo((exoPlayer.currentPosition - 5_000).coerceAtLeast(0)) },
+                            modifier = Modifier.size(50.dp).background(Color(0x88000000), CircleShape)
                         ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(horizontal = 14.dp)
-                            ) {
+                            Icon(Icons.Default.Replay5, contentDescription = "-5s", tint = Color.White)
+                        }
+                        IconButton(
+                            onClick = {
+                                isPaused = !isPaused
+                                exoPlayer.playWhenReady = !isPaused
+                            },
+                            modifier = Modifier.size(64.dp).background(Color(0xAA000000), CircleShape)
+                        ) {
+                            Icon(
+                                imageVector = if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                                contentDescription = "Oynat/Duraklat",
+                                tint = Color.White,
+                                modifier = Modifier.size(36.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = { exoPlayer.seekTo(exoPlayer.currentPosition + 15_000) },
+                            modifier = Modifier.size(50.dp).background(Color(0x88000000), CircleShape)
+                        ) {
+                            Icon(Icons.Default.Forward10, contentDescription = "+15s", tint = Color.White)
+                        }
+                    }
+                }
+
+                if (pool.isNotEmpty()) {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        items(pool.take(25), key = { it.id }) { ch ->
+                            ChannelLogoCard(
+                                item = ch,
+                                isFavorite = favoriteIds.contains(ch.streamUrl),
+                                isSelected = ch.streamUrl == current.streamUrl,
+                                onToggleFavorite = { favoriteIds = store.toggleFavorite(ch.streamUrl) },
+                                onClick = { startPlayback(ch) },
+                                modifier = Modifier.width(155.dp)
+                            )
+                        }
+                    }
+                }
+
+                Slider(
+                    value = if (exoPlayer.duration > 0) {
+                        (exoPlayer.currentPosition.toFloat() / exoPlayer.duration.toFloat()).coerceIn(0f, 1f)
+                    } else 0.5f,
+                    onValueChange = { frac ->
+                        if (exoPlayer.duration > 0) {
+                            exoPlayer.seekTo((exoPlayer.duration * frac).toLong())
+                        }
+                    },
+                    colors = SliderDefaults.colors(
+                        thumbColor = Color.White,
+                        activeTrackColor = Color(0xFFEF4444),
+                        inactiveTrackColor = Color(0xFF3F3F46)
+                    ),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "CANLI YAYIN",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color.White
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Subtitles, contentDescription = null, tint = Color.White)
+                        Icon(Icons.Default.GridView, contentDescription = null, tint = Color.White)
+                        Icon(Icons.Default.ClosedCaption, contentDescription = null, tint = Color.White)
+                        Icon(Icons.Default.Settings, contentDescription = null, tint = Color.White)
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    // 2. DİZİ / FİLM DETAY EKRANI (20803.jpg)
+    if (detailItem != null) {
+        val item = detailItem!!
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(PureBlack)
+                .verticalScroll(rememberScrollState())
+        ) {
+            Box(modifier = Modifier.fillMaxWidth().height(230.dp)) {
+                AsyncImage(
+                    model = item.posterUrl,
+                    contentDescription = item.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color(0x66000000))
+                )
+                IconButton(
+                    onClick = { detailItem = null },
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(10.dp)
+                        .background(Color(0x88000000), CircleShape)
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Geri", tint = Color.White)
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp)
+                    .offset(y = (-24).dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.Bottom
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = CardDark,
+                    border = BorderStroke(1.dp, CardBorderDark),
+                    modifier = Modifier.width(125.dp).height(180.dp)
+                ) {
+                    AsyncImage(
+                        model = item.posterUrl,
+                        contentDescription = item.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (!item.rating.isNullOrBlank()) {
+                            Surface(color = OrangeAccent, shape = RoundedCornerShape(999.dp)) {
                                 Text(
-                                    text = "Tam Ekran",
+                                    text = "IMDB ${item.rating}",
+                                    style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (isCloseFocused) MaterialTheme.colorScheme.onPrimary else Color.White
+                                    color = Color.Black,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                 )
                             }
                         }
-                    }
-
-                    Text(
-                        text = if (isLoading) "Liste yükleniyor..." else "$statusText • ${filteredChannels.size} kanal",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-
-                    if (filteredChannels.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f),
-                            contentAlignment = Alignment.Center
-                        ) {
+                        if (!item.year.isNullOrBlank()) {
+                            Surface(color = OrangeAccent, shape = RoundedCornerShape(999.dp)) {
+                                Text(
+                                    text = item.year,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.Black,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                        Surface(color = OrangeAccent, shape = RoundedCornerShape(10.dp)) {
                             Text(
-                                text = if (channels.isEmpty()) {
-                                    "Henüz kanal yok. Sol alttan 'Kaynak Yükle' ile Xtream veya M3U8 ekleyin."
-                                } else {
-                                    "Bu filtrede kanal bulunamadı."
-                                },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = item.category,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.Black,
+                                maxLines = 2,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                             )
                         }
-                    } else {
-                        LazyColumn(
-                            state = channelListState,
+                    }
+                    if (!item.genres.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = item.genres,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color(0xFFD4D4D8)
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OrangeOutlineActionChip("Baştan ...", Modifier.weight(1f)) { startPlayback(item, fromStart = true) }
+                OrangeOutlineActionChip("Devam ...", Modifier.weight(1f)) { startPlayback(item, fromStart = false) }
+                OrangeOutlineActionChip("Fragman", Modifier.weight(1f)) { startPlayback(item, fromStart = true) }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            LinearProgressIndicator(
+                progress = { item.progress.coerceIn(0f, 1f) },
+                color = OrangeAccent,
+                trackColor = Color(0xFF27272A),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp).height(4.dp)
+            )
+
+            if (!item.plot.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = item.plot,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color(0xFFE4E4E7),
+                    modifier = Modifier.padding(horizontal = 14.dp)
+                )
+            }
+
+            if (!item.cast.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = "Oyuncular: ${item.cast}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color(0xFFA1A1AA),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                )
+            }
+        }
+        return
+    }
+
+    // 3. ANA SEKME EKRANLARI + ALT BAR (20791, 20793, 20795, 20799, 20801)
+    Scaffold(
+        containerColor = PureBlack,
+        bottomBar = {
+            Surface(color = NavBarDark, modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(top = 6.dp, bottom = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    BottomTab.entries.forEach { tab ->
+                        val selected = currentTab == tab
+                        var focused by remember { mutableStateOf(false) }
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                                .weight(1f)
+                                .onFocusChanged { focused = it.isFocused }
+                                .focusable()
+                                .clickable { currentTab = tab }
                         ) {
-                            itemsIndexed(
-                                items = filteredChannels,
-                                key = { index, item -> "${index}_${item.url}" }
-                            ) { index, channel ->
-                                val isFav = favoriteUrls.contains(channel.url)
-                                val isPlaying = activeChannel?.url == channel.url && activeChannel?.name == channel.name
-                                var isRowFocused by remember { mutableStateOf(false) }
-
-                                val focusMod = if (index == 0) {
-                                    Modifier.focusRequester(firstChannelFocusRequester)
-                                } else {
-                                    Modifier
-                                }
-
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = when {
-                                        isRowFocused -> MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)
-                                        isPlaying -> MaterialTheme.colorScheme.primaryContainer
-                                        else -> Color(0x88182438)
-                                    },
-                                    border = BorderStroke(
-                                        width = if (isRowFocused) 2.dp else 1.dp,
-                                        color = when {
-                                            isRowFocused -> Color.White
-                                            isPlaying -> MaterialTheme.colorScheme.primary
-                                            else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
-                                        }
-                                    ),
-                                    modifier = focusMod
-                                        .fillMaxWidth()
-                                        .onFocusChanged { isRowFocused = it.isFocused }
-                                        .focusable()
-                                        .clickable {
-                                            playChannel(channel, openBanner = true)
-                                            isMenuOpen = false
-                                        }
+                            Icon(
+                                imageVector = tab.icon,
+                                contentDescription = tab.label,
+                                tint = if (selected || focused) OrangeAccent else Color(0xFF9CA3AF),
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = tab.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                color = if (selected || focused) OrangeAccent else Color(0xFF9CA3AF),
+                                maxLines = 1
+                            )
+                            Spacer(modifier = Modifier.height(5.dp))
+                            Box(
+                                modifier = Modifier
+                                    .width(44.dp)
+                                    .height(2.5.dp)
+                                    .background(if (selected) OrangeAccent else Color.Transparent)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .background(PureBlack)
+        ) {
+            when (currentTab) {
+                BottomTab.HOME -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = Color.White)
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color.Transparent,
+                                border = BorderStroke(1.dp, OrangeAccent),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(start = 12.dp, end = 6.dp, top = 9.dp, bottom = 9.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
+                                    Surface(color = OrangeAccent, shape = RoundedCornerShape(6.dp)) {
                                         Text(
-                                            text = "%03d".format(index + 1),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.width(42.dp)
+                                            text = "DUYURU",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = Color.Black,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                         )
+                                    }
+                                    Text(
+                                        text = statusMessage,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
 
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = channel.name,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                fontWeight = if (isPlaying || isRowFocused) FontWeight.Bold else FontWeight.Medium,
-                                                color = Color.White
-                                            )
-                                            Text(
-                                                text = if (isPlaying) "▶ CANLI YAYINDA" else channel.group,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                color = if (isPlaying) Color(0xFF4ADE80) else MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
+                        SectionHeader("Son İzlenen Kanallar")
+                        if (recentChannels.isNotEmpty()) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                items(recentChannels, key = { it.id }) { ch ->
+                                    ChannelLogoCard(
+                                        item = ch,
+                                        isFavorite = favoriteIds.contains(ch.streamUrl),
+                                        isSelected = false,
+                                        onToggleFavorite = { favoriteIds = store.toggleFavorite(ch.streamUrl) },
+                                        onClick = { startPlayback(ch) },
+                                        modifier = Modifier.width(165.dp)
+                                    )
+                                }
+                            }
+                        } else {
+                            EmptyHintCard("Henüz izlenen kanal yok. Canlı TV sekmesinden yayın başlatın.")
+                        }
 
-                                        var isFavFocused by remember { mutableStateOf(false) }
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = if (isFavFocused) MaterialTheme.colorScheme.secondary.copy(alpha = 0.3f) else Color.Transparent,
-                                            border = if (isFavFocused) BorderStroke(1.5.dp, Color.White) else null,
-                                            modifier = Modifier
-                                                .size(34.dp)
-                                                .onFocusChanged { isFavFocused = it.isFocused }
-                                                .focusable()
-                                                .clickable {
-                                                    favoriteUrls = favoritesStore.toggleFavorite(channel.url)
-                                                }
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Text(
-                                                    text = if (isFav) "★" else "☆",
-                                                    color = if (isFav) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
+                        SectionHeader("Filmler")
+                        if (catalog.movies.isNotEmpty()) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                items(catalog.movies.take(20), key = { it.id }) { movie ->
+                                    PosterCard(item = movie, onClick = { detailItem = movie })
+                                }
+                            }
+                        } else {
+                            EmptyHintCard("Film listesi için Ayarlar sekmesinden Xtream bağlantısı yükleyin.")
+                        }
+
+                        SectionHeader("Diziler")
+                        if (catalog.series.isNotEmpty()) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                items(catalog.series.take(20), key = { it.id }) { show ->
+                                    PosterCard(item = show, onClick = { detailItem = show })
+                                }
+                            }
+                        } else {
+                            EmptyHintCard("Dizi listesi için Ayarlar sekmesinden Xtream bağlantısı yükleyin.")
+                        }
+                    }
+                }
+
+                BottomTab.LIVE, BottomTab.RADIO -> {
+                    val baseList = if (currentTab == BottomTab.LIVE) catalog.liveChannels else catalog.radios
+                    val categories = remember(baseList) { baseList.map { it.category }.distinct() }
+                    val filtered = remember(baseList, liveCategoryFilter, searchQuery, searchOpen) {
+                        baseList.filter { item ->
+                            val catOk = liveCategoryFilter == null || item.category == liveCategoryFilter
+                            val qOk = !searchOpen || searchQuery.isBlank() ||
+                                item.title.contains(searchQuery.trim(), ignoreCase = true)
+                            catOk && qOk
+                        }
+                    }
+
+                    Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
+                        TopFilterBar(
+                            searchOpen = searchOpen,
+                            searchQuery = searchQuery,
+                            onSearchQueryChange = { searchQuery = it },
+                            onToggleSearch = {
+                                searchOpen = !searchOpen
+                                if (!searchOpen) searchQuery = ""
+                            },
+                            leftChipText = liveCategoryFilter ?: "Kategoriler",
+                            leftChipSelected = true,
+                            onLeftChipClick = { showCategoryPicker = true },
+                            rightChipText = "Düzenle",
+                            onRightChipClick = { liveCategoryFilter = null }
+                        )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        if (filtered.isEmpty()) {
+                            EmptyHintCard("Bu kategoride yayın bulunamadı.")
+                        } else if (liveCategoryFilter != null || searchOpen) {
+                            LazyVerticalGrid(
+                                columns = GridCells.Fixed(2),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                items(filtered, key = { it.id }) { ch ->
+                                    ChannelLogoCard(
+                                        item = ch,
+                                        isFavorite = favoriteIds.contains(ch.streamUrl),
+                                        isSelected = false,
+                                        onToggleFavorite = { favoriteIds = store.toggleFavorite(ch.streamUrl) },
+                                        onClick = { startPlayback(ch) }
+                                    )
+                                }
+                            }
+                        } else {
+                            LazyColumn(
+                                verticalArrangement = Arrangement.spacedBy(14.dp),
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                items(categories, key = { it }) { cat ->
+                                    val catChannels = baseList.filter { it.category == cat }
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(
+                                            text = cat,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
+                                        )
+                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            items(catChannels.take(15), key = { it.id }) { ch ->
+                                                ChannelLogoCard(
+                                                    item = ch,
+                                                    isFavorite = favoriteIds.contains(ch.streamUrl),
+                                                    isSelected = false,
+                                                    onToggleFavorite = { favoriteIds = store.toggleFavorite(ch.streamUrl) },
+                                                    onClick = { startPlayback(ch) },
+                                                    modifier = Modifier.width(160.dp)
                                                 )
                                             }
                                         }
@@ -514,221 +702,528 @@ fun TvOverlayPlayerScreen(exoPlayer: ExoPlayer) {
                             }
                         }
                     }
-                }
-            }
-        }
 
-        // 4. ALT ZAP BİLGİ BARI (Kanal değiştiğinde 4 sn görünür)
-        if (!isMenuOpen && showZapBanner && activeChannel != null) {
-            val ch = activeChannel!!
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = Color(0xE609101D),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)),
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(horizontal = 24.dp, vertical = 14.dp)
-                    .fillMaxWidth(0.88f)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(11.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF22C55E))
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = ch.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "Kategori: ${ch.group}  •  ▲/▼ ile kanal değiştir  •  OK ile menüyü aç",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                    if (showCategoryPicker) {
+                        AlertDialog(
+                            onDismissRequest = { showCategoryPicker = false },
+                            containerColor = CardDark,
+                            title = { Text("Kategori Seç", color = Color.White) },
+                            text = {
+                                LazyColumn {
+                                    item {
+                                        TextButton(onClick = {
+                                            liveCategoryFilter = null
+                                            showCategoryPicker = false
+                                        }) {
+                                            Text("Tümü", color = OrangeAccent)
+                                        }
+                                    }
+                                    items(categories) { cat ->
+                                        TextButton(onClick = {
+                                            liveCategoryFilter = cat
+                                            showCategoryPicker = false
+                                        }) {
+                                            Text(cat, color = Color.White)
+                                        }
+                                    }
+                                }
+                            },
+                            confirmButton = {
+                                TextButton(onClick = { showCategoryPicker = false }) {
+                                    Text("Kapat", color = OrangeAccent)
+                                }
+                            }
                         )
                     }
                 }
-            }
-        }
 
-        // 5. KAYNAK / HESAP YÜKLEME PENCERESİ
-        if (showSourceDialog) {
-            AlertDialog(
-                onDismissRequest = { if (!isLoading) showSourceDialog = false },
-                containerColor = Color(0xFF0F172A),
-                title = {
-                    Text(
-                        text = "Yayın Kaynağı (Xtream / M3U8)",
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(
-                                selected = sourceMode == 0,
-                                onClick = { sourceMode = 0 },
-                                label = { Text("M3U8 / URL") }
+                BottomTab.VOD -> {
+                    val sourceVod = if (vodMode == "Diziler") catalog.series else catalog.movies
+                    val vodCategories = remember(sourceVod) { sourceVod.map { it.category }.distinct() }
+                    val filteredVod = remember(sourceVod, vodCategoryFilter, searchQuery, searchOpen) {
+                        sourceVod.filter { item ->
+                            val cOk = vodCategoryFilter == null || item.category == vodCategoryFilter
+                            val sOk = !searchOpen || searchQuery.isBlank() ||
+                                item.title.contains(searchQuery.trim(), ignoreCase = true)
+                            cOk && sOk
+                        }
+                    }
+
+                    Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.clickable { vodCategoryFilter = null }
                             )
-                            FilterChip(
-                                selected = sourceMode == 1,
-                                onClick = { sourceMode = 1 },
-                                label = { Text("Xtream Codes") }
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = "Ara",
+                                tint = Color.White,
+                                modifier = Modifier.clickable { searchOpen = !searchOpen }
+                            )
+                            OrangePillChip("Filmler", selected = vodMode == "Filmler") {
+                                vodMode = "Filmler"
+                                vodCategoryFilter = null
+                            }
+                            OrangePillChip("Diziler", selected = vodMode == "Diziler") {
+                                vodMode = "Diziler"
+                                vodCategoryFilter = null
+                            }
+                            OrangePillChip(vodCategoryFilter ?: "Kategori", selected = false) {
+                                showVodCategoryPicker = true
+                            }
+                        }
+
+                        if (searchOpen) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            OutlinedTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                placeholder = { Text("Film veya dizi ara...") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
 
-                        if (sourceMode == 0) {
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        if (filteredVod.isEmpty()) {
+                            EmptyHintCard("Gösterilecek $vodMode bulunamadı.")
+                        } else if (vodCategoryFilter != null || searchOpen) {
+                            LazyVerticalGrid(
+                                columns = GridCells.Fixed(3),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                items(filteredVod, key = { it.id }) { item ->
+                                    PosterCard(item = item, onClick = { detailItem = item }, modifier = Modifier.fillMaxWidth())
+                                }
+                            }
+                        } else {
+                            LazyColumn(
+                                verticalArrangement = Arrangement.spacedBy(14.dp),
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                items(vodCategories, key = { it }) { cat ->
+                                    val itemsInCat = sourceVod.filter { it.category == cat }
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(
+                                            text = cat,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
+                                        )
+                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            items(itemsInCat.take(15), key = { it.id }) { item ->
+                                                PosterCard(item = item, onClick = { detailItem = item })
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (showVodCategoryPicker) {
+                        AlertDialog(
+                            onDismissRequest = { showVodCategoryPicker = false },
+                            containerColor = CardDark,
+                            title = { Text("Kategori Seç", color = Color.White) },
+                            text = {
+                                LazyColumn {
+                                    item {
+                                        TextButton(onClick = {
+                                            vodCategoryFilter = null
+                                            showVodCategoryPicker = false
+                                        }) {
+                                            Text("Tümü", color = OrangeAccent)
+                                        }
+                                    }
+                                    items(vodCategories) { cat ->
+                                        TextButton(onClick = {
+                                            vodCategoryFilter = cat
+                                            showVodCategoryPicker = false
+                                        }) {
+                                            Text(cat, color = Color.White)
+                                        }
+                                    }
+                                }
+                            },
+                            confirmButton = {
+                                TextButton(onClick = { showVodCategoryPicker = false }) {
+                                    Text("Kapat", color = OrangeAccent)
+                                }
+                            }
+                        )
+                    }
+                }
+
+                BottomTab.SETTINGS -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = "Yayın Kaynağı (Xtream / M3U8)",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OrangePillChip("M3U8 / URL", selected = !isXtream) { isXtream = false }
+                            OrangePillChip("Xtream Codes", selected = isXtream) { isXtream = true }
+                        }
+
+                        if (!isXtream) {
                             OutlinedTextField(
-                                value = streamOrPlaylistUrl,
-                                onValueChange = { streamOrPlaylistUrl = it },
+                                value = m3uInput,
+                                onValueChange = { m3uInput = it },
                                 label = { Text(".m3u8 veya .m3u Linki") },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
                         } else {
                             OutlinedTextField(
-                                value = xtreamHost,
-                                onValueChange = { xtreamHost = it },
+                                value = host,
+                                onValueChange = { host = it },
                                 label = { Text("Host (örn. http://panel:8080)") },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedTextField(
-                                    value = xtreamUser,
-                                    onValueChange = { xtreamUser = it },
-                                    label = { Text("Kullanıcı") },
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                OutlinedTextField(
-                                    value = xtreamPass,
-                                    onValueChange = { xtreamPass = it },
-                                    label = { Text("Şifre") },
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
+                            OutlinedTextField(
+                                value = user,
+                                onValueChange = { user = it },
+                                label = { Text("Kullanıcı Adı") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = pass,
+                                onValueChange = { pass = it },
+                                label = { Text("Şifre") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         }
 
-                        if (statusText.startsWith("Hata")) {
+                        Button(
+                            enabled = !isLoading,
+                            onClick = { triggerLoad() },
+                            colors = ButtonDefaults.buttonColors(containerColor = OrangeAccent, contentColor = Color.Black),
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier.fillMaxWidth().height(48.dp)
+                        ) {
                             Text(
-                                text = statusText,
-                                color = Color(0xFFF87171),
-                                style = MaterialTheme.typography.bodySmall
+                                text = if (isLoading) "Yükleniyor..." else "Yükle ve Kaydet",
+                                fontWeight = FontWeight.Bold
                             )
                         }
-                    }
-                },
-                confirmButton = {
-                    Button(
-                        enabled = !isLoading,
-                        onClick = {
-                            favoritesStore.saveSourceConfig(
-                                SavedSourceConfig(
-                                    mode = sourceMode,
-                                    m3uUrl = streamOrPlaylistUrl,
-                                    xtreamHost = xtreamHost,
-                                    xtreamUser = xtreamUser,
-                                    xtreamPass = xtreamPass
-                                )
-                            )
-                            val targetUrl = if (sourceMode == 0) {
-                                streamOrPlaylistUrl
-                            } else {
-                                PlaylistParser.buildXtreamM3uUrl(xtreamHost, xtreamUser, xtreamPass)
-                            }
 
-                            scope.launch {
-                                isLoading = true
-                                statusText = "Kanallar indiriliyor..."
-                                try {
-                                    val loaded = PlaylistParser.loadChannelsFromInput(targetUrl)
-                                    channels = loaded
-                                    selectedGroup = ALL_GROUP
-                                    if (loaded.isNotEmpty()) {
-                                        showSourceDialog = false
-                                        playChannel(loaded.first(), openBanner = false)
-                                        delay(150)
-                                        runCatching { firstChannelFocusRequester.requestFocus() }
-                                    } else {
-                                        statusText = "Hata: Kanal bulunamadı."
-                                    }
-                                } catch (e: Exception) {
-                                    statusText = "Hata: ${e.localizedMessage ?: "Bağlantı başarısız"}"
-                                } finally {
-                                    isLoading = false
-                                }
-                            }
-                        }
-                    ) {
-                        Text(if (isLoading) "Yükleniyor..." else "Yükle ve Oynat")
-                    }
-                },
-                dismissButton = {
-                    TextButton(
-                        enabled = !isLoading,
-                        onClick = { showSourceDialog = false }
-                    ) {
-                        Text("Kapat")
+                        Text(
+                            text = statusMessage,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color(0xFFD4D4D8)
+                        )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionHeader(title: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.Bold,
+        color = Color.White
+    )
+}
+
+@Composable
+private fun EmptyHintCard(text: String) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = CardDark,
+        border = BorderStroke(1.dp, CardBorderDark),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = Color(0xFF9CA3AF),
+            modifier = Modifier.padding(16.dp)
+        )
+    }
+}
+
+@Composable
+private fun TopFilterBar(
+    searchOpen: Boolean,
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
+    onToggleSearch: () -> Unit,
+    leftChipText: String,
+    leftChipSelected: Boolean,
+    onLeftChipClick: () -> Unit,
+    rightChipText: String,
+    onRightChipClick: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.clickable { onRightChipClick() }
+            )
+            Icon(
+                imageVector = Icons.Default.Search,
+                contentDescription = "Ara",
+                tint = Color.White,
+                modifier = Modifier.clickable { onToggleSearch() }
+            )
+            OrangePillChip(leftChipText, selected = leftChipSelected, onClick = onLeftChipClick)
+            OrangePillChip(rightChipText, selected = false, onClick = onRightChipClick)
+        }
+        if (searchOpen) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = onSearchQueryChange,
+                placeholder = { Text("Kanal ara...") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
             )
         }
     }
 }
 
 @Composable
-private fun GroupNavItem(
-    title: String,
+private fun OrangePillChip(
+    label: String,
     selected: Boolean,
     onClick: () -> Unit
 ) {
-    var isFocused by remember { mutableStateOf(false) }
-
+    var focused by remember { mutableStateOf(false) }
     Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = when {
-            isFocused -> MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
-            selected -> MaterialTheme.colorScheme.primaryContainer
-            else -> Color.Transparent
-        },
+        shape = RoundedCornerShape(999.dp),
+        color = if (selected) OrangeAccent else Color.Transparent,
         border = BorderStroke(
-            width = if (isFocused) 2.dp else 1.dp,
-            color = when {
-                isFocused -> Color.White
-                selected -> MaterialTheme.colorScheme.primary
-                else -> Color.Transparent
-            }
+            width = if (focused) 2.dp else 1.dp,
+            color = if (focused) Color.White else OrangeAccent
         ),
         modifier = Modifier
-            .fillMaxWidth()
-            .onFocusChanged { isFocused = it.isFocused }
+            .onFocusChanged { focused = it.isFocused }
             .focusable()
             .clickable { onClick() }
     ) {
         Text(
-            text = title,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = if (selected || isFocused) FontWeight.Bold else FontWeight.Normal,
-            color = if (selected || isFocused) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = if (selected) Color.Black else Color.White,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
         )
+    }
+}
+
+@Composable
+private fun OrangeOutlineActionChip(
+    label: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = PureBlack,
+        border = BorderStroke(
+            width = if (focused) 2.dp else 1.dp,
+            color = if (focused) Color.White else OrangeAccent
+        ),
+        modifier = modifier
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .clickable { onClick() }
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 8.dp)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = Color.White,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChannelLogoCard(
+    item: MediaEntry,
+    isFavorite: Boolean,
+    isSelected: Boolean,
+    onToggleFavorite: () -> Unit,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var focused by remember { mutableStateOf(false) }
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = CardDark,
+        border = BorderStroke(
+            width = if (focused || isSelected) 2.dp else 1.dp,
+            color = when {
+                focused -> Color.White
+                isSelected -> OrangeAccent
+                else -> CardBorderDark
+            }
+        ),
+        modifier = modifier
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .clickable { onClick() }
+    ) {
+        Box(modifier = Modifier.fillMaxWidth().height(106.dp).padding(8.dp)) {
+            Icon(
+                imageVector = Icons.Default.Favorite,
+                contentDescription = "Favori",
+                tint = if (isFavorite) OrangeAccent else Color(0xFF8E8E93),
+                modifier = Modifier
+                    .size(18.dp)
+                    .align(Alignment.TopEnd)
+                    .clickable { onToggleFavorite() }
+            )
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+                modifier = Modifier.align(Alignment.Center).fillMaxWidth().padding(top = 6.dp)
+            ) {
+                if (!item.posterUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = item.posterUrl,
+                        contentDescription = item.title,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.height(54.dp).fillMaxWidth()
+                    )
+                } else {
+                    Text(
+                        text = item.title.take(3).uppercase(),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = OrangeAccent
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = item.title.uppercase(),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PosterCard(
+    item: MediaEntry,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier.width(126.dp)
+) {
+    var focused by remember { mutableStateOf(false) }
+    Column(
+        modifier = modifier
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .clickable { onClick() }
+    ) {
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = CardDark,
+            border = BorderStroke(
+                width = if (focused) 2.dp else 1.dp,
+                color = if (focused) OrangeAccent else CardBorderDark
+            ),
+            modifier = Modifier.fillMaxWidth().height(185.dp)
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                AsyncImage(
+                    model = item.posterUrl,
+                    contentDescription = item.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                if (!item.rating.isNullOrBlank()) {
+                    Surface(
+                        color = Color(0xCC18181B),
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)
+                    ) {
+                        Text(
+                            text = "★ ${item.rating}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+                if (!item.year.isNullOrBlank()) {
+                    Surface(
+                        color = Color(0xCC18181B),
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)
+                    ) {
+                        Text(
+                            text = item.year,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = item.title,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (item.progress > 0f) {
+            Spacer(modifier = Modifier.height(4.dp))
+            LinearProgressIndicator(
+                progress = { item.progress.coerceIn(0f, 1f) },
+                color = OrangeAccent,
+                trackColor = Color(0xFF27272A),
+                modifier = Modifier.fillMaxWidth().height(3.dp)
+            )
+        }
     }
 }
