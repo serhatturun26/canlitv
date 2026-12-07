@@ -3,21 +3,45 @@ package com.joe.player
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.launch
+
+private val JoeDarkColorScheme = darkColorScheme(
+    primary = Color(0xFF38BDF8),
+    onPrimary = Color(0xFF06202C),
+    primaryContainer = Color(0xFF0F2942),
+    onPrimaryContainer = Color(0xFFE0F2FE),
+    secondary = Color(0xFFF59E0B),
+    onSecondary = Color(0xFF231600),
+    background = Color(0xFF090D16),
+    onBackground = Color(0xFFF1F5F9),
+    surface = Color(0xFF111827),
+    onSurface = Color(0xFFF1F5F9),
+    surfaceVariant = Color(0xFF1E293B),
+    onSurfaceVariant = Color(0xFF94A3B8),
+    outline = Color(0xFF334155)
+)
 
 class MainActivity : ComponentActivity() {
 
@@ -29,8 +53,13 @@ class MainActivity : ComponentActivity() {
         player = ExoPlayer.Builder(this).build()
 
         setContent {
-            MaterialTheme {
-                PlayerScreen(exoPlayer = player!!)
+            MaterialTheme(colorScheme = JoeDarkColorScheme) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background
+                ) {
+                    PlayerScreen(exoPlayer = player!!)
+                }
             }
         }
     }
@@ -46,33 +75,33 @@ class MainActivity : ComponentActivity() {
 fun PlayerScreen(exoPlayer: ExoPlayer) {
     val context = LocalContext.current
     val favoritesStore = remember { FavoritesStore(context) }
+    val savedConfig = remember { favoritesStore.loadSourceConfig() }
     val scope = rememberCoroutineScope()
 
-    var mode by remember { mutableIntStateOf(0) } // 0 = M3U8/Playlist URL, 1 = Xtream
-    var streamOrPlaylistUrl by remember { mutableStateOf("") }
-    var xtreamHost by remember { mutableStateOf("") }
-    var xtreamUser by remember { mutableStateOf("") }
-    var xtreamPass by remember { mutableStateOf("") }
+    var mode by remember { mutableIntStateOf(savedConfig.mode) }
+    var streamOrPlaylistUrl by remember { mutableStateOf(savedConfig.m3uUrl) }
+    var xtreamHost by remember { mutableStateOf(savedConfig.xtreamHost) }
+    var xtreamUser by remember { mutableStateOf(savedConfig.xtreamUser) }
+    var xtreamPass by remember { mutableStateOf(savedConfig.xtreamPass) }
 
     var channels by remember { mutableStateOf<List<ChannelItem>>(emptyList()) }
     var favoriteUrls by remember { mutableStateOf(favoritesStore.getFavoriteUrls()) }
     var showOnlyFavorites by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var activeChannelUrl by remember { mutableStateOf<String?>(null) }
+    var activeChannelName by remember { mutableStateOf("Henüz yayın seçilmedi") }
+    var isPanelVisible by remember { mutableStateOf(true) }
 
-    var statusText by remember { mutableStateOf("Bir M3U8 veya Xtream bilgisi girin.") }
+    var statusText by remember { mutableStateOf("M3U8 bağlantısı veya Xtream bilgileriyle yayını başlat.") }
     var isLoading by remember { mutableStateOf(false) }
 
     fun playUrl(url: String, channelName: String? = null) {
         activeChannelUrl = url
+        activeChannelName = channelName ?: "Canlı Yayın"
         exoPlayer.setMediaItem(MediaItem.fromUri(url))
         exoPlayer.prepare()
         exoPlayer.playWhenReady = true
-        statusText = if (channelName != null) {
-            "Oynatılıyor: $channelName"
-        } else {
-            "Oynatılıyor: $url"
-        }
+        statusText = "Yayın aktif: ${channelName ?: url}"
     }
 
     val visibleChannels = remember(channels, favoriteUrls, showOnlyFavorites, searchQuery) {
@@ -84,176 +113,323 @@ fun PlayerScreen(exoPlayer: ExoPlayer) {
         }
     }
 
-    Row(modifier = Modifier.fillMaxSize().padding(8.dp)) {
-        Column(modifier = Modifier.weight(1.3f).fillMaxHeight()) {
-            AndroidView(
-                factory = { ctx ->
-                    PlayerView(ctx).apply {
-                        player = exoPlayer
-                        useController = true
+    Row(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Sol Alan: Sinema Kartı Oynatıcı
+        Column(
+            modifier = Modifier
+                .weight(if (isPanelVisible) 1.35f else 1f)
+                .fillMaxHeight(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.Black),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    AndroidView(
+                        factory = { ctx ->
+                            PlayerView(ctx).apply {
+                                player = exoPlayer
+                                useController = true
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+
+                    Surface(
+                        color = Color(0xCC090D16),
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(10.dp)
+                            .clickable { isPanelVisible = !isPanelVisible }
+                    ) {
+                        Text(
+                            text = if (isPanelVisible) "⛶ Tam Ekran" else "☰ Liste",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
                     }
-                },
-                modifier = Modifier.fillMaxWidth().weight(1f)
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(text = statusText, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+
+            // Alt Durum Kartı
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (activeChannelUrl != null) Color(0xFF22C55E)
+                                else MaterialTheme.colorScheme.primary
+                            )
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "JOE • $activeChannelName",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = statusText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
         }
 
-        Spacer(modifier = Modifier.width(12.dp))
-
-        Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = mode == 0,
-                    onClick = { mode = 0 },
-                    label = { Text("M3U8 / URL") }
-                )
-                FilterChip(
-                    selected = mode == 1,
-                    onClick = { mode = 1 },
-                    label = { Text("Xtream") }
-                )
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            if (mode == 0) {
-                OutlinedTextField(
-                    value = streamOrPlaylistUrl,
-                    onValueChange = { streamOrPlaylistUrl = it },
-                    label = { Text(".m3u8 veya .m3u Linki") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            } else {
-                OutlinedTextField(
-                    value = xtreamHost,
-                    onValueChange = { xtreamHost = it },
-                    label = { Text("Host (örn. http://panel:8080)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                OutlinedTextField(
-                    value = xtreamUser,
-                    onValueChange = { xtreamUser = it },
-                    label = { Text("Kullanıcı Adı") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                OutlinedTextField(
-                    value = xtreamPass,
-                    onValueChange = { xtreamPass = it },
-                    label = { Text("Şifre") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            Button(
-                enabled = !isLoading,
-                onClick = {
-                    val targetUrl = if (mode == 0) {
-                        streamOrPlaylistUrl
-                    } else {
-                        PlaylistParser.buildXtreamM3uUrl(xtreamHost, xtreamUser, xtreamPass)
-                    }
-
-                    scope.launch {
-                        isLoading = true
-                        statusText = "Yükleniyor..."
-                        try {
-                            val loaded = PlaylistParser.loadChannelsFromInput(targetUrl)
-                            channels = loaded
-                            if (loaded.isNotEmpty()) {
-                                playUrl(loaded.first().url, loaded.first().name)
-                            } else {
-                                statusText = "Kanal bulunamadı."
-                            }
-                        } catch (e: Exception) {
-                            statusText = "Hata: ${e.localizedMessage ?: "Bağlantı başarısız"}"
-                        } finally {
-                            isLoading = false
-                        }
-                    }
-                },
-                modifier = Modifier.fillMaxWidth()
+        // Sağ Alan: Kaynak Giriş ve Kanal Listesi
+        if (isPanelVisible) {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
             ) {
-                Text(if (isLoading) "Yükleniyor..." else "Yükle ve Oynat")
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                FilterChip(
-                    selected = !showOnlyFavorites,
-                    onClick = { showOnlyFavorites = false },
-                    label = { Text("Tümü (${channels.size})") }
-                )
-                FilterChip(
-                    selected = showOnlyFavorites,
-                    onClick = { showOnlyFavorites = true },
-                    label = { Text("Favoriler (${favoriteUrls.size})") }
-                )
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                label = { Text("Kanal ara...") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            LazyColumn(modifier = Modifier.fillMaxSize()) {
-                items(visibleChannels, key = { it.url }) { channel ->
-                    val isFav = favoriteUrls.contains(channel.url)
-                    val isPlaying = activeChannelUrl == channel.url
-
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { playUrl(channel.url, channel.name) }
-                            .padding(vertical = 8.dp, horizontal = 4.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = channel.name,
-                                maxLines = 1,
-                                style = if (isPlaying) {
-                                    MaterialTheme.typography.titleSmall
-                                } else {
-                                    MaterialTheme.typography.bodyMedium
-                                }
+                        Text(
+                            text = "Yayın Kaynağı",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(
+                                selected = mode == 0,
+                                onClick = { mode = 0 },
+                                label = { Text("M3U8") }
                             )
-                            if (isPlaying) {
-                                Text(
-                                    text = "Şu an oynatılıyor",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        }
-                        TextButton(
-                            onClick = {
-                                favoriteUrls = favoritesStore.toggleFavorite(channel.url)
-                            }
-                        ) {
-                            Text(if (isFav) "★" else "☆")
+                            FilterChip(
+                                selected = mode == 1,
+                                onClick = { mode = 1 },
+                                label = { Text("Xtream") }
+                            )
                         }
                     }
-                    HorizontalDivider()
+
+                    if (mode == 0) {
+                        OutlinedTextField(
+                            value = streamOrPlaylistUrl,
+                            onValueChange = { streamOrPlaylistUrl = it },
+                            label = { Text(".m3u8 veya .m3u Bağlantısı") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
+                        OutlinedTextField(
+                            value = xtreamHost,
+                            onValueChange = { xtreamHost = it },
+                            label = { Text("Host (örn. http://panel:8080)") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = xtreamUser,
+                                onValueChange = { xtreamUser = it },
+                                label = { Text("Kullanıcı") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = xtreamPass,
+                                onValueChange = { xtreamPass = it },
+                                label = { Text("Şifre") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    Button(
+                        enabled = !isLoading,
+                        shape = RoundedCornerShape(12.dp),
+                        onClick = {
+                            favoritesStore.saveSourceConfig(
+                                SavedSourceConfig(
+                                    mode = mode,
+                                    m3uUrl = streamOrPlaylistUrl,
+                                    xtreamHost = xtreamHost,
+                                    xtreamUser = xtreamUser,
+                                    xtreamPass = xtreamPass
+                                )
+                            )
+                            val targetUrl = if (mode == 0) {
+                                streamOrPlaylistUrl
+                            } else {
+                                PlaylistParser.buildXtreamM3uUrl(xtreamHost, xtreamUser, xtreamPass)
+                            }
+
+                            scope.launch {
+                                isLoading = true
+                                statusText = "Liste yükleniyor..."
+                                try {
+                                    val loaded = PlaylistParser.loadChannelsFromInput(targetUrl)
+                                    channels = loaded
+                                    if (loaded.isNotEmpty()) {
+                                        playUrl(loaded.first().url, loaded.first().name)
+                                    } else {
+                                        statusText = "Kanal bulunamadı."
+                                    }
+                                } catch (e: Exception) {
+                                    statusText = "Hata: ${e.localizedMessage ?: "Bağlantı başarısız"}"
+                                } finally {
+                                    isLoading = false
+                                }
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                    ) {
+                        Text(
+                            text = if (isLoading) "Yükleniyor..." else "Yükle ve Oynat",
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FilterChip(
+                            selected = !showOnlyFavorites,
+                            onClick = { showOnlyFavorites = false },
+                            label = { Text("Tümü (${channels.size})") }
+                        )
+                        FilterChip(
+                            selected = showOnlyFavorites,
+                            onClick = { showOnlyFavorites = true },
+                            label = { Text("★ Favoriler (${favoriteUrls.size})") }
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        label = { Text("Kanal ara...") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(visibleChannels, key = { it.url }) { channel ->
+                            val isFav = favoriteUrls.contains(channel.url)
+                            val isPlaying = activeChannelUrl == channel.url
+
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (isPlaying) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                                },
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isPlaying) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { playUrl(channel.url, channel.name) }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = channel.name,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (isPlaying) {
+                                                MaterialTheme.colorScheme.onPrimaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurface
+                                            }
+                                        )
+                                        if (isPlaying) {
+                                            Text(
+                                                text = "▶ Oynatılıyor",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                    }
+
+                                    IconButton(
+                                        onClick = {
+                                            favoriteUrls = favoritesStore.toggleFavorite(channel.url)
+                                        }
+                                    ) {
+                                        Text(
+                                            text = if (isFav) "★" else "☆",
+                                            color = if (isFav) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
