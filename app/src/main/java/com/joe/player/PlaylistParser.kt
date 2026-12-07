@@ -3,6 +3,7 @@ package com.joe.player
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
 
 data class ChannelItem(
@@ -29,7 +30,9 @@ object PlaylistParser {
 
     suspend fun loadChannelsFromInput(input: String): List<ChannelItem> = withContext(Dispatchers.IO) {
         val trimmed = input.trim()
-        if (trimmed.isEmpty()) return@withContext emptyList()
+        if (trimmed.isEmpty()) {
+            throw IllegalArgumentException("Bağlantı veya Xtream bilgisi boş")
+        }
 
         if (trimmed.endsWith(".m3u8", ignoreCase = true) || trimmed.contains("/live/")) {
             return@withContext listOf(ChannelItem(name = "Direct Stream", url = trimmed))
@@ -40,13 +43,26 @@ object PlaylistParser {
     }
 
     private fun fetchText(urlString: String): String {
-        val connection = (URL(urlString).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 10_000
-            readTimeout = 15_000
-            setRequestProperty("User-Agent", "JOE-Player/1.0")
+        return try {
+            val connection = (URL(urlString).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                instanceFollowRedirects = true
+                connectTimeout = 20_000
+                readTimeout = 45_000
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36")
+                setRequestProperty("Accept", "*/*")
+                setRequestProperty("Connection", "close")
+            }
+
+            val code = connection.responseCode
+            if (code !in 200..299) {
+                throw IllegalStateException("Sunucu yanıtı: HTTP $code")
+            }
+
+            connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } catch (e: SocketTimeoutException) {
+            throw IllegalStateException("Sunucu zaman aşımına uğradı (timeout)")
         }
-        return connection.inputStream.bufferedReader().use { it.readText() }
     }
 
     fun parseM3uContent(content: String): List<ChannelItem> {
