@@ -1,10 +1,13 @@
 package com.joe.player
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -21,14 +24,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -39,8 +48,12 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
-import coil.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
 
 private val OrangeAccent = Color(0xFFFF8C00)
 private val PureBlack = Color(0xFF000000)
@@ -65,10 +78,33 @@ private val JoeOrangeScheme = darkColorScheme(
 
 private enum class BottomTab(val label: String, val icon: ImageVector) {
     HOME("Ana Sayfa", Icons.Default.Home),
-    LIVE("Canlı TV", Icons.Default.Tv),
-    RADIO("Radyo", Icons.Default.Radio),
-    VOD("Dizi & Film", Icons.Default.Movie),
+    LIVE("Canlı TV", Icons.Default.PlayArrow),
+    RADIO("Radyo", Icons.Default.Star),
+    VOD("Dizi & Film", Icons.Default.Menu),
     SETTINGS("Ayarlar", Icons.Default.Settings)
+}
+
+private object ImageCache {
+    val bitmaps = ConcurrentHashMap<String, Bitmap>()
+
+    suspend fun load(url: String): Bitmap? {
+        bitmaps[url]?.let { return it }
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 8_000
+                    readTimeout = 10_000
+                    instanceFollowRedirects = true
+                    setRequestProperty("User-Agent", "Mozilla/5.0 (Android 14)")
+                }
+                conn.inputStream.use { stream ->
+                    BitmapFactory.decodeStream(stream)?.also { bmp ->
+                        bitmaps[url] = bmp
+                    }
+                }
+            }.getOrNull()
+        }
+    }
 }
 
 class MainActivity : ComponentActivity() {
@@ -90,6 +126,46 @@ class MainActivity : ComponentActivity() {
         player?.release()
         player = null
         super.onDestroy()
+    }
+}
+
+@Composable
+private fun RemotePosterImage(
+    url: String?,
+    contentDescription: String?,
+    contentScale: ContentScale,
+    modifier: Modifier = Modifier
+) {
+    var bitmap by remember(url) { mutableStateOf(url?.let { ImageCache.bitmaps[it] }) }
+
+    LaunchedEffect(url) {
+        if (!url.isNullOrBlank() && bitmap == null) {
+            bitmap = ImageCache.load(url)
+        }
+    }
+
+    val currentBitmap = bitmap
+    if (currentBitmap != null) {
+        Image(
+            bitmap = currentBitmap.asImageBitmap(),
+            contentDescription = contentDescription,
+            contentScale = contentScale,
+            modifier = modifier
+        )
+    } else {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = modifier.background(CardDark)
+        ) {
+            Text(
+                text = (contentDescription ?: "JOE").take(2).uppercase(),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.ExtraBold,
+                color = OrangeAccent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -119,12 +195,10 @@ fun JoeMediaApp(exoPlayer: ExoPlayer) {
     var searchOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
 
-    // Canlı TV durumları
     var liveCategoryFilter by remember { mutableStateOf<String?>(null) }
     var showCategoryPicker by remember { mutableStateOf(false) }
 
-    // Dizi & Film durumları
-    var vodMode by remember { mutableStateOf("Diziler") } // "Filmler" veya "Diziler"
+    var vodMode by remember { mutableStateOf("Diziler") }
     var vodCategoryFilter by remember { mutableStateOf<String?>(null) }
     var showVodCategoryPicker by remember { mutableStateOf(false) }
 
@@ -181,159 +255,134 @@ fun JoeMediaApp(exoPlayer: ExoPlayer) {
         }
     }
 
-    // 1. TAM EKRAN OYNATICI (20797.jpg)
+    // 1. TAM EKRAN OYNATICI
     if (playingItem != null) {
         val current = playingItem!!
         var isPaused by remember { mutableStateOf(!exoPlayer.playWhenReady) }
         val pool = if (current.kind == MediaKind.RADIO) catalog.radios else catalog.liveChannels
 
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .background(PureBlack)
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        IconButton(onClick = {
-                            exoPlayer.pause()
-                            playingItem = null
-                        }) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Geri", tint = Color.White)
-                        }
-                        Text(
-                            text = current.title.uppercase(),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Icon(Icons.Default.FilterList, contentDescription = null, tint = Color.White)
-                        Icon(Icons.Default.Tune, contentDescription = null, tint = Color.White)
-                        Icon(Icons.Default.AspectRatio, contentDescription = null, tint = Color.White)
-                    }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                IconButton(onClick = {
+                    exoPlayer.pause()
+                    playingItem = null
+                }) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Geri", tint = Color.White)
                 }
+                Text(
+                    text = current.title.uppercase(),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+            }
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .background(Color.Black),
-                    contentAlignment = Alignment.Center
-                ) {
-                    AndroidView(
-                        factory = { ctx ->
-                            PlayerView(ctx).apply {
-                                player = exoPlayer
-                                useController = false
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
-
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(18.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(
-                            onClick = { exoPlayer.seekTo((exoPlayer.currentPosition - 5_000).coerceAtLeast(0)) },
-                            modifier = Modifier.size(50.dp).background(Color(0x88000000), CircleShape)
-                        ) {
-                            Icon(Icons.Default.Replay5, contentDescription = "-5s", tint = Color.White)
-                        }
-                        IconButton(
-                            onClick = {
-                                isPaused = !isPaused
-                                exoPlayer.playWhenReady = !isPaused
-                            },
-                            modifier = Modifier.size(64.dp).background(Color(0xAA000000), CircleShape)
-                        ) {
-                            Icon(
-                                imageVector = if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
-                                contentDescription = "Oynat/Duraklat",
-                                tint = Color.White,
-                                modifier = Modifier.size(36.dp)
-                            )
-                        }
-                        IconButton(
-                            onClick = { exoPlayer.seekTo(exoPlayer.currentPosition + 15_000) },
-                            modifier = Modifier.size(50.dp).background(Color(0x88000000), CircleShape)
-                        ) {
-                            Icon(Icons.Default.Forward10, contentDescription = "+15s", tint = Color.White)
-                        }
-                    }
-                }
-
-                if (pool.isNotEmpty()) {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        items(pool.take(25), key = { it.id }) { ch ->
-                            ChannelLogoCard(
-                                item = ch,
-                                isFavorite = favoriteIds.contains(ch.streamUrl),
-                                isSelected = ch.streamUrl == current.streamUrl,
-                                onToggleFavorite = { favoriteIds = store.toggleFavorite(ch.streamUrl) },
-                                onClick = { startPlayback(ch) },
-                                modifier = Modifier.width(155.dp)
-                            )
-                        }
-                    }
-                }
-
-                Slider(
-                    value = if (exoPlayer.duration > 0) {
-                        (exoPlayer.currentPosition.toFloat() / exoPlayer.duration.toFloat()).coerceIn(0f, 1f)
-                    } else 0.5f,
-                    onValueChange = { frac ->
-                        if (exoPlayer.duration > 0) {
-                            exoPlayer.seekTo((exoPlayer.duration * frac).toLong())
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .background(Color.Black),
+                contentAlignment = Alignment.Center
+            ) {
+                AndroidView(
+                    factory = { ctx ->
+                        PlayerView(ctx).apply {
+                            player = exoPlayer
+                            useController = false
                         }
                     },
-                    colors = SliderDefaults.colors(
-                        thumbColor = Color.White,
-                        activeTrackColor = Color(0xFFEF4444),
-                        inactiveTrackColor = Color(0xFF3F3F46)
-                    ),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+                    modifier = Modifier.fillMaxSize()
                 )
 
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "CANLI YAYIN",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Color.White
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Subtitles, contentDescription = null, tint = Color.White)
-                        Icon(Icons.Default.GridView, contentDescription = null, tint = Color.White)
-                        Icon(Icons.Default.ClosedCaption, contentDescription = null, tint = Color.White)
-                        Icon(Icons.Default.Settings, contentDescription = null, tint = Color.White)
+                    SmallPlayerPill("-5s") {
+                        exoPlayer.seekTo((exoPlayer.currentPosition - 5_000).coerceAtLeast(0))
+                    }
+                    SmallPlayerPill(if (isPaused) "▶ Oynat" else "❚❚ Duraklat") {
+                        isPaused = !isPaused
+                        exoPlayer.playWhenReady = !isPaused
+                    }
+                    SmallPlayerPill("+15s") {
+                        exoPlayer.seekTo(exoPlayer.currentPosition + 15_000)
                     }
                 }
+            }
+
+            if (pool.isNotEmpty()) {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(pool.take(25), key = { it.id }) { ch ->
+                        ChannelLogoCard(
+                            item = ch,
+                            isFavorite = favoriteIds.contains(ch.streamUrl),
+                            isSelected = ch.streamUrl == current.streamUrl,
+                            onToggleFavorite = { favoriteIds = store.toggleFavorite(ch.streamUrl) },
+                            onClick = { startPlayback(ch) },
+                            modifier = Modifier.width(155.dp)
+                        )
+                    }
+                }
+            }
+
+            Slider(
+                value = if (exoPlayer.duration > 0) {
+                    (exoPlayer.currentPosition.toFloat() / exoPlayer.duration.toFloat()).coerceIn(0f, 1f)
+                } else 0.5f,
+                onValueChange = { frac ->
+                    if (exoPlayer.duration > 0) {
+                        exoPlayer.seekTo((exoPlayer.duration * frac).toLong())
+                    }
+                },
+                colors = SliderDefaults.colors(
+                    thumbColor = Color.White,
+                    activeTrackColor = Color(0xFFEF4444),
+                    inactiveTrackColor = Color(0xFF3F3F46)
+                ),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "CANLI YAYIN",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Color.White
+                )
+                Text(
+                    text = current.category,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = OrangeAccent
+                )
             }
         }
         return
     }
 
-    // 2. DİZİ / FİLM DETAY EKRANI (20803.jpg)
+    // 2. DİZİ / FİLM DETAY EKRANI
     if (detailItem != null) {
         val item = detailItem!!
         Column(
@@ -343,8 +392,8 @@ fun JoeMediaApp(exoPlayer: ExoPlayer) {
                 .verticalScroll(rememberScrollState())
         ) {
             Box(modifier = Modifier.fillMaxWidth().height(230.dp)) {
-                AsyncImage(
-                    model = item.posterUrl,
+                RemotePosterImage(
+                    url = item.posterUrl,
                     contentDescription = item.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -379,8 +428,8 @@ fun JoeMediaApp(exoPlayer: ExoPlayer) {
                     border = BorderStroke(1.dp, CardBorderDark),
                     modifier = Modifier.width(125.dp).height(180.dp)
                 ) {
-                    AsyncImage(
-                        model = item.posterUrl,
+                    RemotePosterImage(
+                        url = item.posterUrl,
                         contentDescription = item.title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
@@ -482,7 +531,7 @@ fun JoeMediaApp(exoPlayer: ExoPlayer) {
         return
     }
 
-    // 3. ANA SEKME EKRANLARI + ALT BAR (20791, 20793, 20795, 20799, 20801)
+    // 3. ANA SEKME EKRANLARI + ALT BAR
     Scaffold(
         containerColor = PureBlack,
         bottomBar = {
@@ -943,6 +992,26 @@ fun JoeMediaApp(exoPlayer: ExoPlayer) {
 }
 
 @Composable
+private fun SmallPlayerPill(text: String, onClick: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = Color(0xCC000000),
+        border = BorderStroke(1.dp, OrangeAccent),
+        modifier = Modifier
+            .focusable()
+            .clickable { onClick() }
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            color = Color.White,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+        )
+    }
+}
+
+@Composable
 private fun SectionHeader(title: String) {
     Text(
         text = title,
@@ -1118,8 +1187,8 @@ private fun ChannelLogoCard(
                 modifier = Modifier.align(Alignment.Center).fillMaxWidth().padding(top = 6.dp)
             ) {
                 if (!item.posterUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = item.posterUrl,
+                    RemotePosterImage(
+                        url = item.posterUrl,
                         contentDescription = item.title,
                         contentScale = ContentScale.Fit,
                         modifier = Modifier.height(54.dp).fillMaxWidth()
@@ -1169,8 +1238,8 @@ private fun PosterCard(
             modifier = Modifier.fillMaxWidth().height(185.dp)
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                AsyncImage(
-                    model = item.posterUrl,
+                RemotePosterImage(
+                    url = item.posterUrl,
                     contentDescription = item.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
