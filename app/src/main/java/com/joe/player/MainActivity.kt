@@ -12,10 +12,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -37,21 +35,24 @@ import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val JoeDarkColorScheme = darkColorScheme(
+private val JoeTvColorScheme = darkColorScheme(
     primary = Color(0xFF38BDF8),
     onPrimary = Color(0xFF06202C),
-    primaryContainer = Color(0xFF0F2942),
+    primaryContainer = Color(0xFF0E2A47),
     onPrimaryContainer = Color(0xFFE0F2FE),
-    secondary = Color(0xFFF59E0B),
+    secondary = Color(0xFFFBBF24),
     onSecondary = Color(0xFF231600),
-    background = Color(0xFF090D16),
-    onBackground = Color(0xFFF1F5F9),
-    surface = Color(0xFF111827),
-    onSurface = Color(0xFFF1F5F9),
-    surfaceVariant = Color(0xFF1E293B),
+    background = Color(0xFF05080F),
+    onBackground = Color(0xFFF8FAFC),
+    surface = Color(0xE60B1120),
+    onSurface = Color(0xFFF8FAFC),
+    surfaceVariant = Color(0xCC162033),
     onSurfaceVariant = Color(0xFF94A3B8),
     outline = Color(0xFF334155)
 )
+
+private const val ALL_GROUP = "__ALL__"
+private const val FAV_GROUP = "__FAV__"
 
 class MainActivity : ComponentActivity() {
 
@@ -63,12 +64,12 @@ class MainActivity : ComponentActivity() {
         player = ExoPlayer.Builder(this).build()
 
         setContent {
-            MaterialTheme(colorScheme = JoeDarkColorScheme) {
+            MaterialTheme(colorScheme = JoeTvColorScheme) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    PlayerScreen(exoPlayer = player!!)
+                    TvOverlayPlayerScreen(exoPlayer = player!!)
                 }
             }
         }
@@ -82,19 +83,18 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun PlayerScreen(exoPlayer: ExoPlayer) {
+fun TvOverlayPlayerScreen(exoPlayer: ExoPlayer) {
     val context = LocalContext.current
     val favoritesStore = remember { FavoritesStore(context) }
     val savedConfig = remember { favoritesStore.loadSourceConfig() }
     val scope = rememberCoroutineScope()
-    val listState = rememberLazyListState()
+    val channelListState = rememberLazyListState()
 
     val firstChannelFocusRequester = remember { FocusRequester() }
-    val loadButtonFocusRequester = remember { FocusRequester() }
-    val fullScreenButtonFocusRequester = remember { FocusRequester() }
+    val menuButtonFocusRequester = remember { FocusRequester() }
 
-    // 0 = Kanallar Sekmesi, 1 = Kaynak Ayarları Sekmesi
-    var rightTab by remember { mutableIntStateOf(1) }
+    var isMenuOpen by remember { mutableStateOf(true) }
+    var showSourceDialog by remember { mutableStateOf(false) }
 
     var sourceMode by remember { mutableIntStateOf(savedConfig.mode) }
     var streamOrPlaylistUrl by remember { mutableStateOf(savedConfig.m3uUrl) }
@@ -104,64 +104,82 @@ fun PlayerScreen(exoPlayer: ExoPlayer) {
 
     var channels by remember { mutableStateOf<List<ChannelItem>>(emptyList()) }
     var favoriteUrls by remember { mutableStateOf(favoritesStore.getFavoriteUrls()) }
-    var showOnlyFavorites by remember { mutableStateOf(false) }
+    var selectedGroup by remember { mutableStateOf(ALL_GROUP) }
     var searchQuery by remember { mutableStateOf("") }
-    var activeChannelUrl by remember { mutableStateOf<String?>(null) }
-    var activeChannelName by remember { mutableStateOf("Henüz yayın seçilmedi") }
-    var isPanelVisible by remember { mutableStateOf(true) }
 
-    var statusText by remember { mutableStateOf("Kaynak bilgilerini girip 'Yükle ve Oynat'a basın.") }
+    var activeChannel by remember { mutableStateOf<ChannelItem?>(null) }
+    var showZapBanner by remember { mutableStateOf(false) }
+    var zapTrigger by remember { mutableIntStateOf(0) }
+    var statusText by remember { mutableStateOf("Menüden kaynak yükleyin veya kanal seçin.") }
     var isLoading by remember { mutableStateOf(false) }
 
-    val visibleChannels = remember(channels, favoriteUrls, showOnlyFavorites, searchQuery) {
+    val groups = remember(channels) {
+        channels.map { it.group }.distinct()
+    }
+
+    val filteredChannels = remember(channels, favoriteUrls, selectedGroup, searchQuery) {
         channels.filter { channel ->
-            val matchesFavorite = !showOnlyFavorites || favoriteUrls.contains(channel.url)
+            val matchesGroup = when (selectedGroup) {
+                ALL_GROUP -> true
+                FAV_GROUP -> favoriteUrls.contains(channel.url)
+                else -> channel.group == selectedGroup
+            }
             val matchesSearch = searchQuery.isBlank() ||
                 channel.name.contains(searchQuery.trim(), ignoreCase = true)
-            matchesFavorite && matchesSearch
+            matchesGroup && matchesSearch
         }
     }
 
-    fun playUrl(url: String, channelName: String? = null) {
-        activeChannelUrl = url
-        activeChannelName = channelName ?: "Canlı Yayın"
-        exoPlayer.setMediaItem(MediaItem.fromUri(url))
+    fun playChannel(channel: ChannelItem, openBanner: Boolean = true) {
+        activeChannel = channel
+        exoPlayer.setMediaItem(MediaItem.fromUri(channel.url))
         exoPlayer.prepare()
         exoPlayer.playWhenReady = true
-        statusText = "Yayın aktif: ${channelName ?: url}"
+        statusText = "Yayın: ${channel.name}"
+        if (openBanner) {
+            showZapBanner = true
+            zapTrigger += 1
+        }
     }
 
     fun switchChannelByOffset(offset: Int) {
-        if (visibleChannels.isEmpty()) return
-        val currentIndex = visibleChannels.indexOfFirst { it.url == activeChannelUrl }
-        val targetIndex = if (currentIndex == -1) {
-            0
-        } else {
-            (currentIndex + offset + visibleChannels.size) % visibleChannels.size
-        }
-        val target = visibleChannels[targetIndex]
-        playUrl(target.url, target.name)
+        val pool = if (filteredChannels.isNotEmpty()) filteredChannels else channels
+        if (pool.isEmpty()) return
+        val currentIdx = pool.indexOfFirst { it.url == activeChannel?.url && it.name == activeChannel?.name }
+        val targetIdx = if (currentIdx == -1) 0 else (currentIdx + offset + pool.size) % pool.size
+        val target = pool[targetIdx]
+        playChannel(target, openBanner = true)
         scope.launch {
-            listState.animateScrollToItem(targetIndex)
+            channelListState.animateScrollToItem(targetIdx)
         }
     }
 
-    // Geri tuşu: Panel açıksa önce tam ekrana geç
-    BackHandler(enabled = isPanelVisible && activeChannelUrl != null) {
-        isPanelVisible = false
-        runCatching { fullScreenButtonFocusRequester.requestFocus() }
+    // Alt Zap bilgi barı 4 saniye sonra otomatik gizlensin
+    LaunchedEffect(zapTrigger, showZapBanner) {
+        if (showZapBanner) {
+            delay(4000)
+            showZapBanner = false
+        }
     }
 
-    // Açılışta odak Yükle butonuna gelsin
-    LaunchedEffect(Unit) {
-        runCatching { loadButtonFocusRequester.requestFocus() }
+    // Geri tuşu: Menü açıksa kapat, kapalıysa menüyü aç
+    BackHandler(enabled = !showSourceDialog) {
+        if (isMenuOpen) {
+            isMenuOpen = false
+            runCatching { menuButtonFocusRequester.requestFocus() }
+        } else {
+            isMenuOpen = true
+        }
     }
 
-    Row(
+    Box(
         modifier = Modifier
             .fillMaxSize()
+            .background(Color.Black)
             .onPreviewKeyEvent { keyEvent ->
-                if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                if (keyEvent.type != KeyEventType.KeyDown || showSourceDialog) {
+                    return@onPreviewKeyEvent false
+                }
                 when (keyEvent.key) {
                     Key.ChannelUp -> {
                         switchChannelByOffset(-1)
@@ -172,14 +190,20 @@ fun PlayerScreen(exoPlayer: ExoPlayer) {
                         true
                     }
                     Key.DirectionUp -> {
-                        if (!isPanelVisible) {
+                        if (!isMenuOpen) {
                             switchChannelByOffset(-1)
                             true
                         } else false
                     }
                     Key.DirectionDown -> {
-                        if (!isPanelVisible) {
+                        if (!isMenuOpen) {
                             switchChannelByOffset(1)
+                            true
+                        } else false
+                    }
+                    Key.DirectionCenter, Key.Enter -> {
+                        if (!isMenuOpen) {
+                            isMenuOpen = true
                             true
                         } else false
                     }
@@ -190,101 +214,346 @@ fun PlayerScreen(exoPlayer: ExoPlayer) {
                     else -> false
                 }
             }
-            .padding(10.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // SOL ALAN: Video Oynatıcı + Durum Çubuğu
-        Column(
-            modifier = Modifier
-                .weight(if (isPanelVisible) 1.3f else 1f)
-                .fillMaxHeight(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.Black),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+        // 1. TAM EKRAN YAYIN KATMANI
+        AndroidView(
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    player = exoPlayer
+                    useController = !isMenuOpen
+                    isFocusable = false
+                }
+            },
+            update = { playerView ->
+                playerView.useController = !isMenuOpen
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+
+        // 2. MENÜ KAPALIYKEN SAĞ ÜST HIZLI MENÜ BUTONU
+        if (!isMenuOpen) {
+            var isBtnFocused by remember { mutableStateOf(false) }
+
+            Surface(
+                color = if (isBtnFocused) MaterialTheme.colorScheme.primary else Color(0xB3090D16),
+                shape = RoundedCornerShape(999.dp),
+                border = BorderStroke(
+                    width = if (isBtnFocused) 2.dp else 1.dp,
+                    color = if (isBtnFocused) Color.White else MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)
+                ),
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
+                    .align(Alignment.TopEnd)
+                    .padding(14.dp)
+                    .focusRequester(menuButtonFocusRequester)
+                    .onFocusChanged { isBtnFocused = it.isFocused }
+                    .focusable()
+                    .clickable { isMenuOpen = true }
             ) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    AndroidView(
-                        factory = { ctx ->
-                            PlayerView(ctx).apply {
-                                player = exoPlayer
-                                useController = true
-                                isFocusable = false
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize()
+                Text(
+                    text = "☰ Kanallar & Menü",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isBtnFocused) MaterialTheme.colorScheme.onPrimary else Color.White,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
+                )
+            }
+        }
+
+        // 3. YARI SAYDAM SOL KATEGORİ + KANAL MENÜSÜ (Güneş TV tarzı overlay)
+        if (isMenuOpen) {
+            Row(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(0.76f)
+                    .background(Color(0xE6080E1A))
+                    .padding(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // SOL SÜTUN: KATEGORİLER + KAYNAK BUTONU
+                Column(
+                    modifier = Modifier
+                        .width(175.dp)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xB3111B2E))
+                        .padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "JOE TV",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
                     )
 
-                    var isToggleFocused by remember { mutableStateOf(false) }
-
-                    Surface(
-                        color = if (isToggleFocused) MaterialTheme.colorScheme.primary else Color(0xCC090D16),
-                        shape = RoundedCornerShape(999.dp),
-                        border = BorderStroke(
-                            width = if (isToggleFocused) 2.dp else 1.dp,
-                            color = if (isToggleFocused) Color.White else MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
-                        ),
+                    LazyColumn(
                         modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(10.dp)
-                            .focusRequester(fullScreenButtonFocusRequester)
-                            .onFocusChanged { isToggleFocused = it.isFocused }
-                            .focusable()
-                            .clickable { isPanelVisible = !isPanelVisible }
+                            .fillMaxWidth()
+                            .weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        item(key = ALL_GROUP) {
+                            GroupNavItem(
+                                title = "Tüm Kanallar (${channels.size})",
+                                selected = selectedGroup == ALL_GROUP,
+                                onClick = { selectedGroup = ALL_GROUP }
+                            )
+                        }
+                        item(key = FAV_GROUP) {
+                            GroupNavItem(
+                                title = "★ Favoriler (${favoriteUrls.size})",
+                                selected = selectedGroup == FAV_GROUP,
+                                onClick = { selectedGroup = FAV_GROUP }
+                            )
+                        }
+                        itemsIndexed(groups, key = { idx, g -> "${idx}_$g" }) { _, groupName ->
+                            GroupNavItem(
+                                title = groupName,
+                                selected = selectedGroup == groupName,
+                                onClick = { selectedGroup = groupName }
+                            )
+                        }
+                    }
+
+                    var isSourceBtnFocused by remember { mutableStateOf(false) }
+                    Button(
+                        onClick = { showSourceDialog = true },
+                        shape = RoundedCornerShape(10.dp),
+                        border = if (isSourceBtnFocused) BorderStroke(2.dp, Color.White) else null,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(42.dp)
+                            .onFocusChanged { isSourceBtnFocused = it.isFocused }
                     ) {
                         Text(
-                            text = if (isPanelVisible) "⛶ Tam Ekran" else "☰ Kanallar (OK)",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (isToggleFocused) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                            text = if (channels.isEmpty()) "+ Kaynak Yükle" else "⚙ Kaynak / Hesap",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
-            }
 
-            // Alt Durum Kartı
+                // ORTA/SAĞ SÜTUN: ARAMA + KANAL LİSTESİ
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xB3111B2E))
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            label = { Text("Kanal ara...") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f)
+                        )
+
+                        var isCloseFocused by remember { mutableStateOf(false) }
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (isCloseFocused) MaterialTheme.colorScheme.primary else Color(0x881E293B),
+                            border = BorderStroke(
+                                width = if (isCloseFocused) 2.dp else 1.dp,
+                                color = if (isCloseFocused) Color.White else MaterialTheme.colorScheme.outline
+                            ),
+                            modifier = Modifier
+                                .height(54.dp)
+                                .onFocusChanged { isCloseFocused = it.isFocused }
+                                .focusable()
+                                .clickable { isMenuOpen = false }
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 14.dp)
+                            ) {
+                                Text(
+                                    text = "Tam Ekran",
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isCloseFocused) MaterialTheme.colorScheme.onPrimary else Color.White
+                                )
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = if (isLoading) "Liste yükleniyor..." else "$statusText • ${filteredChannels.size} kanal",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    if (filteredChannels.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (channels.isEmpty()) {
+                                    "Henüz kanal yok. Sol alttan 'Kaynak Yükle' ile Xtream veya M3U8 ekleyin."
+                                } else {
+                                    "Bu filtrede kanal bulunamadı."
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    } else {
+                        LazyColumn(
+                            state = channelListState,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            itemsIndexed(
+                                items = filteredChannels,
+                                key = { index, item -> "${index}_${item.url}" }
+                            ) { index, channel ->
+                                val isFav = favoriteUrls.contains(channel.url)
+                                val isPlaying = activeChannel?.url == channel.url && activeChannel?.name == channel.name
+                                var isRowFocused by remember { mutableStateOf(false) }
+
+                                val focusMod = if (index == 0) {
+                                    Modifier.focusRequester(firstChannelFocusRequester)
+                                } else {
+                                    Modifier
+                                }
+
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = when {
+                                        isRowFocused -> MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)
+                                        isPlaying -> MaterialTheme.colorScheme.primaryContainer
+                                        else -> Color(0x88182438)
+                                    },
+                                    border = BorderStroke(
+                                        width = if (isRowFocused) 2.dp else 1.dp,
+                                        color = when {
+                                            isRowFocused -> Color.White
+                                            isPlaying -> MaterialTheme.colorScheme.primary
+                                            else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                                        }
+                                    ),
+                                    modifier = focusMod
+                                        .fillMaxWidth()
+                                        .onFocusChanged { isRowFocused = it.isFocused }
+                                        .focusable()
+                                        .clickable {
+                                            playChannel(channel, openBanner = true)
+                                            isMenuOpen = false
+                                        }
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 12.dp, end = 6.dp, top = 9.dp, bottom = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "%03d".format(index + 1),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.width(42.dp)
+                                        )
+
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = channel.name,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                fontWeight = if (isPlaying || isRowFocused) FontWeight.Bold else FontWeight.Medium,
+                                                color = Color.White
+                                            )
+                                            Text(
+                                                text = if (isPlaying) "▶ CANLI YAYINDA" else channel.group,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                color = if (isPlaying) Color(0xFF4ADE80) else MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+
+                                        var isFavFocused by remember { mutableStateOf(false) }
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = if (isFavFocused) MaterialTheme.colorScheme.secondary.copy(alpha = 0.3f) else Color.Transparent,
+                                            border = if (isFavFocused) BorderStroke(1.5.dp, Color.White) else null,
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .onFocusChanged { isFavFocused = it.isFocused }
+                                                .focusable()
+                                                .clickable {
+                                                    favoriteUrls = favoritesStore.toggleFavorite(channel.url)
+                                                }
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Text(
+                                                    text = if (isFav) "★" else "☆",
+                                                    color = if (isFav) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. ALT ZAP BİLGİ BARI (Kanal değiştiğinde 4 sn görünür)
+        if (!isMenuOpen && showZapBanner && activeChannel != null) {
+            val ch = activeChannel!!
             Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
-                modifier = Modifier.fillMaxWidth()
+                shape = RoundedCornerShape(16.dp),
+                color = Color(0xE609101D),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 24.dp, vertical = 14.dp)
+                    .fillMaxWidth(0.88f)
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(10.dp)
+                            .size(11.dp)
                             .clip(CircleShape)
-                            .background(
-                                if (activeChannelUrl != null) Color(0xFF22C55E)
-                                else MaterialTheme.colorScheme.primary
-                            )
+                            .background(Color(0xFF22C55E))
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "JOE • $activeChannelName",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
+                            text = ch.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = if (!isPanelVisible) {
-                                "CH+/CH- veya ▲/▼ ile kanal değiştir • OK ile listeyi aç"
-                            } else {
-                                statusText
-                            },
+                            text = "Kategori: ${ch.group}  •  ▲/▼ ile kanal değiştir  •  OK ile menüyü aç",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -295,324 +564,138 @@ fun PlayerScreen(exoPlayer: ExoPlayer) {
             }
         }
 
-        // SAĞ ALAN: 2 Sekmeli Panel (0 = Tam Boy Kanal Listesi, 1 = Kaynak Girişi)
-        if (isPanelVisible) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    // Üst Ana Sekmeler: Kanallar / Kaynak
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        TvChoiceChip(
-                            selected = rightTab == 0,
-                            label = "📺 Kanallar (${channels.size})",
-                            modifier = Modifier.weight(1f),
-                            onClick = { rightTab = 0 }
-                        )
-                        TvChoiceChip(
-                            selected = rightTab == 1,
-                            label = "⚙ Kaynak",
-                            modifier = Modifier.weight(1f),
-                            onClick = { rightTab = 1 }
-                        )
-                    }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
-
-                    if (rightTab == 0) {
-                        // SEKME 0: TAM BOY KANAL LİSTESİ
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            TvChoiceChip(
-                                selected = !showOnlyFavorites,
-                                label = "Tümü (${channels.size})",
-                                modifier = Modifier.weight(1f),
-                                onClick = { showOnlyFavorites = false }
+        // 5. KAYNAK / HESAP YÜKLEME PENCERESİ
+        if (showSourceDialog) {
+            AlertDialog(
+                onDismissRequest = { if (!isLoading) showSourceDialog = false },
+                containerColor = Color(0xFF0F172A),
+                title = {
+                    Text(
+                        text = "Yayın Kaynağı (Xtream / M3U8)",
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = sourceMode == 0,
+                                onClick = { sourceMode = 0 },
+                                label = { Text("M3U8 / URL") }
                             )
-                            TvChoiceChip(
-                                selected = showOnlyFavorites,
-                                label = "★ Favoriler (${favoriteUrls.size})",
-                                modifier = Modifier.weight(1f),
-                                onClick = { showOnlyFavorites = true }
+                            FilterChip(
+                                selected = sourceMode == 1,
+                                onClick = { sourceMode = 1 },
+                                label = { Text("Xtream Codes") }
                             )
                         }
 
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            label = { Text("Kanal ara...") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        if (visibleChannels.isEmpty()) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .weight(1f),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = if (channels.isEmpty()) {
-                                        "Liste boş. '⚙ Kaynak' sekmesinden bağlantı yükleyin."
-                                    } else {
-                                        "Aramaya uygun kanal bulunamadı."
-                                    },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                        if (sourceMode == 0) {
+                            OutlinedTextField(
+                                value = streamOrPlaylistUrl,
+                                onValueChange = { streamOrPlaylistUrl = it },
+                                label = { Text(".m3u8 veya .m3u Linki") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         } else {
-                            LazyColumn(
-                                state = listState,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                itemsIndexed(
-                                    items = visibleChannels,
-                                    key = { index, item -> "${index}_${item.url}" }
-                                ) { index, channel ->
-                                    val isFav = favoriteUrls.contains(channel.url)
-                                    val isPlaying = activeChannelUrl == channel.url
-                                    var isRowFocused by remember { mutableStateOf(false) }
-
-                                    val rowModifier = if (index == 0) {
-                                        Modifier.focusRequester(firstChannelFocusRequester)
-                                    } else {
-                                        Modifier
-                                    }
-
-                                    Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = when {
-                                            isRowFocused -> MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
-                                            isPlaying -> MaterialTheme.colorScheme.primaryContainer
-                                            else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
-                                        },
-                                        border = BorderStroke(
-                                            width = if (isRowFocused) 2.dp else 1.dp,
-                                            color = when {
-                                                isRowFocused -> Color.White
-                                                isPlaying -> MaterialTheme.colorScheme.primary
-                                                else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
-                                            }
-                                        ),
-                                        modifier = rowModifier
-                                            .fillMaxWidth()
-                                            .onFocusChanged { isRowFocused = it.isFocused }
-                                            .focusable()
-                                            .clickable { playUrl(channel.url, channel.name) }
-                                    ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                text = "${index + 1}.",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.width(34.dp)
-                                            )
-
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = channel.name,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    fontWeight = if (isPlaying || isRowFocused) FontWeight.Bold else FontWeight.Medium,
-                                                    color = if (isPlaying || isRowFocused) {
-                                                        MaterialTheme.colorScheme.onPrimaryContainer
-                                                    } else {
-                                                        MaterialTheme.colorScheme.onSurface
-                                                    }
-                                                )
-                                                if (isPlaying) {
-                                                    Text(
-                                                        text = "▶ Oynatılıyor",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = MaterialTheme.colorScheme.primary
-                                                    )
-                                                }
-                                            }
-
-                                            var isFavBtnFocused by remember { mutableStateOf(false) }
-
-                                            Surface(
-                                                shape = CircleShape,
-                                                color = if (isFavBtnFocused) MaterialTheme.colorScheme.secondary.copy(alpha = 0.3f) else Color.Transparent,
-                                                border = if (isFavBtnFocused) BorderStroke(1.5.dp, Color.White) else null,
-                                                modifier = Modifier
-                                                    .size(36.dp)
-                                                    .onFocusChanged { isFavBtnFocused = it.isFocused }
-                                                    .focusable()
-                                                    .clickable {
-                                                        favoriteUrls = favoritesStore.toggleFavorite(channel.url)
-                                                    }
-                                            ) {
-                                                Box(contentAlignment = Alignment.Center) {
-                                                    Text(
-                                                        text = if (isFav) "★" else "☆",
-                                                        color = if (isFav) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        // SEKME 1: KAYNAK GİRİŞ AYARLARI (Kaydırılabilir)
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                                .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                TvChoiceChip(
-                                    selected = sourceMode == 0,
-                                    label = "M3U8 / URL",
-                                    modifier = Modifier.weight(1f),
-                                    onClick = { sourceMode = 0 }
-                                )
-                                TvChoiceChip(
-                                    selected = sourceMode == 1,
-                                    label = "Xtream Codes",
-                                    modifier = Modifier.weight(1f),
-                                    onClick = { sourceMode = 1 }
-                                )
-                            }
-
-                            if (sourceMode == 0) {
-                                OutlinedTextField(
-                                    value = streamOrPlaylistUrl,
-                                    onValueChange = { streamOrPlaylistUrl = it },
-                                    label = { Text(".m3u8 veya .m3u Bağlantısı") },
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            } else {
-                                OutlinedTextField(
-                                    value = xtreamHost,
-                                    onValueChange = { xtreamHost = it },
-                                    label = { Text("Host (örn. http://panel:8080)") },
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
+                            OutlinedTextField(
+                                value = xtreamHost,
+                                onValueChange = { xtreamHost = it },
+                                label = { Text("Host (örn. http://panel:8080)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedTextField(
                                     value = xtreamUser,
                                     onValueChange = { xtreamUser = it },
-                                    label = { Text("Kullanıcı Adı") },
+                                    label = { Text("Kullanıcı") },
                                     singleLine = true,
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier.weight(1f)
                                 )
                                 OutlinedTextField(
                                     value = xtreamPass,
                                     onValueChange = { xtreamPass = it },
                                     label = { Text("Şifre") },
                                     singleLine = true,
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-
-                            var isLoadBtnFocused by remember { mutableStateOf(false) }
-
-                            Button(
-                                enabled = !isLoading,
-                                shape = RoundedCornerShape(12.dp),
-                                border = if (isLoadBtnFocused) BorderStroke(2.dp, Color.White) else null,
-                                onClick = {
-                                    favoritesStore.saveSourceConfig(
-                                        SavedSourceConfig(
-                                            mode = sourceMode,
-                                            m3uUrl = streamOrPlaylistUrl,
-                                            xtreamHost = xtreamHost,
-                                            xtreamUser = xtreamUser,
-                                            xtreamPass = xtreamPass
-                                        )
-                                    )
-                                    val targetUrl = if (sourceMode == 0) {
-                                        streamOrPlaylistUrl
-                                    } else {
-                                        PlaylistParser.buildXtreamM3uUrl(xtreamHost, xtreamUser, xtreamPass)
-                                    }
-
-                                    scope.launch {
-                                        isLoading = true
-                                        statusText = "Kanallar indiriliyor..."
-                                        try {
-                                            val loaded = PlaylistParser.loadChannelsFromInput(targetUrl)
-                                            channels = loaded
-                                            if (loaded.isNotEmpty()) {
-                                                // Otomatik olarak Kanallar sekmesine geç ve ilk kanala odaklan
-                                                rightTab = 0
-                                                playUrl(loaded.first().url, loaded.first().name)
-                                                delay(150)
-                                                runCatching { firstChannelFocusRequester.requestFocus() }
-                                            } else {
-                                                statusText = "Kanal bulunamadı."
-                                            }
-                                        } catch (e: Exception) {
-                                            statusText = "Hata: ${e.localizedMessage ?: "Bağlantı başarısız"}"
-                                        } finally {
-                                            isLoading = false
-                                        }
-                                    }
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .focusRequester(loadButtonFocusRequester)
-                                    .onFocusChanged { isLoadBtnFocused = it.isFocused }
-                            ) {
-                                Text(
-                                    text = if (isLoading) "Yükleniyor..." else "Yükle ve Oynat",
-                                    fontWeight = FontWeight.Bold
+                                    modifier = Modifier.weight(1f)
                                 )
                             }
                         }
+
+                        if (statusText.startsWith("Hata")) {
+                            Text(
+                                text = statusText,
+                                color = Color(0xFFF87171),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        enabled = !isLoading,
+                        onClick = {
+                            favoritesStore.saveSourceConfig(
+                                SavedSourceConfig(
+                                    mode = sourceMode,
+                                    m3uUrl = streamOrPlaylistUrl,
+                                    xtreamHost = xtreamHost,
+                                    xtreamUser = xtreamUser,
+                                    xtreamPass = xtreamPass
+                                )
+                            )
+                            val targetUrl = if (sourceMode == 0) {
+                                streamOrPlaylistUrl
+                            } else {
+                                PlaylistParser.buildXtreamM3uUrl(xtreamHost, xtreamUser, xtreamPass)
+                            }
+
+                            scope.launch {
+                                isLoading = true
+                                statusText = "Kanallar indiriliyor..."
+                                try {
+                                    val loaded = PlaylistParser.loadChannelsFromInput(targetUrl)
+                                    channels = loaded
+                                    selectedGroup = ALL_GROUP
+                                    if (loaded.isNotEmpty()) {
+                                        showSourceDialog = false
+                                        playChannel(loaded.first(), openBanner = false)
+                                        delay(150)
+                                        runCatching { firstChannelFocusRequester.requestFocus() }
+                                    } else {
+                                        statusText = "Hata: Kanal bulunamadı."
+                                    }
+                                } catch (e: Exception) {
+                                    statusText = "Hata: ${e.localizedMessage ?: "Bağlantı başarısız"}"
+                                } finally {
+                                    isLoading = false
+                                }
+                            }
+                        }
+                    ) {
+                        Text(if (isLoading) "Yükleniyor..." else "Yükle ve Oynat")
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        enabled = !isLoading,
+                        onClick = { showSourceDialog = false }
+                    ) {
+                        Text("Kapat")
                     }
                 }
-            }
+            )
         }
     }
 }
 
 @Composable
-private fun TvChoiceChip(
+private fun GroupNavItem(
+    title: String,
     selected: Boolean,
-    label: String,
-    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
@@ -620,35 +703,32 @@ private fun TvChoiceChip(
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = when {
+            isFocused -> MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
             selected -> MaterialTheme.colorScheme.primaryContainer
-            isFocused -> MaterialTheme.colorScheme.surfaceVariant
-            else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+            else -> Color.Transparent
         },
         border = BorderStroke(
             width = if (isFocused) 2.dp else 1.dp,
             color = when {
                 isFocused -> Color.White
                 selected -> MaterialTheme.colorScheme.primary
-                else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+                else -> Color.Transparent
             }
         ),
-        modifier = modifier
+        modifier = Modifier
+            .fillMaxWidth()
             .onFocusChanged { isFocused = it.isFocused }
             .focusable()
             .clickable { onClick() }
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (selected || isFocused) FontWeight.Bold else FontWeight.Normal,
+            color = if (selected || isFocused) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = if (selected || isFocused) FontWeight.Bold else FontWeight.Normal,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-            )
-        }
+        )
     }
 }
