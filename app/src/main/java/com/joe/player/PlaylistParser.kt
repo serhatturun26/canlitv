@@ -8,7 +8,8 @@ import java.net.URL
 
 data class ChannelItem(
     val name: String,
-    val url: String
+    val url: String,
+    val group: String = "Genel"
 )
 
 object PlaylistParser {
@@ -35,7 +36,9 @@ object PlaylistParser {
         }
 
         if (trimmed.endsWith(".m3u8", ignoreCase = true) || trimmed.contains("/live/")) {
-            return@withContext listOf(ChannelItem(name = "Direct Stream", url = trimmed))
+            return@withContext listOf(
+                ChannelItem(name = "Canlı Yayın", url = trimmed, group = "Tekil Yayın")
+            )
         }
 
         val body = fetchText(trimmed)
@@ -68,17 +71,30 @@ object PlaylistParser {
     fun parseM3uContent(content: String): List<ChannelItem> {
         val lines = content.lines().map { it.trim() }.filter { it.isNotEmpty() }
         val result = mutableListOf<ChannelItem>()
-        var pendingTitle = "Channel"
+        var pendingTitle = "Kanal"
+        var pendingGroup = "Genel"
+
+        val groupRegex = Regex("""group-title=["']([^"']*)["']""", RegexOption.IGNORE_CASE)
 
         for (line in lines) {
             if (line.startsWith("#EXTINF:", ignoreCase = true)) {
+                val match = groupRegex.find(line)
+                pendingGroup = match?.groupValues?.get(1)?.trim()?.ifBlank { "Genel" } ?: "Genel"
+
                 val commaIdx = line.lastIndexOf(',')
                 if (commaIdx != -1 && commaIdx + 1 < line.length) {
                     pendingTitle = line.substring(commaIdx + 1).trim()
                 }
             } else if (!line.startsWith("#")) {
-                result.add(ChannelItem(name = pendingTitle, url = line))
-                pendingTitle = "Channel"
+                result.add(
+                    ChannelItem(
+                        name = pendingTitle,
+                        url = line,
+                        group = pendingGroup
+                    )
+                )
+                pendingTitle = "Kanal"
+                pendingGroup = "Genel"
             }
         }
         return result
