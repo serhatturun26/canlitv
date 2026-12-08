@@ -1,5 +1,7 @@
 package com.tv2000.player.parser
 
+import com.tv2000.player.model.MediaType
+import com.tv2000.player.model.SeriesEpisode
 import com.tv2000.player.model.TvChannel
 import com.tv2000.player.model.XtreamConfig
 import kotlinx.coroutines.Dispatchers
@@ -13,25 +15,22 @@ object PlaylistParser {
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
         .followRedirects(true)
         .build()
 
-    /**
-     * Doğrudan tek bir .m3u8 / stream URL'si veya uzak .m3u / .m3u8 listesi yükler.
-     */
     suspend fun loadFromM3uOrStreamUrl(rawUrl: String): List<TvChannel> = withContext(Dispatchers.IO) {
         val trimmed = rawUrl.trim()
         if (trimmed.isEmpty()) return@withContext emptyList()
 
-        // Eğer kullanıcı doğrudan canlı yayın linki girdiyse (ör. .../playlist.m3u8)
         if (!trimmed.endsWith(".m3u", ignoreCase = true) && !trimmed.contains("get.php")) {
             return@withContext listOf(
                 TvChannel(
                     id = "direct_1",
                     name = "Canlı Yayın (.m3u8)",
                     group = "Doğrudan Bağlantı",
-                    streamUrl = trimmed
+                    streamUrl = trimmed,
+                    mediaType = MediaType.LIVE
                 )
             )
         }
@@ -69,13 +68,25 @@ object PlaylistParser {
                 val logoMatch = Regex("""tvg-logo="([^"]*)"""").find(line)
                 pendingLogo = logoMatch?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
             } else if (!line.startsWith("#")) {
+                val lowerGroup = pendingGroup.lowercase()
+                val lowerUrl = line.lowercase()
+                val detectedType = when {
+                    lowerGroup.contains("dizi") || lowerGroup.contains("series") || lowerUrl.contains("/series/") ->
+                        MediaType.SERIES
+                    lowerGroup.contains("film") || lowerGroup.contains("movie") || lowerGroup.contains("sinema") ||
+                        lowerGroup.contains("vod") || lowerUrl.contains("/movie/") ->
+                        MediaType.MOVIE
+                    else -> MediaType.LIVE
+                }
+
                 channels.add(
                     TvChannel(
-                        id = "m3u_$index",
+                        id = "m3u_${detectedType.name}_$index",
                         name = pendingName,
                         group = pendingGroup,
                         streamUrl = line,
-                        logoUrl = pendingLogo
+                        logoUrl = pendingLogo,
+                        mediaType = detectedType
                     )
                 )
                 index++
@@ -87,58 +98,198 @@ object PlaylistParser {
         return channels
     }
 
-    /**
-     * Xtream Codes API üzerinden canlı kanalları (get_live_streams) çeker
-     * ve oynatılabilir .m3u8 / ts yayın URL'lerini üretir.
-     */
-    suspend fun loadFromXtream(config: XtreamConfig): List<TvChannel> = withContext(Dispatchers.IO) {
-        val baseHost = config.host.trim().removeSuffix("/")
-        val normalizedHost = if (baseHost.startsWith("http://") || baseHost.startsWith("https://")) {
-            baseHost
+    private fun normalizeHost(rawHost: String): String {
+        val trimmed = rawHost.trim().removeSuffix("/")
+        return if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+            trimmed
         } else {
-            "http://$baseHost"
+            "http://$trimmed"
         }
+    }
 
-        val user = config.username.trim()
-        val pass = config.password.trim()
-
-        val apiUrl = "$normalizedHost/player_api.php?username=$user&password=$pass&action=get_live_streams"
+    private fun fetchJsonArray(url: String): JSONArray {
         val request = Request.Builder()
-            .url(apiUrl)
+            .url(url)
             .header("User-Agent", "2000TV-Player/1.0")
             .build()
 
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
-                error("Xtream bağlantısı başarısız: HTTP ${response.code}")
+                error("Sunucu yanıtı hatalı: HTTP ${response.code}")
             }
-            val body = response.body?.string().orEmpty()
-            val array = JSONArray(body)
-            val list = mutableListOf<TvChannel>()
-
-            for (i in 0 until array.length()) {
-                val obj = array.optJSONObject(i) ?: continue
-                val streamId = obj.optInt("stream_id", -1)
-                if (streamId <= 0) continue
-
-                val name = obj.optString("name", "Kanal $streamId")
-                val catId = obj.optString("category_id", "Canlı TV")
-                val icon = obj.optString("stream_icon", "").takeIf { it.isNotBlank() }
-
-                // HLS (.m3u8) yayın bağlantısı
-                val streamUrl = "$normalizedHost/live/$user/$pass/$streamId.m3u8"
-
-                list.add(
-                    TvChannel(
-                        id = "xt_$streamId",
-                        name = name,
-                        group = "Kategori #$catId",
-                        streamUrl = streamUrl,
-                        logoUrl = icon
-                    )
-                )
-            }
-            list
+            val body = response.body?.string().orEmpty().trim()
+            if (body.isEmpty() || !body.startsWith("[")) return JSONArray()
+            return JSONArray(body)
         }
     }
+
+    private fun fetchCategoryMap(baseUrl: String, user: String, pass: String, action: String): Map<String, String> {
+        return try {
+            val arr = fetchJsonArray("$baseUrl/player_api.php?username=$user&password=$pass&action=$action")
+            val map = mutableMapOf<String, String>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = obj.optString("category_id", "").trim()
+                val name = obj.optString("category_name", "").trim()
+                if (id.isNotEmpty() && name.isNotEmpty()) {
+                    map[id] = name
+                }
+            }
+            map
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    /**
+     * Xtream üzerinden Canlı TV, Filmler (VOD) ve Dizileri gerçek kategori isimleriyle çeker.
+     */
+    suspend fun loadFromXtream(config: XtreamConfig): List<TvChannel> = withContext(Dispatchers.IO) {
+        val host = normalizeHost(config.host)
+        val user = config.username.trim()
+        val pass = config.password.trim()
+        if (host.isEmpty() || user.isEmpty() || pass.isEmpty()) {
+            error("Sunucu, kullanıcı adı ve şifre gerekli.")
+        }
+
+        val result = mutableListOf<TvChannel>()
+
+        // 1. Canlı TV + Kategorileri
+        val liveCatMap = fetchCategoryMap(host, user, pass, "get_live_categories")
+        val liveArr = fetchJsonArray("$host/player_api.php?username=$user&password=$pass&action=get_live_streams")
+        for (i in 0 until liveArr.length()) {
+            val obj = liveArr.optJSONObject(i) ?: continue
+            val streamId = obj.optInt("stream_id", -1)
+            if (streamId <= 0) continue
+
+            val name = obj.optString("name", "Kanal $streamId").trim()
+            val catId = obj.optString("category_id", "").trim()
+            val catName = liveCatMap[catId] ?: if (catId.isNotEmpty()) "Canlı #$catId" else "Canlı TV"
+            val icon = obj.optString("stream_icon", "").takeIf { it.isNotBlank() }
+
+            result.add(
+                TvChannel(
+                    id = "xt_live_$streamId",
+                    name = name,
+                    group = catName,
+                    streamUrl = "$host/live/$user/$pass/$streamId.m3u8",
+                    logoUrl = icon,
+                    mediaType = MediaType.LIVE
+                )
+            )
+        }
+
+        // 2. Filmler (VOD) + Kategorileri
+        val vodCatMap = fetchCategoryMap(host, user, pass, "get_vod_categories")
+        val vodArr = fetchJsonArray("$host/player_api.php?username=$user&password=$pass&action=get_vod_streams")
+        for (i in 0 until vodArr.length()) {
+            val obj = vodArr.optJSONObject(i) ?: continue
+            val streamId = obj.optInt("stream_id", -1)
+            if (streamId <= 0) continue
+
+            val name = obj.optString("name", "Film $streamId").trim()
+            val catId = obj.optString("category_id", "").trim()
+            val catName = vodCatMap[catId] ?: if (catId.isNotEmpty()) "Film #$catId" else "Filmler"
+            val icon = obj.optString("stream_icon", "").takeIf { it.isNotBlank() }
+            val ext = obj.optString("container_extension", "mp4").ifBlank { "mp4" }
+
+            result.add(
+                TvChannel(
+                    id = "xt_vod_$streamId",
+                    name = name,
+                    group = catName,
+                    streamUrl = "$host/movie/$user/$pass/$streamId.$ext",
+                    logoUrl = icon,
+                    mediaType = MediaType.MOVIE,
+                    containerExtension = ext
+                )
+            )
+        }
+
+        // 3. Diziler (Series) + Kategorileri
+        val seriesCatMap = fetchCategoryMap(host, user, pass, "get_series_categories")
+        val seriesArr = fetchJsonArray("$host/player_api.php?username=$user&password=$pass&action=get_series")
+        for (i in 0 until seriesArr.length()) {
+            val obj = seriesArr.optJSONObject(i) ?: continue
+            val seriesId = obj.optInt("series_id", -1)
+            if (seriesId <= 0) continue
+
+            val name = obj.optString("name", "Dizi $seriesId").trim()
+            val catId = obj.optString("category_id", "").trim()
+            val catName = seriesCatMap[catId] ?: if (catId.isNotEmpty()) "Dizi #$catId" else "Diziler"
+            val icon = obj.optString("cover", "").takeIf { it.isNotBlank() }
+
+            result.add(
+                TvChannel(
+                    id = "xt_series_$seriesId",
+                    name = name,
+                    group = catName,
+                    streamUrl = "",
+                    logoUrl = icon,
+                    mediaType = MediaType.SERIES,
+                    seriesId = seriesId
+                )
+            )
+        }
+
+        result
+    }
+
+    /**
+     * Seçilen dizinin sezon ve bölümlerini (get_series_info) getirir.
+     */
+    suspend fun loadSeriesEpisodes(config: XtreamConfig, seriesId: Int): List<SeriesEpisode> =
+        withContext(Dispatchers.IO) {
+            val host = normalizeHost(config.host)
+            val user = config.username.trim()
+            val pass = config.password.trim()
+            val url = "$host/player_api.php?username=$user&password=$pass&action=get_series_info&series_id=$seriesId"
+
+            val request = Request.Builder()
+                .url(url)
+                .header("User-Agent", "2000TV-Player/1.0")
+                .build()
+
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@withContext emptyList()
+                val body = response.body?.string().orEmpty().trim()
+                if (!body.startsWith("{")) return@withContext emptyList()
+
+                val root = org.json.JSONObject(body)
+                val episodesObj = root.optJSONObject("episodes") ?: return@withContext emptyList()
+                val episodesList = mutableListOf<SeriesEpisode>()
+
+                val seasonKeys = episodesObj.keys()
+                while (seasonKeys.hasNext()) {
+                    val seasonKey = seasonKeys.next()
+                    val epArray = episodesObj.optJSONArray(seasonKey) ?: continue
+                    for (i in 0 until epArray.length()) {
+                        val epObj = epArray.optJSONObject(i) ?: continue
+                        val epId = epObj.optString("id", "").trim()
+                        if (epId.isEmpty()) continue
+
+                        val ext = epObj.optString("container_extension", "mp4").ifBlank { "mp4" }
+                        val seasonNum = epObj.optInt("season", seasonKey.toIntOrNull() ?: 1)
+                        val epNum = epObj.optInt("episode_num", i + 1)
+                        val rawTitle = epObj.optString("title", "").trim()
+                        val displayTitle = if (rawTitle.isNotEmpty()) {
+                            "S${seasonNum}E${epNum} - $rawTitle"
+                        } else {
+                            "Sezon $seasonNum • Bölüm $epNum"
+                        }
+
+                        episodesList.add(
+                            SeriesEpisode(
+                                id = epId,
+                                title = displayTitle,
+                                season = seasonNum,
+                                episodeNum = epNum,
+                                streamUrl = "$host/series/$user/$pass/$epId.$ext"
+                            )
+                        )
+                    }
+                }
+                episodesList.sortedWith(compareBy({ it.season }, { it.episodeNum }))
+            }
+        }
 }
