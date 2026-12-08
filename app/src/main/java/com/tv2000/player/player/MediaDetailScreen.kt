@@ -12,11 +12,14 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -44,7 +47,6 @@ import com.tv2000.player.model.SeriesEpisode
 import com.tv2000.player.model.TvChannel
 import com.tv2000.player.model.XtreamConfig
 import com.tv2000.player.parser.PlaylistParser
-import kotlinx.coroutines.launch
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -55,10 +57,13 @@ fun MediaDetailScreen(
     onPlaybackStarted: (id: String, title: String, streamUrl: String) -> Unit
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+
+    var releaseYear by remember(item.id) { mutableStateOf(item.releaseYear) }
+    var rating by remember(item.id) { mutableStateOf(item.rating) }
+    var plot by remember(item.id) { mutableStateOf(item.plot) }
 
     var episodes by remember { mutableStateOf<List<SeriesEpisode>>(emptyList()) }
-    var isLoadingEpisodes by remember { mutableStateOf(item.mediaType == MediaType.SERIES) }
+    var isLoadingMeta by remember { mutableStateOf(true) }
     var detailError by remember { mutableStateOf<String?>(null) }
 
     var playingUrl by remember {
@@ -95,20 +100,40 @@ fun MediaDetailScreen(
     }
 
     LaunchedEffect(item.id) {
-        if (item.mediaType == MediaType.SERIES && item.seriesId != null) {
-            isLoadingEpisodes = true
-            detailError = null
-            try {
-                val loaded = PlaylistParser.loadSeriesEpisodes(xtreamConfig, item.seriesId)
-                episodes = loaded
-                if (loaded.isEmpty()) {
-                    detailError = "Bu dizi için bölüm bilgisi bulunamadı."
+        isLoadingMeta = true
+        detailError = null
+        try {
+            when (item.mediaType) {
+                MediaType.SERIES -> {
+                    val seriesId = item.seriesId
+                    if (seriesId != null) {
+                        val detail = PlaylistParser.loadSeriesDetail(xtreamConfig, seriesId)
+                        releaseYear = detail.meta.releaseYear ?: releaseYear
+                        rating = detail.meta.rating ?: rating
+                        plot = detail.meta.plot ?: plot
+                        episodes = detail.episodes
+                        if (detail.episodes.isEmpty()) {
+                            detailError = "Bu dizi için bölüm bilgisi bulunamadı."
+                        }
+                    }
                 }
-            } catch (_: Exception) {
-                detailError = "Dizi bölümleri yüklenirken hata oluştu."
-            } finally {
-                isLoadingEpisodes = false
+                MediaType.MOVIE -> {
+                    val vodId = item.id.removePrefix("xt_vod_").toIntOrNull()
+                    if (vodId != null && (releaseYear == null || rating == null || plot == null)) {
+                        val meta = PlaylistParser.loadMovieMeta(xtreamConfig, vodId)
+                        releaseYear = releaseYear ?: meta.releaseYear
+                        rating = rating ?: meta.rating
+                        plot = plot ?: meta.plot
+                    }
+                }
+                MediaType.LIVE -> Unit
             }
+        } catch (_: Exception) {
+            if (item.mediaType == MediaType.SERIES) {
+                detailError = "Dizi detayları yüklenirken hata oluştu."
+            }
+        } finally {
+            isLoadingMeta = false
         }
     }
 
@@ -224,107 +249,190 @@ fun MediaDetailScreen(
             Spacer(modifier = Modifier.height(10.dp))
         }
 
-        // Poster ve İçerik Bilgileri Kartı
+        // Poster, Çıkış Yılı, Puan ve Özet Kartı
         Surface(
             shape = RoundedCornerShape(14.dp),
             color = Color(0xFF141923),
             border = BorderStroke(1.dp, Color(0xFF263042)),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier.padding(12.dp),
-                verticalAlignment = Alignment.Top
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .width(96.dp)
-                        .height(138.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF1C2434))
-                ) {
-                    if (!item.logoUrl.isNullOrBlank()) {
-                        AsyncImage(
-                            model = item.logoUrl,
-                            contentDescription = item.name,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        Icon(
-                            imageVector = if (item.mediaType == MediaType.MOVIE) Icons.Default.Movie else Icons.Default.VideoLibrary,
-                            contentDescription = null,
-                            tint = Color(0xFFF59E0B),
-                            modifier = Modifier.size(36.dp)
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(12.dp))
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = item.name,
-                        color = Color(0xFFF8FAFC),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Kategori: ${item.group}",
-                        color = Color(0xFFF59E0B),
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
                     if (item.mediaType == MediaType.MOVIE) {
-                        val formatInfo = item.containerExtension?.uppercase() ?: "YAYIN"
-                        Text(
-                            text = "Tür: Film  •  Format: $formatInfo",
-                            color = Color(0xFF94A3B8),
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Button(
-                            onClick = { startStream(item.id, item.name, item.streamUrl) },
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFFF59E0B),
-                                contentColor = Color(0xFF090C12)
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(44.dp)
-                                .onFocusChanged { isPlayBtnFocused = it.isFocused }
-                                .then(
-                                    if (isPlayBtnFocused) {
-                                        Modifier.border(2.dp, Color(0xFF38BDF8), RoundedCornerShape(10.dp))
-                                    } else {
-                                        Modifier
-                                    }
-                                )
-                        ) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = null)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Filmi Oynat", fontWeight = FontWeight.Bold)
-                        }
+                        Modifier.weight(1f)
                     } else {
-                        val seasonCount = episodes.map { it.season }.distinct().size
+                        Modifier
+                    }
+                )
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .width(96.dp)
+                            .height(138.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFF1C2434))
+                    ) {
+                        if (!item.logoUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = item.logoUrl,
+                                contentDescription = item.name,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Icon(
+                                imageVector = if (item.mediaType == MediaType.MOVIE) Icons.Default.Movie else Icons.Default.VideoLibrary,
+                                contentDescription = null,
+                                tint = Color(0xFFF59E0B),
+                                modifier = Modifier.size(36.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (isLoadingEpisodes) {
-                                "Sezon ve bölümler yükleniyor..."
-                            } else {
-                                "Sezon: $seasonCount  •  Toplam Bölüm: ${episodes.size}"
-                            },
-                            color = Color(0xFF94A3B8),
-                            style = MaterialTheme.typography.bodySmall
+                            text = item.name,
+                            color = Color(0xFFF8FAFC),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Kategori: ${item.group}",
+                            color = Color(0xFF38BDF8),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        // Çıkış Yılı ve Puan Rozetleri
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (!releaseYear.isNullOrBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = Color(0xFF1C2434)
+                                ) {
+                                    Text(
+                                        text = "Yıl: $releaseYear",
+                                        color = Color(0xFFF8FAFC),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+
+                            if (!rating.isNullOrBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = Color(0xFFF59E0B).copy(alpha = 0.18f)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Star,
+                                            contentDescription = null,
+                                            tint = Color(0xFFF59E0B),
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = "Puan: $rating",
+                                            color = Color(0xFFF59E0B),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(6.dp))
+                        if (item.mediaType == MediaType.MOVIE) {
+                            val formatInfo = item.containerExtension?.uppercase() ?: "YAYIN"
+                            Text(
+                                text = "Format: $formatInfo",
+                                color = Color(0xFF94A3B8),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Button(
+                                onClick = { startStream(item.id, item.name, item.streamUrl) },
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFFF59E0B),
+                                    contentColor = Color(0xFF090C12)
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(44.dp)
+                                    .onFocusChanged { isPlayBtnFocused = it.isFocused }
+                                    .then(
+                                        if (isPlayBtnFocused) {
+                                            Modifier.border(2.dp, Color(0xFF38BDF8), RoundedCornerShape(10.dp))
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
+                            ) {
+                                Icon(Icons.Default.PlayArrow, contentDescription = null)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Filmi Oynat", fontWeight = FontWeight.Bold)
+                            }
+                        } else {
+                            val seasonCount = episodes.map { it.season }.distinct().size
+                            Text(
+                                text = if (isLoadingMeta && episodes.isEmpty()) {
+                                    "Sezon ve bölümler yükleniyor..."
+                                } else {
+                                    "Sezon: $seasonCount  •  Bölüm: ${episodes.size}"
+                                },
+                                color = Color(0xFF94A3B8),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
                     }
                 }
+
+                // Özet Alanı
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = "Özet",
+                    color = Color(0xFFF59E0B),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = when {
+                        !plot.isNullOrBlank() -> plot!!
+                        isLoadingMeta -> "Özet bilgisi yükleniyor..."
+                        else -> "Bu içerik için özet bilgisi bulunmuyor."
+                    },
+                    color = Color(0xFFCBD5E1),
+                    style = MaterialTheme.typography.bodyMedium
+                )
             }
         }
 
@@ -340,7 +448,7 @@ fun MediaDetailScreen(
             Spacer(modifier = Modifier.height(6.dp))
 
             when {
-                isLoadingEpisodes -> {
+                isLoadingMeta && episodes.isEmpty() -> {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
@@ -350,7 +458,7 @@ fun MediaDetailScreen(
                         CircularProgressIndicator(color = Color(0xFFF59E0B))
                     }
                 }
-                detailError != null -> {
+                detailError != null && episodes.isEmpty() -> {
                     Text(
                         text = detailError!!,
                         color = Color(0xFF94A3B8),
