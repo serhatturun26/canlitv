@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -63,6 +64,7 @@ fun MediaDetailScreen(
     var plot by remember(item.id) { mutableStateOf(item.plot) }
 
     var episodes by remember { mutableStateOf<List<SeriesEpisode>>(emptyList()) }
+    var selectedSeason by remember { mutableStateOf<Int?>(null) }
     var isLoadingMeta by remember { mutableStateOf(true) }
     var detailError by remember { mutableStateOf<String?>(null) }
 
@@ -80,6 +82,16 @@ fun MediaDetailScreen(
 
     var isBackFocused by remember { mutableStateOf(false) }
     var isPlayBtnFocused by remember { mutableStateOf(false) }
+
+    val seasons = remember(episodes) {
+        episodes.map { it.season }.distinct().sorted()
+    }
+
+    val visibleEpisodes = remember(episodes, selectedSeason) {
+        val activeSeason = selectedSeason
+        if (activeSeason == null) episodes
+        else episodes.filter { it.season == activeSeason }
+    }
 
     val detailPlayer = remember {
         ExoPlayer.Builder(context).build().apply {
@@ -102,6 +114,7 @@ fun MediaDetailScreen(
     LaunchedEffect(item.id) {
         isLoadingMeta = true
         detailError = null
+        selectedSeason = null
         try {
             when (item.mediaType) {
                 MediaType.SERIES -> {
@@ -112,6 +125,7 @@ fun MediaDetailScreen(
                         rating = detail.meta.rating ?: rating
                         plot = detail.meta.plot ?: plot
                         episodes = detail.episodes
+                        selectedSeason = detail.episodes.map { it.season }.distinct().sorted().firstOrNull()
                         if (detail.episodes.isEmpty()) {
                             detailError = "Bu dizi için bölüm bilgisi bulunamadı."
                         }
@@ -399,12 +413,11 @@ fun MediaDetailScreen(
                                 Text("Filmi Oynat", fontWeight = FontWeight.Bold)
                             }
                         } else {
-                            val seasonCount = episodes.map { it.season }.distinct().size
                             Text(
                                 text = if (isLoadingMeta && episodes.isEmpty()) {
                                     "Sezon ve bölümler yükleniyor..."
                                 } else {
-                                    "Sezon: $seasonCount  •  Bölüm: ${episodes.size}"
+                                    "Sezon: ${seasons.size}  •  Bölüm: ${episodes.size}"
                                 },
                                 color = Color(0xFF94A3B8),
                                 style = MaterialTheme.typography.bodySmall
@@ -443,7 +456,51 @@ fun MediaDetailScreen(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
-            Spacer(modifier = Modifier.height(6.dp))
+
+            if (seasons.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(seasons, key = { it }) { seasonNum ->
+                        val isSelectedSeason = selectedSeason == seasonNum
+                        var isSeasonFocused by remember { mutableStateOf(false) }
+
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(
+                                    when {
+                                        isSelectedSeason -> Color(0xFFF59E0B)
+                                        isSeasonFocused -> Color(0xFF1C2434)
+                                        else -> Color(0xFF141923)
+                                    }
+                                )
+                                .border(
+                                    width = if (isSeasonFocused) 2.dp else 1.dp,
+                                    color = if (isSeasonFocused) Color(0xFF38BDF8) else Color(0xFF263042),
+                                    shape = RoundedCornerShape(18.dp)
+                                )
+                                .onFocusChanged { isSeasonFocused = it.isFocused }
+                                .focusable()
+                                .clickable { selectedSeason = seasonNum }
+                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                        ) {
+                            Text(
+                                text = "Sezon $seasonNum",
+                                color = if (isSelectedSeason) Color(0xFF090C12) else Color(0xFFF8FAFC),
+                                fontWeight = if (isSelectedSeason || isSeasonFocused) FontWeight.Bold else FontWeight.Medium,
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
 
             when {
                 isLoadingMeta && episodes.isEmpty() -> {
@@ -471,7 +528,7 @@ fun MediaDetailScreen(
                             .weight(1f),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        items(episodes, key = { it.id }) { ep ->
+                        items(visibleEpisodes, key = { it.id }) { ep ->
                             val epId = "ep_${ep.id}"
                             val isSelected = playingEpisodeId == epId
                             var isFocused by remember { mutableStateOf(false) }
