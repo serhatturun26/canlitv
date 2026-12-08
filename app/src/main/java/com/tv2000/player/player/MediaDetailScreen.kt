@@ -167,7 +167,6 @@ fun MediaDetailScreen(
             )
             .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
-        // Üst Geri Dön Barı
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
@@ -214,7 +213,6 @@ fun MediaDetailScreen(
             )
         }
 
-        // Aktif Oynatılan Bölüm / Film Varsa Oynatıcıyı Göster
         if (playingUrl.isNotBlank()) {
             Box(
                 modifier = Modifier
@@ -249,7 +247,6 @@ fun MediaDetailScreen(
             Spacer(modifier = Modifier.height(10.dp))
         }
 
-        // Poster, Çıkış Yılı, Puan ve Özet Kartı
         Surface(
             shape = RoundedCornerShape(14.dp),
             color = Color(0xFF141923),
@@ -321,18 +318,18 @@ fun MediaDetailScreen(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
 
-                        // Çıkış Yılı ve Puan Rozetleri
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            if (!releaseYear.isNullOrBlank()) {
+                            val yearVal = releaseYear
+                            if (!yearVal.isNullOrBlank()) {
                                 Surface(
                                     shape = RoundedCornerShape(6.dp),
                                     color = Color(0xFF1C2434)
                                 ) {
                                     Text(
-                                        text = "Yıl: $releaseYear",
+                                        text = "Yıl: $yearVal",
                                         color = Color(0xFFF8FAFC),
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
@@ -341,7 +338,8 @@ fun MediaDetailScreen(
                                 }
                             }
 
-                            if (!rating.isNullOrBlank()) {
+                            val ratingVal = rating
+                            if (!ratingVal.isNullOrBlank()) {
                                 Surface(
                                     shape = RoundedCornerShape(6.dp),
                                     color = Color(0xFFF59E0B).copy(alpha = 0.18f)
@@ -358,7 +356,7 @@ fun MediaDetailScreen(
                                         )
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text(
-                                            text = "Puan: $rating",
+                                            text = "Puan: $ratingVal",
                                             color = Color(0xFFF59E0B),
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold
@@ -415,7 +413,6 @@ fun MediaDetailScreen(
                     }
                 }
 
-                // Özet Alanı
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
                     text = "Özet",
@@ -424,19 +421,20 @@ fun MediaDetailScreen(
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(modifier = Modifier.height(4.dp))
+
+                val plotText: String = when {
+                    !plot.isNullOrBlank() -> plot.orEmpty()
+                    isLoadingMeta -> "Özet bilgisi yükleniyor..."
+                    else -> "Bu içerik için özet bilgisi bulunmuyor."
+                }
                 Text(
-                    text = when {
-                        !plot.isNullOrBlank() -> plot!!
-                        isLoadingMeta -> "Özet bilgisi yükleniyor..."
-                        else -> "Bu içerik için özet bilgisi bulunmuyor."
-                    },
+                    text = plotText,
                     color = Color(0xFFCBD5E1),
                     style = MaterialTheme.typography.bodyMedium
                 )
             }
         }
 
-        // Dizi ise bu sayfada Bölüm Listesi
         if (item.mediaType == MediaType.SERIES) {
             Spacer(modifier = Modifier.height(10.dp))
             Text(
@@ -460,7 +458,7 @@ fun MediaDetailScreen(
                 }
                 detailError != null && episodes.isEmpty() -> {
                     Text(
-                        text = detailError!!,
+                        text = detailError.orEmpty(),
                         color = Color(0xFF94A3B8),
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(top = 8.dp)
