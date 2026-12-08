@@ -1,0 +1,426 @@
+package com.tv2000.player.player
+
+import android.content.Context
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import androidx.annotation.OptIn
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import coil.compose.AsyncImage
+import com.tv2000.player.model.MediaType
+import com.tv2000.player.model.SeriesEpisode
+import com.tv2000.player.model.TvChannel
+import com.tv2000.player.model.XtreamConfig
+import com.tv2000.player.parser.PlaylistParser
+import kotlinx.coroutines.launch
+
+@OptIn(UnstableApi::class)
+@Composable
+fun MediaDetailScreen(
+    item: TvChannel,
+    xtreamConfig: XtreamConfig,
+    onBack: () -> Unit,
+    onPlaybackStarted: (id: String, title: String, streamUrl: String) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var episodes by remember { mutableStateOf<List<SeriesEpisode>>(emptyList()) }
+    var isLoadingEpisodes by remember { mutableStateOf(item.mediaType == MediaType.SERIES) }
+    var detailError by remember { mutableStateOf<String?>(null) }
+
+    var playingUrl by remember {
+        mutableStateOf(if (item.mediaType == MediaType.MOVIE) item.streamUrl else "")
+    }
+    var playingTitle by remember { mutableStateOf(item.name) }
+    var playingEpisodeId by remember { mutableStateOf<String?>(null) }
+    var playerStatus by remember {
+        mutableStateOf(
+            if (item.mediaType == MediaType.MOVIE) "Oynatmak için başlatın veya seçin."
+            else "Bölüm seçin ve oynatın."
+        )
+    }
+
+    var isBackFocused by remember { mutableStateOf(false) }
+    var isPlayBtnFocused by remember { mutableStateOf(false) }
+
+    val detailPlayer = remember {
+        ExoPlayer.Builder(context).build().apply {
+            playWhenReady = true
+        }
+    }
+
+    fun startStream(id: String, title: String, url: String) {
+        if (url.isBlank()) return
+        playingEpisodeId = id
+        playingTitle = title
+        playingUrl = url
+        playerStatus = "Yükleniyor: $title"
+        onPlaybackStarted(id, title, url)
+        detailPlayer.setMediaItem(MediaItem.fromUri(url))
+        detailPlayer.prepare()
+        detailPlayer.play()
+    }
+
+    LaunchedEffect(item.id) {
+        if (item.mediaType == MediaType.SERIES && item.seriesId != null) {
+            isLoadingEpisodes = true
+            detailError = null
+            try {
+                val loaded = PlaylistParser.loadSeriesEpisodes(xtreamConfig, item.seriesId)
+                episodes = loaded
+                if (loaded.isEmpty()) {
+                    detailError = "Bu dizi için bölüm bilgisi bulunamadı."
+                }
+            } catch (_: Exception) {
+                detailError = "Dizi bölümleri yüklenirken hata oluştu."
+            } finally {
+                isLoadingEpisodes = false
+            }
+        }
+    }
+
+    DisposableEffect(detailPlayer) {
+        val listener = object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                playerStatus = "Yayın hatası: ${error.errorCodeName}"
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) {
+                    playerStatus = "Oynatılıyor: $playingTitle"
+                }
+            }
+        }
+        detailPlayer.addListener(listener)
+
+        onDispose {
+            detailPlayer.removeListener(listener)
+            detailPlayer.release()
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(Color(0xFF0B0F17), Color(0xFF090C12))
+                )
+            )
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+    ) {
+        // Üst Geri Dön Barı
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (isBackFocused) Color(0xFF1C2434) else Color(0xFF141923))
+                    .border(
+                        width = if (isBackFocused) 2.dp else 1.dp,
+                        color = if (isBackFocused) Color(0xFFF59E0B) else Color(0xFF263042),
+                        shape = RoundedCornerShape(10.dp)
+                    )
+                    .onFocusChanged { isBackFocused = it.isFocused }
+                    .focusable()
+                    .clickable(onClick = onBack)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Geri",
+                        tint = Color(0xFFF59E0B)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Listeye Dön",
+                        color = Color(0xFFF8FAFC),
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = if (item.mediaType == MediaType.MOVIE) "Film Detayı" else "Dizi Detayı",
+                color = Color(0xFF94A3B8),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        // Aktif Oynatılan Bölüm / Film Varsa Oynatıcıyı Göster
+        if (playingUrl.isNotBlank()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(205.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.Black)
+                    .border(1.5.dp, Color(0xFF38BDF8), RoundedCornerShape(14.dp))
+            ) {
+                AndroidView(
+                    factory = { ctx: Context ->
+                        PlayerView(ctx).apply {
+                            player = detailPlayer
+                            useController = true
+                            layoutParams = FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = playerStatus,
+                color = Color(0xFF38BDF8),
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+        }
+
+        // Poster ve İçerik Bilgileri Kartı
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = Color(0xFF141923),
+            border = BorderStroke(1.dp, Color(0xFF263042)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.padding(12.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .width(96.dp)
+                        .height(138.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF1C2434))
+                ) {
+                    if (!item.logoUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = item.logoUrl,
+                            contentDescription = item.name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Icon(
+                            imageVector = if (item.mediaType == MediaType.MOVIE) Icons.Default.Movie else Icons.Default.VideoLibrary,
+                            contentDescription = null,
+                            tint = Color(0xFFF59E0B),
+                            modifier = Modifier.size(36.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = item.name,
+                        color = Color(0xFFF8FAFC),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Kategori: ${item.group}",
+                        color = Color(0xFFF59E0B),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    if (item.mediaType == MediaType.MOVIE) {
+                        val formatInfo = item.containerExtension?.uppercase() ?: "YAYIN"
+                        Text(
+                            text = "Tür: Film  •  Format: $formatInfo",
+                            color = Color(0xFF94A3B8),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Button(
+                            onClick = { startStream(item.id, item.name, item.streamUrl) },
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFFF59E0B),
+                                contentColor = Color(0xFF090C12)
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(44.dp)
+                                .onFocusChanged { isPlayBtnFocused = it.isFocused }
+                                .then(
+                                    if (isPlayBtnFocused) {
+                                        Modifier.border(2.dp, Color(0xFF38BDF8), RoundedCornerShape(10.dp))
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                        ) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = null)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Filmi Oynat", fontWeight = FontWeight.Bold)
+                        }
+                    } else {
+                        val seasonCount = episodes.map { it.season }.distinct().size
+                        Text(
+                            text = if (isLoadingEpisodes) {
+                                "Sezon ve bölümler yükleniyor..."
+                            } else {
+                                "Sezon: $seasonCount  •  Toplam Bölüm: ${episodes.size}"
+                            },
+                            color = Color(0xFF94A3B8),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
+        }
+
+        // Dizi ise bu sayfada Bölüm Listesi
+        if (item.mediaType == MediaType.SERIES) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = "Bölümler",
+                color = Color(0xFFF8FAFC),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+
+            when {
+                isLoadingEpisodes -> {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    ) {
+                        CircularProgressIndicator(color = Color(0xFFF59E0B))
+                    }
+                }
+                detailError != null -> {
+                    Text(
+                        text = detailError!!,
+                        color = Color(0xFF94A3B8),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                }
+                else -> {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(episodes, key = { it.id }) { ep ->
+                            val epId = "ep_${ep.id}"
+                            val isSelected = playingEpisodeId == epId
+                            var isFocused by remember { mutableStateOf(false) }
+
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = when {
+                                    isFocused -> Color(0xFF1C2434)
+                                    isSelected -> Color(0xFF132A3A)
+                                    else -> Color(0xFF141923)
+                                },
+                                border = BorderStroke(
+                                    width = if (isFocused) 2.5.dp else 1.dp,
+                                    color = when {
+                                        isFocused -> Color(0xFFF59E0B)
+                                        isSelected -> Color(0xFF38BDF8)
+                                        else -> Color(0xFF263042)
+                                    }
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onFocusChanged { isFocused = it.isFocused }
+                                    .focusable()
+                                    .clickable { startStream(epId, "${item.name} - ${ep.title}", ep.streamUrl) }
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.PlayArrow,
+                                        contentDescription = null,
+                                        tint = if (isSelected || isFocused) Color(0xFFF59E0B) else Color(0xFF38BDF8)
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = ep.title,
+                                            color = Color(0xFFF8FAFC),
+                                            fontWeight = if (isSelected || isFocused) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "Sezon ${ep.season} • Bölüm ${ep.episodeNum}",
+                                            color = Color(0xFF94A3B8),
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
