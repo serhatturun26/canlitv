@@ -4,28 +4,38 @@ import android.content.Context
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.annotation.OptIn
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
@@ -39,6 +49,18 @@ import com.tv2000.player.model.XtreamConfig
 import com.tv2000.player.parser.PlaylistParser
 import com.tv2000.player.storage.TvStorage
 import kotlinx.coroutines.launch
+
+private object Tv2000Colors {
+    val Background = Color(0xFF090C12)
+    val Surface = Color(0xFF141923)
+    val SurfaceElevated = Color(0xFF1C2434)
+    val ActiveChannelBg = Color(0xFF132A3A)
+    val Gold = Color(0xFFF59E0B)
+    val Cyan = Color(0xFF38BDF8)
+    val TextPrimary = Color(0xFFF8FAFC)
+    val TextSecondary = Color(0xFF94A3B8)
+    val BorderIdle = Color(0xFF263042)
+}
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -68,11 +90,12 @@ fun TvPlayerScreen() {
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("Tümü") }
     var isFormExpanded by remember { mutableStateOf(initialChannels.isEmpty()) }
+    var isFullscreenPlayer by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(false) }
     var statusMessage by remember {
         mutableStateOf(
             if (initialChannels.isNotEmpty()) {
-                "${initialChannels.size} kayıtlı kanal yüklendi."
+                "${initialChannels.size} kayıtlı kanal hazır."
             } else {
                 "Bir M3U/M3U8 bağlantısı veya Xtream bilgisi girin."
             }
@@ -191,58 +214,79 @@ fun TvPlayerScreen() {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0E1117))
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(Color(0xFF0B0F17), Tv2000Colors.Background)
+                )
+            )
+            .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
-        // Üst Marka Başlığı ve Hızlı İşlemler
+        // Üst Marka Başlığı ve Kumanda Aksiyonları
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 6.dp)
+                .padding(bottom = 8.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Default.Tv,
-                    contentDescription = null,
-                    tint = Color(0xFF00E5FF)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "2000TV",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Tv2000Colors.Gold.copy(alpha = 0.16f))
+                        .border(1.dp, Tv2000Colors.Gold.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.LiveTv,
+                        contentDescription = null,
+                        tint = Tv2000Colors.Gold,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Column {
+                    Text(
+                        text = "2000TV",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Tv2000Colors.TextPrimary
+                    )
+                    Text(
+                        text = activeChannel?.name ?: "Canlı Yayın Oynatıcı",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Tv2000Colors.Gold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 if (channels.isNotEmpty()) {
-                    IconButton(
+                    RemoteActionChip(
+                        label = "Yenile",
+                        icon = Icons.Default.Refresh,
                         onClick = {
                             if (selectedTab == 0) loadM3uSource() else loadXtreamSource()
                         },
                         enabled = !isLoading
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = "Listeyi Yenile",
-                            tint = Color(0xFF00E5FF)
-                        )
-                    }
-                }
-                TextButton(onClick = { isFormExpanded = !isFormExpanded }) {
-                    Text(
-                        text = if (isFormExpanded) "Gizle" else "Giriş Bilgileri",
-                        color = Color(0xFF90CAF9)
-                    )
-                    Icon(
-                        imageVector = if (isFormExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                        contentDescription = null,
-                        tint = Color(0xFF90CAF9)
                     )
                 }
+                RemoteActionChip(
+                    label = if (isFullscreenPlayer) "Liste" else "Büyüt",
+                    icon = if (isFullscreenPlayer) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                    onClick = { isFullscreenPlayer = !isFullscreenPlayer }
+                )
+                RemoteActionChip(
+                    label = if (isFormExpanded) "Gizle" else "Giriş",
+                    icon = if (isFormExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    onClick = { isFormExpanded = !isFormExpanded }
+                )
             }
         }
 
@@ -250,8 +294,16 @@ fun TvPlayerScreen() {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(195.dp)
+                .then(
+                    if (isFullscreenPlayer) Modifier.weight(1f) else Modifier.height(205.dp)
+                )
+                .clip(RoundedCornerShape(14.dp))
                 .background(Color.Black)
+                .border(
+                    width = 1.5.dp,
+                    color = if (activeChannel != null) Tv2000Colors.Cyan.copy(alpha = 0.55f) else Tv2000Colors.BorderIdle,
+                    shape = RoundedCornerShape(14.dp)
+                )
         ) {
             AndroidView(
                 factory = { ctx: Context ->
@@ -268,186 +320,400 @@ fun TvPlayerScreen() {
             )
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = "$statusMessage (${filteredChannels.size} kanal)",
+            text = "$statusMessage  •  ${filteredChannels.size} kanal",
             style = MaterialTheme.typography.bodySmall,
-            color = Color(0xFFB0BEC5)
+            color = Tv2000Colors.TextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
 
-        // Açılır / Kapanır Kaynak Giriş Formu
-        if (isFormExpanded) {
-            Spacer(modifier = Modifier.height(6.dp))
+        if (!isFullscreenPlayer) {
+            if (isFormExpanded) {
+                Spacer(modifier = Modifier.height(8.dp))
 
-            TabRow(
-                selectedTabIndex = selectedTab,
-                containerColor = Color(0xFF161B22),
-                contentColor = Color(0xFF00E5FF)
-            ) {
-                Tab(
-                    selected = selectedTab == 0,
-                    onClick = {
-                        selectedTab = 0
-                        TvStorage.saveSourceSettings(
-                            context,
-                            0,
-                            m3uUrl,
-                            XtreamConfig(xtreamHost, xtreamUser, xtreamPass)
-                        )
-                    },
-                    text = { Text("M3U / M3U8") }
-                )
-                Tab(
-                    selected = selectedTab == 1,
-                    onClick = {
-                        selectedTab = 1
-                        TvStorage.saveSourceSettings(
-                            context,
-                            1,
-                            m3uUrl,
-                            XtreamConfig(xtreamHost, xtreamUser, xtreamPass)
-                        )
-                    },
-                    text = { Text("Xtream Codes") }
-                )
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            if (selectedTab == 0) {
-                OutlinedTextField(
-                    value = m3uUrl,
-                    onValueChange = { m3uUrl = it },
-                    label = { Text("M3U8 veya M3U Bağlantısı") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Button(
-                    onClick = { loadM3uSource() },
-                    enabled = !isLoading,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(if (isLoading) "Yükleniyor..." else "Yayın / Listeyi Aç")
-                }
-            } else {
-                OutlinedTextField(
-                    value = xtreamHost,
-                    onValueChange = { xtreamHost = it },
-                    label = { Text("Sunucu (örn: http://panel.ornek.com:8080)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(4.dp))
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(
-                        value = xtreamUser,
-                        onValueChange = { xtreamUser = it },
-                        label = { Text("Kullanıcı Adı") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = xtreamPass,
-                        onValueChange = { xtreamPass = it },
-                        label = { Text("Şifre") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Spacer(modifier = Modifier.height(6.dp))
-                Button(
-                    onClick = { loadXtreamSource() },
-                    enabled = !isLoading,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(if (isLoading) "Bağlanılıyor..." else "Xtream Giriş Yap")
+                    RemoteTabButton(
+                        text = "M3U / M3U8",
+                        selected = selectedTab == 0,
+                        onClick = {
+                            selectedTab = 0
+                            TvStorage.saveSourceSettings(
+                                context,
+                                0,
+                                m3uUrl,
+                                XtreamConfig(xtreamHost, xtreamUser, xtreamPass)
+                            )
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    RemoteTabButton(
+                        text = "Xtream Codes",
+                        selected = selectedTab == 1,
+                        onClick = {
+                            selectedTab = 1
+                            TvStorage.saveSourceSettings(
+                                context,
+                                1,
+                                m3uUrl,
+                                XtreamConfig(xtreamHost, xtreamUser, xtreamPass)
+                            )
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
-            }
-        }
 
-        // Arama ve Kategori Filtresi
-        if (channels.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(6.dp))
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                label = { Text("Kanal ara...") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { searchQuery = "" }) {
-                            Icon(Icons.Default.Clear, contentDescription = "Temizle")
-                        }
+                Spacer(modifier = Modifier.height(8.dp))
+
+                if (selectedTab == 0) {
+                    OutlinedTextField(
+                        value = m3uUrl,
+                        onValueChange = { m3uUrl = it },
+                        label = { Text("M3U8 veya M3U Bağlantısı") },
+                        singleLine = true,
+                        colors = remoteTextFieldColors(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    RemotePrimaryButton(
+                        text = if (isLoading) "Yükleniyor..." else "Yayın / Listeyi Aç",
+                        enabled = !isLoading,
+                        onClick = { loadM3uSource() },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    OutlinedTextField(
+                        value = xtreamHost,
+                        onValueChange = { xtreamHost = it },
+                        label = { Text("Sunucu (örn: http://panel.ornek.com:8080)") },
+                        singleLine = true,
+                        colors = remoteTextFieldColors(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = xtreamUser,
+                            onValueChange = { xtreamUser = it },
+                            label = { Text("Kullanıcı Adı") },
+                            singleLine = true,
+                            colors = remoteTextFieldColors(),
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = xtreamPass,
+                            onValueChange = { xtreamPass = it },
+                            label = { Text("Şifre") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            colors = remoteTextFieldColors(),
+                            modifier = Modifier.weight(1f)
+                        )
                     }
-                },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Spacer(modifier = Modifier.height(4.dp))
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                items(categories) { category ->
-                    FilterChip(
-                        selected = selectedCategory == category,
-                        onClick = { selectedCategory = category },
-                        label = { Text(category, maxLines = 1) }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    RemotePrimaryButton(
+                        text = if (isLoading) "Bağlanılıyor..." else "Xtream Giriş Yap",
+                        enabled = !isLoading,
+                        onClick = { loadXtreamSource() },
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
-        }
 
-        Spacer(modifier = Modifier.height(6.dp))
-
-        // Kanal Listesi (Kalan tüm dikey alanı alır)
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            items(filteredChannels, key = { it.id }) { channel ->
-                val isSelected = activeChannel?.id == channel.id
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (isSelected) Color(0xFF1F3A4D) else Color(0xFF161B22)
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { playChannel(channel, autoPlay = true) }
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.PlayArrow,
-                            contentDescription = null,
-                            tint = Color(0xFF00E5FF)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = channel.name,
-                                color = Color.White,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = channel.group,
-                                color = Color(0xFF90A4AE),
-                                style = MaterialTheme.typography.bodySmall
-                            )
+            if (channels.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    label = { Text("Kanal ara...") },
+                    leadingIcon = {
+                        Icon(Icons.Default.Search, contentDescription = null, tint = Tv2000Colors.Gold)
+                    },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(Icons.Default.Clear, contentDescription = "Temizle", tint = Tv2000Colors.TextSecondary)
+                            }
                         }
+                    },
+                    singleLine = true,
+                    colors = remoteTextFieldColors(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(modifier = Modifier.height(6.dp))
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(categories, key = { it }) { category ->
+                        RemoteCategoryChip(
+                            label = category,
+                            selected = selectedCategory == category,
+                            onClick = { selectedCategory = category }
+                        )
                     }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Kumanda Odaklı Kanal Listesi
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                items(filteredChannels, key = { it.id }) { channel ->
+                    RemoteChannelCard(
+                        channel = channel,
+                        isPlaying = activeChannel?.id == channel.id,
+                        onClick = { playChannel(channel, autoPlay = true) }
+                    )
                 }
             }
         }
     }
 }
+
+@Composable
+private fun RemoteChannelCard(
+    channel: TvChannel,
+    isPlaying: Boolean,
+    onClick: () -> Unit
+) {
+    var isFocused by remember { mutableStateOf(false) }
+
+    val bgColor = when {
+        isFocused -> Tv2000Colors.SurfaceElevated
+        isPlaying -> Tv2000Colors.ActiveChannelBg
+        else -> Tv2000Colors.Surface
+    }
+    val borderColor = when {
+        isFocused -> Tv2000Colors.Gold
+        isPlaying -> Tv2000Colors.Cyan
+        else -> Tv2000Colors.BorderIdle
+    }
+
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = bgColor,
+        border = BorderStroke(if (isFocused) 2.5.dp else 1.dp, borderColor),
+        modifier = Modifier
+            .fillMaxWidth()
+            .onFocusChanged { isFocused = it.isFocused }
+            .focusable()
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(
+                        if (isPlaying || isFocused) Tv2000Colors.Gold.copy(alpha = 0.2f)
+                        else Color.White.copy(alpha = 0.05f)
+                    )
+            ) {
+                Icon(
+                    imageVector = Icons.Default.PlayArrow,
+                    contentDescription = null,
+                    tint = if (isPlaying || isFocused) Tv2000Colors.Gold else Tv2000Colors.Cyan
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = channel.name,
+                    color = Tv2000Colors.TextPrimary,
+                    fontWeight = if (isPlaying || isFocused) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = channel.group,
+                    color = if (isPlaying) Tv2000Colors.Cyan else Tv2000Colors.TextSecondary,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RemoteCategoryChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    var isFocused by remember { mutableStateOf(false) }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(
+                when {
+                    selected -> Tv2000Colors.Gold
+                    isFocused -> Tv2000Colors.SurfaceElevated
+                    else -> Tv2000Colors.Surface
+                }
+            )
+            .border(
+                width = if (isFocused) 2.dp else 1.dp,
+                color = if (isFocused) Tv2000Colors.Cyan else Tv2000Colors.BorderIdle,
+                shape = RoundedCornerShape(20.dp)
+            )
+            .onFocusChanged { isFocused = it.isFocused }
+            .focusable()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+    ) {
+        Text(
+            text = label,
+            color = if (selected) Color(0xFF111318) else Tv2000Colors.TextPrimary,
+            fontWeight = if (selected || isFocused) FontWeight.Bold else FontWeight.Normal,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun RemoteTabButton(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var isFocused by remember { mutableStateOf(false) }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .height(44.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(
+                if (selected) Tv2000Colors.Cyan.copy(alpha = 0.2f) else Tv2000Colors.Surface
+            )
+            .border(
+                width = if (isFocused) 2.dp else 1.dp,
+                color = when {
+                    isFocused -> Tv2000Colors.Gold
+                    selected -> Tv2000Colors.Cyan
+                    else -> Tv2000Colors.BorderIdle
+                },
+                shape = RoundedCornerShape(10.dp)
+            )
+            .onFocusChanged { isFocused = it.isFocused }
+            .focusable()
+            .clickable(onClick = onClick)
+    ) {
+        Text(
+            text = text,
+            color = if (selected || isFocused) Tv2000Colors.TextPrimary else Tv2000Colors.TextSecondary,
+            fontWeight = FontWeight.Bold
+        )
+    }
+}
+
+@Composable
+private fun RemotePrimaryButton(
+    text: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var isFocused by remember { mutableStateOf(false) }
+
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(10.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = Tv2000Colors.Gold,
+            contentColor = Color(0xFF111318)
+        ),
+        modifier = modifier
+            .height(46.dp)
+            .onFocusChanged { isFocused = it.isFocused }
+            .then(
+                if (isFocused) {
+                    Modifier.border(2.5.dp, Tv2000Colors.Cyan, RoundedCornerShape(10.dp))
+                } else {
+                    Modifier
+                }
+            )
+    ) {
+        Text(text = text, fontWeight = FontWeight.ExtraBold)
+    }
+}
+
+@Composable
+private fun RemoteActionChip(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit,
+    enabled: Boolean = true
+) {
+    var isFocused by remember { mutableStateOf(false) }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (isFocused) Tv2000Colors.SurfaceElevated else Tv2000Colors.Surface)
+            .border(
+                width = if (isFocused) 2.dp else 1.dp,
+                color = if (isFocused) Tv2000Colors.Gold else Tv2000Colors.BorderIdle,
+                shape = RoundedCornerShape(10.dp)
+            )
+            .onFocusChanged { isFocused = it.isFocused }
+            .focusable(enabled = enabled)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 7.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (isFocused) Tv2000Colors.Gold else Tv2000Colors.Cyan,
+            modifier = Modifier.size(16.dp)
+        )
+        Spacer(modifier = Modifier.width(4.dp))
+        Text(
+            text = label,
+            color = Tv2000Colors.TextPrimary,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun remoteTextFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = Tv2000Colors.TextPrimary,
+    unfocusedTextColor = Tv2000Colors.TextPrimary,
+    focusedBorderColor = Tv2000Colors.Gold,
+    unfocusedBorderColor = Tv2000Colors.BorderIdle,
+    focusedLabelColor = Tv2000Colors.Gold,
+    unfocusedLabelColor = Tv2000Colors.TextSecondary,
+    cursorColor = Tv2000Colors.Gold,
+    focusedContainerColor = Tv2000Colors.Surface,
+    unfocusedContainerColor = Tv2000Colors.Surface
+)
