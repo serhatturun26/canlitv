@@ -12,7 +12,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.*
@@ -34,6 +37,7 @@ import androidx.media3.ui.PlayerView
 import com.tv2000.player.model.TvChannel
 import com.tv2000.player.model.XtreamConfig
 import com.tv2000.player.parser.PlaylistParser
+import com.tv2000.player.storage.TvStorage
 import kotlinx.coroutines.launch
 
 @OptIn(UnstableApi::class)
@@ -42,19 +46,38 @@ fun TvPlayerScreen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var selectedTab by remember { mutableIntStateOf(0) } // 0: M3U/M3U8, 1: Xtream
-    var m3uUrl by remember { mutableStateOf("") }
+    val savedXtream = remember { TvStorage.getXtreamConfig(context) }
+    val savedM3u = remember { TvStorage.getM3uUrl(context) }
+    val savedTab = remember { TvStorage.getSelectedTab(context) }
+    val initialChannels = remember { TvStorage.loadChannels(context) }
+    val initialLastId = remember { TvStorage.getLastChannelId(context) }
 
-    var xtreamHost by remember { mutableStateOf("") }
-    var xtreamUser by remember { mutableStateOf("") }
-    var xtreamPass by remember { mutableStateOf("") }
+    var selectedTab by remember { mutableIntStateOf(savedTab) }
+    var m3uUrl by remember { mutableStateOf(savedM3u) }
 
-    var channels by remember { mutableStateOf<List<TvChannel>>(emptyList()) }
-    var activeChannel by remember { mutableStateOf<TvChannel?>(null) }
+    var xtreamHost by remember { mutableStateOf(savedXtream.host) }
+    var xtreamUser by remember { mutableStateOf(savedXtream.username) }
+    var xtreamPass by remember { mutableStateOf(savedXtream.password) }
+
+    var channels by remember { mutableStateOf(initialChannels) }
+    var activeChannel by remember {
+        mutableStateOf(
+            initialChannels.find { it.id == initialLastId } ?: initialChannels.firstOrNull()
+        )
+    }
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("Tümü") }
+    var isFormExpanded by remember { mutableStateOf(initialChannels.isEmpty()) }
     var isLoading by remember { mutableStateOf(false) }
-    var statusMessage by remember { mutableStateOf("Bir M3U/M3U8 bağlantısı veya Xtream bilgisi girin.") }
+    var statusMessage by remember {
+        mutableStateOf(
+            if (initialChannels.isNotEmpty()) {
+                "${initialChannels.size} kayıtlı kanal yüklendi."
+            } else {
+                "Bir M3U/M3U8 bağlantısı veya Xtream bilgisi girin."
+            }
+        )
+    }
 
     val categories = remember(channels) {
         listOf("Tümü") + channels.map { it.group }.distinct()
@@ -76,22 +99,72 @@ fun TvPlayerScreen() {
         }
     }
 
-    fun playChannel(channel: TvChannel) {
+    fun playChannel(channel: TvChannel, autoPlay: Boolean = true) {
         activeChannel = channel
-        statusMessage = "Yükleniyor: ${channel.name}"
+        TvStorage.saveLastChannelId(context, channel.id)
+        statusMessage = if (autoPlay) "Yükleniyor: ${channel.name}" else "Hazır: ${channel.name}"
         exoPlayer.setMediaItem(MediaItem.fromUri(channel.streamUrl))
         exoPlayer.prepare()
-        exoPlayer.play()
+        if (autoPlay) {
+            exoPlayer.play()
+        } else {
+            exoPlayer.playWhenReady = false
+        }
     }
 
-    fun updateChannels(newChannels: List<TvChannel>) {
+    fun applyLoadedChannels(newChannels: List<TvChannel>, shouldPlayFirst: Boolean = true) {
         channels = newChannels
+        TvStorage.saveChannels(context, newChannels)
         selectedCategory = "Tümü"
         searchQuery = ""
         if (newChannels.isNotEmpty()) {
-            playChannel(newChannels.first())
+            isFormExpanded = false
+            val target = newChannels.find { it.id == TvStorage.getLastChannelId(context) } ?: newChannels.first()
+            playChannel(target, autoPlay = shouldPlayFirst)
         } else {
             statusMessage = "Kanal bulunamadı."
+        }
+    }
+
+    fun loadM3uSource() {
+        scope.launch {
+            isLoading = true
+            statusMessage = "M3U8 / liste yükleniyor..."
+            val currentXtream = XtreamConfig(xtreamHost, xtreamUser, xtreamPass)
+            TvStorage.saveSourceSettings(context, 0, m3uUrl, currentXtream)
+            try {
+                val result = PlaylistParser.loadFromM3uOrStreamUrl(m3uUrl)
+                applyLoadedChannels(result, shouldPlayFirst = true)
+            } catch (e: Exception) {
+                statusMessage = e.message ?: "Hata oluştu"
+            } finally {
+                isLoading = false
+            }
+        }
+    }
+
+    fun loadXtreamSource() {
+        scope.launch {
+            isLoading = true
+            statusMessage = "Xtream kanalları çekiliyor..."
+            val currentXtream = XtreamConfig(xtreamHost, xtreamUser, xtreamPass)
+            TvStorage.saveSourceSettings(context, 1, m3uUrl, currentXtream)
+            try {
+                val result = PlaylistParser.loadFromXtream(currentXtream)
+                applyLoadedChannels(result, shouldPlayFirst = true)
+            } catch (e: Exception) {
+                statusMessage = e.message ?: "Xtream hatası"
+            } finally {
+                isLoading = false
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        activeChannel?.let { last ->
+            exoPlayer.setMediaItem(MediaItem.fromUri(last.streamUrl))
+            exoPlayer.prepare()
+            exoPlayer.playWhenReady = false
         }
     }
 
@@ -119,32 +192,65 @@ fun TvPlayerScreen() {
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF0E1117))
-            .padding(12.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
-        // Üst Marka Başlığı
+        // Üst Marka Başlığı ve Hızlı İşlemler
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(bottom = 8.dp)
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 6.dp)
         ) {
-            Icon(
-                imageVector = Icons.Default.Tv,
-                contentDescription = null,
-                tint = Color(0xFF00E5FF)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = "2000TV",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                color = Color.White
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Default.Tv,
+                    contentDescription = null,
+                    tint = Color(0xFF00E5FF)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "2000TV",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (channels.isNotEmpty()) {
+                    IconButton(
+                        onClick = {
+                            if (selectedTab == 0) loadM3uSource() else loadXtreamSource()
+                        },
+                        enabled = !isLoading
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = "Listeyi Yenile",
+                            tint = Color(0xFF00E5FF)
+                        )
+                    }
+                }
+                TextButton(onClick = { isFormExpanded = !isFormExpanded }) {
+                    Text(
+                        text = if (isFormExpanded) "Gizle" else "Giriş Bilgileri",
+                        color = Color(0xFF90CAF9)
+                    )
+                    Icon(
+                        imageVector = if (isFormExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = null,
+                        tint = Color(0xFF90CAF9)
+                    )
+                }
+            }
         }
 
         // Video Oynatıcı Alanı
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(210.dp)
+                .height(195.dp)
                 .background(Color.Black)
         ) {
             AndroidView(
@@ -162,118 +268,111 @@ fun TvPlayerScreen() {
             )
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = statusMessage,
+            text = "$statusMessage (${filteredChannels.size} kanal)",
             style = MaterialTheme.typography.bodySmall,
             color = Color(0xFFB0BEC5)
         )
 
-        Spacer(modifier = Modifier.height(8.dp))
-
-        // Kaynak Seçimi Sekmeleri
-        TabRow(
-            selectedTabIndex = selectedTab,
-            containerColor = Color(0xFF161B22),
-            contentColor = Color(0xFF00E5FF)
-        ) {
-            Tab(
-                selected = selectedTab == 0,
-                onClick = { selectedTab = 0 },
-                text = { Text("M3U / M3U8") }
-            )
-            Tab(
-                selected = selectedTab == 1,
-                onClick = { selectedTab = 1 },
-                text = { Text("Xtream Codes") }
-            )
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        if (selectedTab == 0) {
-            OutlinedTextField(
-                value = m3uUrl,
-                onValueChange = { m3uUrl = it },
-                label = { Text("M3U8 veya M3U Bağlantısı") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Button(
-                onClick = {
-                    scope.launch {
-                        isLoading = true
-                        statusMessage = "M3U8 / liste yükleniyor..."
-                        try {
-                            val result = PlaylistParser.loadFromM3uOrStreamUrl(m3uUrl)
-                            updateChannels(result)
-                        } catch (e: Exception) {
-                            statusMessage = e.message ?: "Hata oluştu"
-                        } finally {
-                            isLoading = false
-                        }
-                    }
-                },
-                enabled = !isLoading,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(if (isLoading) "Yükleniyor..." else "Yayın / Listeyi Aç")
-            }
-        } else {
-            OutlinedTextField(
-                value = xtreamHost,
-                onValueChange = { xtreamHost = it },
-                label = { Text("Sunucu (örn: http://panel.ornek.com:8080)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+        // Açılır / Kapanır Kaynak Giriş Formu
+        if (isFormExpanded) {
             Spacer(modifier = Modifier.height(6.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = xtreamUser,
-                    onValueChange = { xtreamUser = it },
-                    label = { Text("Kullanıcı Adı") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
+
+            TabRow(
+                selectedTabIndex = selectedTab,
+                containerColor = Color(0xFF161B22),
+                contentColor = Color(0xFF00E5FF)
+            ) {
+                Tab(
+                    selected = selectedTab == 0,
+                    onClick = {
+                        selectedTab = 0
+                        TvStorage.saveSourceSettings(
+                            context,
+                            0,
+                            m3uUrl,
+                            XtreamConfig(xtreamHost, xtreamUser, xtreamPass)
+                        )
+                    },
+                    text = { Text("M3U / M3U8") }
                 )
-                OutlinedTextField(
-                    value = xtreamPass,
-                    onValueChange = { xtreamPass = it },
-                    label = { Text("Şifre") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.weight(1f)
+                Tab(
+                    selected = selectedTab == 1,
+                    onClick = {
+                        selectedTab = 1
+                        TvStorage.saveSourceSettings(
+                            context,
+                            1,
+                            m3uUrl,
+                            XtreamConfig(xtreamHost, xtreamUser, xtreamPass)
+                        )
+                    },
+                    text = { Text("Xtream Codes") }
                 )
             }
-            Spacer(modifier = Modifier.height(8.dp))
-            Button(
-                onClick = {
-                    scope.launch {
-                        isLoading = true
-                        statusMessage = "Xtream kanalları çekiliyor..."
-                        try {
-                            val result = PlaylistParser.loadFromXtream(
-                                XtreamConfig(xtreamHost, xtreamUser, xtreamPass)
-                            )
-                            updateChannels(result)
-                        } catch (e: Exception) {
-                            statusMessage = e.message ?: "Xtream hatası"
-                        } finally {
-                            isLoading = false
-                        }
-                    }
-                },
-                enabled = !isLoading,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(if (isLoading) "Bağlanılıyor..." else "Xtream Giriş Yap")
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            if (selectedTab == 0) {
+                OutlinedTextField(
+                    value = m3uUrl,
+                    onValueChange = { m3uUrl = it },
+                    label = { Text("M3U8 veya M3U Bağlantısı") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Button(
+                    onClick = { loadM3uSource() },
+                    enabled = !isLoading,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (isLoading) "Yükleniyor..." else "Yayın / Listeyi Aç")
+                }
+            } else {
+                OutlinedTextField(
+                    value = xtreamHost,
+                    onValueChange = { xtreamHost = it },
+                    label = { Text("Sunucu (örn: http://panel.ornek.com:8080)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = xtreamUser,
+                        onValueChange = { xtreamUser = it },
+                        label = { Text("Kullanıcı Adı") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = xtreamPass,
+                        onValueChange = { xtreamPass = it },
+                        label = { Text("Şifre") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Button(
+                    onClick = { loadXtreamSource() },
+                    enabled = !isLoading,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (isLoading) "Bağlanılıyor..." else "Xtream Giriş Yap")
+                }
             }
         }
 
-        // Kanallar yüklendiyse Arama ve Kategori Filtresi göster
+        // Arama ve Kategori Filtresi
         if (channels.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
@@ -290,7 +389,7 @@ fun TvPlayerScreen() {
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(4.dp))
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -305,11 +404,13 @@ fun TvPlayerScreen() {
             }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
-        // Kanal Listesi
+        // Kanal Listesi (Kalan tüm dikey alanı alır)
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             items(filteredChannels, key = { it.id }) { channel ->
@@ -320,11 +421,11 @@ fun TvPlayerScreen() {
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { playChannel(channel) }
+                        .clickable { playChannel(channel, autoPlay = true) }
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(12.dp)
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.PlayArrow,
