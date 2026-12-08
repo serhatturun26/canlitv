@@ -34,6 +34,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -46,8 +47,8 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import coil.compose.AsyncImage
 import com.tv2000.player.model.MediaType
-import com.tv2000.player.model.SeriesEpisode
 import com.tv2000.player.model.TvChannel
 import com.tv2000.player.model.XtreamConfig
 import com.tv2000.player.parser.PlaylistParser
@@ -89,16 +90,18 @@ fun TvPlayerScreen() {
 
     var allItems by remember { mutableStateOf(initialChannels) }
     var selectedMediaType by remember { mutableStateOf(MediaType.LIVE) }
+    var detailItem by remember { mutableStateOf<TvChannel?>(null) }
+
     var activeTitle by remember {
         mutableStateOf(
             initialChannels.find { it.id == initialLastId }?.name
-                ?: initialChannels.firstOrNull { it.streamUrl.isNotBlank() }?.name
+                ?: initialChannels.firstOrNull { it.mediaType == MediaType.LIVE && it.streamUrl.isNotBlank() }?.name
         )
     }
     var activeStreamUrl by remember {
         mutableStateOf(
             initialChannels.find { it.id == initialLastId }?.streamUrl
-                ?: initialChannels.firstOrNull { it.streamUrl.isNotBlank() }?.streamUrl
+                ?: initialChannels.firstOrNull { it.mediaType == MediaType.LIVE && it.streamUrl.isNotBlank() }?.streamUrl
         )
     }
     var activeItemId by remember { mutableStateOf(initialLastId) }
@@ -108,11 +111,6 @@ fun TvPlayerScreen() {
     var isFormExpanded by remember { mutableStateOf(initialChannels.isEmpty()) }
     var isFullscreenPlayer by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(false) }
-
-    // Seçili dizinin bölümleri
-    var selectedSeries by remember { mutableStateOf<TvChannel?>(null) }
-    var seriesEpisodes by remember { mutableStateOf<List<SeriesEpisode>>(emptyList()) }
-    var loadingEpisodes by remember { mutableStateOf(false) }
 
     var statusMessage by remember {
         mutableStateOf(
@@ -148,7 +146,7 @@ fun TvPlayerScreen() {
         }
     }
 
-    fun playStream(id: String, title: String, url: String, autoPlay: Boolean = true) {
+    fun playLiveOrDirect(id: String, title: String, url: String, autoPlay: Boolean = true) {
         if (url.isBlank()) return
         activeItemId = id
         activeTitle = title
@@ -165,30 +163,12 @@ fun TvPlayerScreen() {
     }
 
     fun onItemClicked(item: TvChannel) {
-        if (item.mediaType == MediaType.SERIES && item.seriesId != null) {
-            selectedSeries = item
-            seriesEpisodes = emptyList()
-            loadingEpisodes = true
-            statusMessage = "Bölümler yükleniyor: ${item.name}"
-            scope.launch {
-                try {
-                    val cfg = XtreamConfig(xtreamHost, xtreamUser, xtreamPass)
-                    val eps = PlaylistParser.loadSeriesEpisodes(cfg, item.seriesId)
-                    seriesEpisodes = eps
-                    statusMessage = if (eps.isNotEmpty()) {
-                        "${item.name} (${eps.size} bölüm)"
-                    } else {
-                        "${item.name} için bölüm bulunamadı."
-                    }
-                } catch (_: Exception) {
-                    statusMessage = "Bölümler alınamadı."
-                } finally {
-                    loadingEpisodes = false
-                }
-            }
+        // Film veya Dizi ise detay sayfasını aç; Canlı TV ise doğrudan oynat
+        if (item.mediaType == MediaType.MOVIE || item.mediaType == MediaType.SERIES) {
+            exoPlayer.pause()
+            detailItem = item
         } else {
-            selectedSeries = null
-            playStream(item.id, item.name, item.streamUrl, autoPlay = true)
+            playLiveOrDirect(item.id, item.name, item.streamUrl, autoPlay = true)
         }
     }
 
@@ -197,14 +177,14 @@ fun TvPlayerScreen() {
         TvStorage.saveChannels(context, newItems)
         selectedCategory = "Tümü"
         searchQuery = ""
-        selectedSeries = null
-        seriesEpisodes = emptyList()
+        detailItem = null
 
         if (newItems.isNotEmpty()) {
             isFormExpanded = false
-            val firstPlayable = newItems.firstOrNull { it.streamUrl.isNotBlank() }
-            if (firstPlayable != null) {
-                playStream(firstPlayable.id, firstPlayable.name, firstPlayable.streamUrl, autoPlay = shouldPlayFirst)
+            val firstLive = newItems.firstOrNull { it.mediaType == MediaType.LIVE && it.streamUrl.isNotBlank() }
+                ?: newItems.firstOrNull { it.streamUrl.isNotBlank() }
+            if (firstLive != null) {
+                playLiveOrDirect(firstLive.id, firstLive.name, firstLive.streamUrl, autoPlay = shouldPlayFirst)
             }
             val liveCount = newItems.count { it.mediaType == MediaType.LIVE }
             val movieCount = newItems.count { it.mediaType == MediaType.MOVIE }
@@ -292,6 +272,23 @@ fun TvPlayerScreen() {
             exoPlayer.removeListener(listener)
             exoPlayer.release()
         }
+    }
+
+    // Film veya Dizi seçildiyse ayrı detay sayfasına geç
+    val currentDetail = detailItem
+    if (currentDetail != null) {
+        MediaDetailScreen(
+            item = currentDetail,
+            xtreamConfig = XtreamConfig(xtreamHost, xtreamUser, xtreamPass),
+            onBack = { detailItem = null },
+            onPlaybackStarted = { id, title, url ->
+                activeItemId = id
+                activeTitle = title
+                activeStreamUrl = url
+                TvStorage.saveLastChannelId(context, id)
+            }
+        )
+        return
     }
 
     Column(
@@ -521,7 +518,6 @@ fun TvPlayerScreen() {
             if (allItems.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // Canlı TV / Filmler / Diziler Mod Seçimi
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -534,8 +530,6 @@ fun TvPlayerScreen() {
                             onClick = {
                                 selectedMediaType = type
                                 selectedCategory = "Tümü"
-                                selectedSeries = null
-                                seriesEpisodes = emptyList()
                             },
                             modifier = Modifier.weight(1f)
                         )
@@ -544,7 +538,6 @@ fun TvPlayerScreen() {
 
                 Spacer(modifier = Modifier.height(6.dp))
 
-                // Arama Kutusu
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
@@ -566,7 +559,6 @@ fun TvPlayerScreen() {
 
                 Spacer(modifier = Modifier.height(6.dp))
 
-                // Gerçek Kategori İsimleri Yatay Listesi
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -583,87 +575,30 @@ fun TvPlayerScreen() {
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Dizi seçildiyse bölümleri göster, değilse seçili türün listesini göster
-            if (selectedSeries != null) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 6.dp)
-                ) {
-                    Text(
-                        text = "Bölümler: ${selectedSeries!!.name}",
-                        color = Tv2000Colors.Gold,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                items(filteredItems, key = { it.id }) { item ->
+                    val fallbackIcon = when (item.mediaType) {
+                        MediaType.LIVE -> Icons.Default.PlayArrow
+                        MediaType.MOVIE -> Icons.Default.Movie
+                        MediaType.SERIES -> Icons.Default.VideoLibrary
+                    }
+                    val subtitleText = when (item.mediaType) {
+                        MediaType.MOVIE -> "${item.group} • Detay & Oynat"
+                        MediaType.SERIES -> "${item.group} • Detay & Bölümler"
+                        MediaType.LIVE -> item.group
+                    }
+                    RemoteMediaCard(
+                        item = item,
+                        subtitle = subtitleText,
+                        fallbackIcon = fallbackIcon,
+                        isPlaying = activeItemId == item.id,
+                        onClick = { onItemClicked(item) }
                     )
-                    RemoteActionChip(
-                        label = "Listeye Dön",
-                        icon = Icons.Default.Clear,
-                        onClick = {
-                            selectedSeries = null
-                            seriesEpisodes = emptyList()
-                        }
-                    )
-                }
-
-                if (loadingEpisodes) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                    ) {
-                        CircularProgressIndicator(color = Tv2000Colors.Gold)
-                    }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        items(seriesEpisodes, key = { it.id }) { ep ->
-                            val isPlayingEp = activeItemId == "ep_${ep.id}"
-                            RemoteChannelCard(
-                                title = ep.title,
-                                subtitle = "Sezon ${ep.season} • Bölüm ${ep.episodeNum}",
-                                icon = Icons.Default.PlayArrow,
-                                isPlaying = isPlayingEp,
-                                onClick = { playStream("ep_${ep.id}", ep.title, ep.streamUrl, autoPlay = true) }
-                            )
-                        }
-                    }
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    items(filteredItems, key = { it.id }) { item ->
-                        val cardIcon = when (item.mediaType) {
-                            MediaType.LIVE -> Icons.Default.PlayArrow
-                            MediaType.MOVIE -> Icons.Default.Movie
-                            MediaType.SERIES -> Icons.Default.VideoLibrary
-                        }
-                        val subtitleText = if (item.mediaType == MediaType.SERIES) {
-                            "${item.group} • Bölümleri Aç"
-                        } else {
-                            item.group
-                        }
-                        RemoteChannelCard(
-                            title = item.name,
-                            subtitle = subtitleText,
-                            icon = cardIcon,
-                            isPlaying = activeItemId == item.id,
-                            onClick = { onItemClicked(item) }
-                        )
-                    }
                 }
             }
         }
@@ -671,10 +606,10 @@ fun TvPlayerScreen() {
 }
 
 @Composable
-private fun RemoteChannelCard(
-    title: String,
+private fun RemoteMediaCard(
+    item: TvChannel,
     subtitle: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    fallbackIcon: androidx.compose.ui.graphics.vector.ImageVector,
     isPlaying: Boolean,
     onClick: () -> Unit
 ) {
@@ -690,6 +625,7 @@ private fun RemoteChannelCard(
         isPlaying -> Tv2000Colors.Cyan
         else -> Tv2000Colors.BorderIdle
     }
+    val isPoster = item.mediaType == MediaType.MOVIE || item.mediaType == MediaType.SERIES
 
     Surface(
         shape = RoundedCornerShape(12.dp),
@@ -703,33 +639,41 @@ private fun RemoteChannelCard(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
         ) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(34.dp)
+                    .width(if (isPoster) 48.dp else 38.dp)
+                    .height(if (isPoster) 68.dp else 38.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(
-                        if (isPlaying || isFocused) Tv2000Colors.Gold.copy(alpha = 0.2f)
-                        else Color.White.copy(alpha = 0.05f)
-                    )
+                    .background(Color.White.copy(alpha = 0.06f))
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = if (isPlaying || isFocused) Tv2000Colors.Gold else Tv2000Colors.Cyan
-                )
+                if (!item.logoUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = item.logoUrl,
+                        contentDescription = item.name,
+                        contentScale = if (isPoster) ContentScale.Crop else ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Icon(
+                        imageVector = fallbackIcon,
+                        contentDescription = null,
+                        tint = if (isPlaying || isFocused) Tv2000Colors.Gold else Tv2000Colors.Cyan
+                    )
+                }
             }
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = title,
+                    text = item.name,
                     color = Tv2000Colors.TextPrimary,
                     fontWeight = if (isPlaying || isFocused) FontWeight.Bold else FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = subtitle,
                     color = if (isPlaying) Tv2000Colors.Cyan else Tv2000Colors.TextSecondary,
