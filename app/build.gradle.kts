@@ -71,4 +71,7 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:$cameraXVersion")
     implementation("androidx.camera:camera-view:$cameraXVersion")
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
+
+    // Poster ve logo görselleri
+    implementation("io.coil-kt:coil-compose:2.6.0")
 }
