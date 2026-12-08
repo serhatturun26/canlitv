@@ -21,9 +21,11 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -44,6 +46,8 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import com.tv2000.player.model.MediaType
+import com.tv2000.player.model.SeriesEpisode
 import com.tv2000.player.model.TvChannel
 import com.tv2000.player.model.XtreamConfig
 import com.tv2000.player.parser.PlaylistParser
@@ -76,7 +80,6 @@ fun TvPlayerScreen() {
     val initialChannels = remember { TvStorage.loadChannels(context) }
     val initialLastId = remember { TvStorage.getLastChannelId(context) }
 
-    // 0: M3U / M3U8, 1: Xtream Codes, 2: QR Kod
     var selectedTab by remember { mutableIntStateOf(savedTab) }
     var m3uUrl by remember { mutableStateOf(savedM3u) }
 
@@ -84,37 +87,57 @@ fun TvPlayerScreen() {
     var xtreamUser by remember { mutableStateOf(savedXtream.username) }
     var xtreamPass by remember { mutableStateOf(savedXtream.password) }
 
-    var channels by remember { mutableStateOf(initialChannels) }
-    var activeChannel by remember {
+    var allItems by remember { mutableStateOf(initialChannels) }
+    var selectedMediaType by remember { mutableStateOf(MediaType.LIVE) }
+    var activeTitle by remember {
         mutableStateOf(
-            initialChannels.find { it.id == initialLastId } ?: initialChannels.firstOrNull()
+            initialChannels.find { it.id == initialLastId }?.name
+                ?: initialChannels.firstOrNull { it.streamUrl.isNotBlank() }?.name
         )
     }
+    var activeStreamUrl by remember {
+        mutableStateOf(
+            initialChannels.find { it.id == initialLastId }?.streamUrl
+                ?: initialChannels.firstOrNull { it.streamUrl.isNotBlank() }?.streamUrl
+        )
+    }
+    var activeItemId by remember { mutableStateOf(initialLastId) }
+
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("Tümü") }
     var isFormExpanded by remember { mutableStateOf(initialChannels.isEmpty()) }
     var isFullscreenPlayer by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(false) }
+
+    // Seçili dizinin bölümleri
+    var selectedSeries by remember { mutableStateOf<TvChannel?>(null) }
+    var seriesEpisodes by remember { mutableStateOf<List<SeriesEpisode>>(emptyList()) }
+    var loadingEpisodes by remember { mutableStateOf(false) }
+
     var statusMessage by remember {
         mutableStateOf(
             if (initialChannels.isNotEmpty()) {
-                "${initialChannels.size} kayıtlı kanal hazır."
+                "${initialChannels.size} kayıtlı içerik hazır."
             } else {
                 "M3U8, Xtream veya QR Kod ile liste yükleyin."
             }
         )
     }
 
-    val categories = remember(channels) {
-        listOf("Tümü") + channels.map { it.group }.distinct()
+    val itemsForType = remember(allItems, selectedMediaType) {
+        allItems.filter { it.mediaType == selectedMediaType }
     }
 
-    val filteredChannels = remember(channels, searchQuery, selectedCategory) {
-        channels.filter { channel ->
-            val matchesCategory = selectedCategory == "Tümü" || channel.group == selectedCategory
+    val categories = remember(itemsForType) {
+        listOf("Tümü") + itemsForType.map { it.group }.distinct()
+    }
+
+    val filteredItems = remember(itemsForType, searchQuery, selectedCategory) {
+        itemsForType.filter { item ->
+            val matchesCategory = selectedCategory == "Tümü" || item.group == selectedCategory
             val matchesQuery = searchQuery.isBlank() ||
-                channel.name.contains(searchQuery.trim(), ignoreCase = true) ||
-                channel.group.contains(searchQuery.trim(), ignoreCase = true)
+                item.name.contains(searchQuery.trim(), ignoreCase = true) ||
+                item.group.contains(searchQuery.trim(), ignoreCase = true)
             matchesCategory && matchesQuery
         }
     }
@@ -125,11 +148,14 @@ fun TvPlayerScreen() {
         }
     }
 
-    fun playChannel(channel: TvChannel, autoPlay: Boolean = true) {
-        activeChannel = channel
-        TvStorage.saveLastChannelId(context, channel.id)
-        statusMessage = if (autoPlay) "Yükleniyor: ${channel.name}" else "Hazır: ${channel.name}"
-        exoPlayer.setMediaItem(MediaItem.fromUri(channel.streamUrl))
+    fun playStream(id: String, title: String, url: String, autoPlay: Boolean = true) {
+        if (url.isBlank()) return
+        activeItemId = id
+        activeTitle = title
+        activeStreamUrl = url
+        TvStorage.saveLastChannelId(context, id)
+        statusMessage = if (autoPlay) "Yükleniyor: $title" else "Hazır: $title"
+        exoPlayer.setMediaItem(MediaItem.fromUri(url))
         exoPlayer.prepare()
         if (autoPlay) {
             exoPlayer.play()
@@ -138,17 +164,54 @@ fun TvPlayerScreen() {
         }
     }
 
-    fun applyLoadedChannels(newChannels: List<TvChannel>, shouldPlayFirst: Boolean = true) {
-        channels = newChannels
-        TvStorage.saveChannels(context, newChannels)
+    fun onItemClicked(item: TvChannel) {
+        if (item.mediaType == MediaType.SERIES && item.seriesId != null) {
+            selectedSeries = item
+            seriesEpisodes = emptyList()
+            loadingEpisodes = true
+            statusMessage = "Bölümler yükleniyor: ${item.name}"
+            scope.launch {
+                try {
+                    val cfg = XtreamConfig(xtreamHost, xtreamUser, xtreamPass)
+                    val eps = PlaylistParser.loadSeriesEpisodes(cfg, item.seriesId)
+                    seriesEpisodes = eps
+                    statusMessage = if (eps.isNotEmpty()) {
+                        "${item.name} (${eps.size} bölüm)"
+                    } else {
+                        "${item.name} için bölüm bulunamadı."
+                    }
+                } catch (_: Exception) {
+                    statusMessage = "Bölümler alınamadı."
+                } finally {
+                    loadingEpisodes = false
+                }
+            }
+        } else {
+            selectedSeries = null
+            playStream(item.id, item.name, item.streamUrl, autoPlay = true)
+        }
+    }
+
+    fun applyLoadedItems(newItems: List<TvChannel>, shouldPlayFirst: Boolean = true) {
+        allItems = newItems
+        TvStorage.saveChannels(context, newItems)
         selectedCategory = "Tümü"
         searchQuery = ""
-        if (newChannels.isNotEmpty()) {
+        selectedSeries = null
+        seriesEpisodes = emptyList()
+
+        if (newItems.isNotEmpty()) {
             isFormExpanded = false
-            val target = newChannels.find { it.id == TvStorage.getLastChannelId(context) } ?: newChannels.first()
-            playChannel(target, autoPlay = shouldPlayFirst)
+            val firstPlayable = newItems.firstOrNull { it.streamUrl.isNotBlank() }
+            if (firstPlayable != null) {
+                playStream(firstPlayable.id, firstPlayable.name, firstPlayable.streamUrl, autoPlay = shouldPlayFirst)
+            }
+            val liveCount = newItems.count { it.mediaType == MediaType.LIVE }
+            val movieCount = newItems.count { it.mediaType == MediaType.MOVIE }
+            val seriesCount = newItems.count { it.mediaType == MediaType.SERIES }
+            statusMessage = "TV: $liveCount • Film: $movieCount • Dizi: $seriesCount"
         } else {
-            statusMessage = "Kanal bulunamadı."
+            statusMessage = "İçerik bulunamadı."
         }
     }
 
@@ -160,7 +223,7 @@ fun TvPlayerScreen() {
             TvStorage.saveSourceSettings(context, 0, urlToLoad, currentXtream)
             try {
                 val result = PlaylistParser.loadFromM3uOrStreamUrl(urlToLoad)
-                applyLoadedChannels(result, shouldPlayFirst = true)
+                applyLoadedItems(result, shouldPlayFirst = true)
             } catch (e: Exception) {
                 statusMessage = e.message ?: "Hata oluştu"
             } finally {
@@ -172,11 +235,11 @@ fun TvPlayerScreen() {
     fun loadXtreamSource(configToLoad: XtreamConfig = XtreamConfig(xtreamHost, xtreamUser, xtreamPass)) {
         scope.launch {
             isLoading = true
-            statusMessage = "Xtream kanalları çekiliyor..."
+            statusMessage = "Xtream kanalları, filmler ve diziler çekiliyor..."
             TvStorage.saveSourceSettings(context, 1, m3uUrl, configToLoad)
             try {
                 val result = PlaylistParser.loadFromXtream(configToLoad)
-                applyLoadedChannels(result, shouldPlayFirst = true)
+                applyLoadedItems(result, shouldPlayFirst = true)
             } catch (e: Exception) {
                 statusMessage = e.message ?: "Xtream hatası"
             } finally {
@@ -203,8 +266,9 @@ fun TvPlayerScreen() {
     }
 
     LaunchedEffect(Unit) {
-        activeChannel?.let { last ->
-            exoPlayer.setMediaItem(MediaItem.fromUri(last.streamUrl))
+        val currentUrl = activeStreamUrl
+        if (!currentUrl.isNullOrBlank()) {
+            exoPlayer.setMediaItem(MediaItem.fromUri(currentUrl))
             exoPlayer.prepare()
             exoPlayer.playWhenReady = false
         }
@@ -217,8 +281,8 @@ fun TvPlayerScreen() {
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (isPlaying && activeChannel != null) {
-                    statusMessage = "Yayında: ${activeChannel!!.name}"
+                if (isPlaying && activeTitle != null) {
+                    statusMessage = "Yayında: $activeTitle"
                 }
             }
         }
@@ -273,7 +337,7 @@ fun TvPlayerScreen() {
                         color = Tv2000Colors.TextPrimary
                     )
                     Text(
-                        text = activeChannel?.name ?: "Canlı Yayın Oynatıcı",
+                        text = activeTitle ?: "Canlı TV • Film • Dizi",
                         style = MaterialTheme.typography.labelSmall,
                         color = Tv2000Colors.Gold,
                         maxLines = 1,
@@ -286,7 +350,7 @@ fun TvPlayerScreen() {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                if (channels.isNotEmpty()) {
+                if (allItems.isNotEmpty()) {
                     RemoteActionChip(
                         label = "Yenile",
                         icon = Icons.Default.Refresh,
@@ -314,13 +378,13 @@ fun TvPlayerScreen() {
             modifier = Modifier
                 .fillMaxWidth()
                 .then(
-                    if (isFullscreenPlayer) Modifier.weight(1f) else Modifier.height(200.dp)
+                    if (isFullscreenPlayer) Modifier.weight(1f) else Modifier.height(195.dp)
                 )
                 .clip(RoundedCornerShape(14.dp))
                 .background(Color.Black)
                 .border(
                     width = 1.5.dp,
-                    color = if (activeChannel != null) Tv2000Colors.Cyan.copy(alpha = 0.55f) else Tv2000Colors.BorderIdle,
+                    color = if (!activeStreamUrl.isNullOrBlank()) Tv2000Colors.Cyan.copy(alpha = 0.55f) else Tv2000Colors.BorderIdle,
                     shape = RoundedCornerShape(14.dp)
                 )
         ) {
@@ -339,9 +403,9 @@ fun TvPlayerScreen() {
             )
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(5.dp))
         Text(
-            text = "$statusMessage  •  ${filteredChannels.size} kanal",
+            text = "$statusMessage  •  ${filteredItems.size} öğe",
             style = MaterialTheme.typography.bodySmall,
             color = Tv2000Colors.TextSecondary,
             maxLines = 1,
@@ -350,9 +414,8 @@ fun TvPlayerScreen() {
 
         if (!isFullscreenPlayer) {
             if (isFormExpanded) {
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
 
-                // Ayrı Giriş Modları: M3U8 | Xtream | QR Kod
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -362,12 +425,7 @@ fun TvPlayerScreen() {
                         selected = selectedTab == 0,
                         onClick = {
                             selectedTab = 0
-                            TvStorage.saveSourceSettings(
-                                context,
-                                0,
-                                m3uUrl,
-                                XtreamConfig(xtreamHost, xtreamUser, xtreamPass)
-                            )
+                            TvStorage.saveSourceSettings(context, 0, m3uUrl, XtreamConfig(xtreamHost, xtreamUser, xtreamPass))
                         },
                         modifier = Modifier.weight(1f)
                     )
@@ -376,12 +434,7 @@ fun TvPlayerScreen() {
                         selected = selectedTab == 1,
                         onClick = {
                             selectedTab = 1
-                            TvStorage.saveSourceSettings(
-                                context,
-                                1,
-                                m3uUrl,
-                                XtreamConfig(xtreamHost, xtreamUser, xtreamPass)
-                            )
+                            TvStorage.saveSourceSettings(context, 1, m3uUrl, XtreamConfig(xtreamHost, xtreamUser, xtreamPass))
                         },
                         modifier = Modifier.weight(1f)
                     )
@@ -390,22 +443,16 @@ fun TvPlayerScreen() {
                         selected = selectedTab == 2,
                         onClick = {
                             selectedTab = 2
-                            TvStorage.saveSourceSettings(
-                                context,
-                                2,
-                                m3uUrl,
-                                XtreamConfig(xtreamHost, xtreamUser, xtreamPass)
-                            )
+                            TvStorage.saveSourceSettings(context, 2, m3uUrl, XtreamConfig(xtreamHost, xtreamUser, xtreamPass))
                         },
                         modifier = Modifier.weight(1f)
                     )
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
 
                 when (selectedTab) {
                     0 -> {
-                        // Ayrı M3U / M3U8 Giriş Alanı
                         OutlinedTextField(
                             value = m3uUrl,
                             onValueChange = { m3uUrl = it },
@@ -414,7 +461,7 @@ fun TvPlayerScreen() {
                             colors = remoteTextFieldColors(),
                             modifier = Modifier.fillMaxWidth()
                         )
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                         RemotePrimaryButton(
                             text = if (isLoading) "M3U8 Yükleniyor..." else "M3U8 Listesini Aç",
                             enabled = !isLoading,
@@ -423,7 +470,6 @@ fun TvPlayerScreen() {
                         )
                     }
                     1 -> {
-                        // Ayrı Xtream Codes Giriş Alanları
                         OutlinedTextField(
                             value = xtreamHost,
                             onValueChange = { xtreamHost = it },
@@ -455,7 +501,7 @@ fun TvPlayerScreen() {
                                 modifier = Modifier.weight(1f)
                             )
                         }
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                         RemotePrimaryButton(
                             text = if (isLoading) "Xtream Bağlanıyor..." else "Xtream ile Bağlan",
                             enabled = !isLoading,
@@ -464,7 +510,6 @@ fun TvPlayerScreen() {
                         )
                     }
                     else -> {
-                        // Ayrı QR Kod Yükleme Ekranı
                         QrImportSection(
                             onPayloadDetected = { payload -> handleQrPayload(payload) },
                             onError = { errMsg -> statusMessage = errMsg }
@@ -473,12 +518,37 @@ fun TvPlayerScreen() {
                 }
             }
 
-            if (channels.isNotEmpty()) {
+            if (allItems.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(8.dp))
+
+                // Canlı TV / Filmler / Diziler Mod Seçimi
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    MediaType.entries.forEach { type ->
+                        val count = allItems.count { it.mediaType == type }
+                        RemoteTabButton(
+                            text = "${type.label} ($count)",
+                            selected = selectedMediaType == type,
+                            onClick = {
+                                selectedMediaType = type
+                                selectedCategory = "Tümü"
+                                selectedSeries = null
+                                seriesEpisodes = emptyList()
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                // Arama Kutusu
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    label = { Text("Kanal ara...") },
+                    label = { Text("${selectedMediaType.label} içinde ara...") },
                     leadingIcon = {
                         Icon(Icons.Default.Search, contentDescription = null, tint = Tv2000Colors.Gold)
                     },
@@ -495,6 +565,8 @@ fun TvPlayerScreen() {
                 )
 
                 Spacer(modifier = Modifier.height(6.dp))
+
+                // Gerçek Kategori İsimleri Yatay Listesi
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -511,18 +583,87 @@ fun TvPlayerScreen() {
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                items(filteredChannels, key = { it.id }) { channel ->
-                    RemoteChannelCard(
-                        channel = channel,
-                        isPlaying = activeChannel?.id == channel.id,
-                        onClick = { playChannel(channel, autoPlay = true) }
+            // Dizi seçildiyse bölümleri göster, değilse seçili türün listesini göster
+            if (selectedSeries != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 6.dp)
+                ) {
+                    Text(
+                        text = "Bölümler: ${selectedSeries!!.name}",
+                        color = Tv2000Colors.Gold,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
+                    RemoteActionChip(
+                        label = "Listeye Dön",
+                        icon = Icons.Default.Clear,
+                        onClick = {
+                            selectedSeries = null
+                            seriesEpisodes = emptyList()
+                        }
+                    )
+                }
+
+                if (loadingEpisodes) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    ) {
+                        CircularProgressIndicator(color = Tv2000Colors.Gold)
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(seriesEpisodes, key = { it.id }) { ep ->
+                            val isPlayingEp = activeItemId == "ep_${ep.id}"
+                            RemoteChannelCard(
+                                title = ep.title,
+                                subtitle = "Sezon ${ep.season} • Bölüm ${ep.episodeNum}",
+                                icon = Icons.Default.PlayArrow,
+                                isPlaying = isPlayingEp,
+                                onClick = { playStream("ep_${ep.id}", ep.title, ep.streamUrl, autoPlay = true) }
+                            )
+                        }
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(filteredItems, key = { it.id }) { item ->
+                        val cardIcon = when (item.mediaType) {
+                            MediaType.LIVE -> Icons.Default.PlayArrow
+                            MediaType.MOVIE -> Icons.Default.Movie
+                            MediaType.SERIES -> Icons.Default.VideoLibrary
+                        }
+                        val subtitleText = if (item.mediaType == MediaType.SERIES) {
+                            "${item.group} • Bölümleri Aç"
+                        } else {
+                            item.group
+                        }
+                        RemoteChannelCard(
+                            title = item.name,
+                            subtitle = subtitleText,
+                            icon = cardIcon,
+                            isPlaying = activeItemId == item.id,
+                            onClick = { onItemClicked(item) }
+                        )
+                    }
                 }
             }
         }
@@ -531,7 +672,9 @@ fun TvPlayerScreen() {
 
 @Composable
 private fun RemoteChannelCard(
-    channel: TvChannel,
+    title: String,
+    subtitle: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
     isPlaying: Boolean,
     onClick: () -> Unit
 ) {
@@ -573,7 +716,7 @@ private fun RemoteChannelCard(
                     )
             ) {
                 Icon(
-                    imageVector = Icons.Default.PlayArrow,
+                    imageVector = icon,
                     contentDescription = null,
                     tint = if (isPlaying || isFocused) Tv2000Colors.Gold else Tv2000Colors.Cyan
                 )
@@ -581,14 +724,14 @@ private fun RemoteChannelCard(
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = channel.name,
+                    text = title,
                     color = Tv2000Colors.TextPrimary,
                     fontWeight = if (isPlaying || isFocused) FontWeight.Bold else FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = channel.group,
+                    text = subtitle,
                     color = if (isPlaying) Tv2000Colors.Cyan else Tv2000Colors.TextSecondary,
                     style = MaterialTheme.typography.bodySmall,
                     maxLines = 1,
@@ -651,7 +794,7 @@ private fun RemoteTabButton(
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .height(44.dp)
+            .height(42.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(
                 if (selected) Tv2000Colors.Cyan.copy(alpha = 0.2f) else Tv2000Colors.Surface
@@ -673,7 +816,9 @@ private fun RemoteTabButton(
             text = text,
             color = if (selected || isFocused) Tv2000Colors.TextPrimary else Tv2000Colors.TextSecondary,
             fontWeight = FontWeight.Bold,
-            maxLines = 1
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
