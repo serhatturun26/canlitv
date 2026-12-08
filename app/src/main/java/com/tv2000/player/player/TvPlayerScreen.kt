@@ -8,9 +8,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -48,8 +51,24 @@ fun TvPlayerScreen() {
 
     var channels by remember { mutableStateOf<List<TvChannel>>(emptyList()) }
     var activeChannel by remember { mutableStateOf<TvChannel?>(null) }
+    var searchQuery by remember { mutableStateOf("") }
+    var selectedCategory by remember { mutableStateOf("Tümü") }
     var isLoading by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf("Bir M3U/M3U8 bağlantısı veya Xtream bilgisi girin.") }
+
+    val categories = remember(channels) {
+        listOf("Tümü") + channels.map { it.group }.distinct()
+    }
+
+    val filteredChannels = remember(channels, searchQuery, selectedCategory) {
+        channels.filter { channel ->
+            val matchesCategory = selectedCategory == "Tümü" || channel.group == selectedCategory
+            val matchesQuery = searchQuery.isBlank() ||
+                channel.name.contains(searchQuery.trim(), ignoreCase = true) ||
+                channel.group.contains(searchQuery.trim(), ignoreCase = true)
+            matchesCategory && matchesQuery
+        }
+    }
 
     val exoPlayer = remember {
         ExoPlayer.Builder(context).build().apply {
@@ -63,6 +82,17 @@ fun TvPlayerScreen() {
         exoPlayer.setMediaItem(MediaItem.fromUri(channel.streamUrl))
         exoPlayer.prepare()
         exoPlayer.play()
+    }
+
+    fun updateChannels(newChannels: List<TvChannel>) {
+        channels = newChannels
+        selectedCategory = "Tümü"
+        searchQuery = ""
+        if (newChannels.isNotEmpty()) {
+            playChannel(newChannels.first())
+        } else {
+            statusMessage = "Kanal bulunamadı."
+        }
     }
 
     DisposableEffect(exoPlayer) {
@@ -114,7 +144,7 @@ fun TvPlayerScreen() {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(220.dp)
+                .height(210.dp)
                 .background(Color.Black)
         ) {
             AndroidView(
@@ -177,12 +207,7 @@ fun TvPlayerScreen() {
                         statusMessage = "M3U8 / liste yükleniyor..."
                         try {
                             val result = PlaylistParser.loadFromM3uOrStreamUrl(m3uUrl)
-                            channels = result
-                            if (result.isNotEmpty()) {
-                                playChannel(result.first())
-                            } else {
-                                statusMessage = "Kanal bulunamadı."
-                            }
+                            updateChannels(result)
                         } catch (e: Exception) {
                             statusMessage = e.message ?: "Hata oluştu"
                         } finally {
@@ -231,12 +256,7 @@ fun TvPlayerScreen() {
                             val result = PlaylistParser.loadFromXtream(
                                 XtreamConfig(xtreamHost, xtreamUser, xtreamPass)
                             )
-                            channels = result
-                            if (result.isNotEmpty()) {
-                                playChannel(result.first())
-                            } else {
-                                statusMessage = "Xtream kanal listesi boş."
-                            }
+                            updateChannels(result)
                         } catch (e: Exception) {
                             statusMessage = e.message ?: "Xtream hatası"
                         } finally {
@@ -251,6 +271,40 @@ fun TvPlayerScreen() {
             }
         }
 
+        // Kanallar yüklendiyse Arama ve Kategori Filtresi göster
+        if (channels.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                label = { Text("Kanal ara...") },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(Icons.Default.Clear, contentDescription = "Temizle")
+                        }
+                    }
+                },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(modifier = Modifier.height(6.dp))
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                items(categories) { category ->
+                    FilterChip(
+                        selected = selectedCategory == category,
+                        onClick = { selectedCategory = category },
+                        label = { Text(category, maxLines = 1) }
+                    )
+                }
+            }
+        }
+
         Spacer(modifier = Modifier.height(8.dp))
 
         // Kanal Listesi
@@ -258,7 +312,7 @@ fun TvPlayerScreen() {
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            items(channels, key = { it.id }) { channel ->
+            items(filteredChannels, key = { it.id }) { channel ->
                 val isSelected = activeChannel?.id == channel.id
                 Card(
                     colors = CardDefaults.cardColors(
