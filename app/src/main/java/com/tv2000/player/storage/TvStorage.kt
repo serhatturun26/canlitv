@@ -62,6 +62,9 @@ object TvStorage {
                 put("mediaType", ch.mediaType.name)
                 put("seriesId", ch.seriesId ?: JSONObject.NULL)
                 put("containerExtension", ch.containerExtension ?: JSONObject.NULL)
+                put("releaseYear", ch.releaseYear ?: JSONObject.NULL)
+                put("rating", ch.rating ?: JSONObject.NULL)
+                put("plot", ch.plot ?: JSONObject.NULL)
             }
             array.put(obj)
         }
@@ -90,6 +93,9 @@ object TvStorage {
                 val mediaType = runCatching { MediaType.valueOf(typeName) }.getOrDefault(MediaType.LIVE)
                 val seriesId = if (obj.isNull("seriesId")) null else obj.optInt("seriesId", -1).takeIf { it > 0 }
                 val ext = if (obj.isNull("containerExtension")) null else obj.optString("containerExtension").takeIf { it.isNotBlank() }
+                val releaseYear = if (obj.isNull("releaseYear")) null else obj.optString("releaseYear").takeIf { it.isNotBlank() }
+                val rating = if (obj.isNull("rating")) null else obj.optString("rating").takeIf { it.isNotBlank() }
+                val plot = if (obj.isNull("plot")) null else obj.optString("plot").takeIf { it.isNotBlank() }
 
                 if (mediaType != MediaType.SERIES && streamUrl.isBlank()) continue
 
@@ -102,7 +108,10 @@ object TvStorage {
                         logoUrl = logo,
                         mediaType = mediaType,
                         seriesId = seriesId,
-                        containerExtension = ext
+                        containerExtension = ext,
+                        releaseYear = releaseYear,
+                        rating = rating,
+                        plot = plot
                     )
                 )
             }
