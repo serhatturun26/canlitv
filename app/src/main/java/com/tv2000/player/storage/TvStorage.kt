@@ -1,6 +1,7 @@
 package com.tv2000.player.storage
 
 import android.content.Context
+import com.tv2000.player.model.MediaType
 import com.tv2000.player.model.TvChannel
 import com.tv2000.player.model.XtreamConfig
 import org.json.JSONArray
@@ -58,6 +59,9 @@ object TvStorage {
                 put("group", ch.group)
                 put("streamUrl", ch.streamUrl)
                 put("logoUrl", ch.logoUrl ?: JSONObject.NULL)
+                put("mediaType", ch.mediaType.name)
+                put("seriesId", ch.seriesId ?: JSONObject.NULL)
+                put("containerExtension", ch.containerExtension ?: JSONObject.NULL)
             }
             array.put(obj)
         }
@@ -78,10 +82,16 @@ object TvStorage {
                 val id = obj.optString("id", "")
                 val name = obj.optString("name", "")
                 val streamUrl = obj.optString("streamUrl", "")
-                if (id.isBlank() || name.isBlank() || streamUrl.isBlank()) continue
+                if (id.isBlank() || name.isBlank()) continue
 
                 val group = obj.optString("group", "Genel").ifBlank { "Genel" }
                 val logo = if (obj.isNull("logoUrl")) null else obj.optString("logoUrl").takeIf { it.isNotBlank() }
+                val typeName = obj.optString("mediaType", MediaType.LIVE.name)
+                val mediaType = runCatching { MediaType.valueOf(typeName) }.getOrDefault(MediaType.LIVE)
+                val seriesId = if (obj.isNull("seriesId")) null else obj.optInt("seriesId", -1).takeIf { it > 0 }
+                val ext = if (obj.isNull("containerExtension")) null else obj.optString("containerExtension").takeIf { it.isNotBlank() }
+
+                if (mediaType != MediaType.SERIES && streamUrl.isBlank()) continue
 
                 result.add(
                     TvChannel(
@@ -89,7 +99,10 @@ object TvStorage {
                         name = name,
                         group = group,
                         streamUrl = streamUrl,
-                        logoUrl = logo
+                        logoUrl = logo,
+                        mediaType = mediaType,
+                        seriesId = seriesId,
+                        containerExtension = ext
                     )
                 )
             }
