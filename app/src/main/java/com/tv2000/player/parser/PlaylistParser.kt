@@ -1,6 +1,8 @@
 package com.tv2000.player.parser
 
+import com.tv2000.player.model.MediaMetaInfo
 import com.tv2000.player.model.MediaType
+import com.tv2000.player.model.SeriesDetailResult
 import com.tv2000.player.model.SeriesEpisode
 import com.tv2000.player.model.TvChannel
 import com.tv2000.player.model.XtreamConfig
@@ -9,6 +11,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
+import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 object PlaylistParser {
@@ -123,6 +126,20 @@ object PlaylistParser {
         }
     }
 
+    private fun fetchJsonObject(url: String): JSONObject? {
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", "2000TV-Player/1.0")
+            .build()
+
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return null
+            val body = response.body?.string().orEmpty().trim()
+            if (body.isEmpty() || !body.startsWith("{")) return null
+            return JSONObject(body)
+        }
+    }
+
     private fun fetchCategoryMap(baseUrl: String, user: String, pass: String, action: String): Map<String, String> {
         return try {
             val arr = fetchJsonArray("$baseUrl/player_api.php?username=$user&password=$pass&action=$action")
@@ -141,9 +158,40 @@ object PlaylistParser {
         }
     }
 
-    /**
-     * Xtream üzerinden Canlı TV, Filmler (VOD) ve Dizileri gerçek kategori isimleriyle çeker.
-     */
+    private fun extractYear(obj: JSONObject): String? {
+        val candidates = listOf("releaseDate", "release_date", "year", "releasedate")
+        for (key in candidates) {
+            val raw = obj.optString(key, "").trim()
+            if (raw.isNotEmpty() && raw != "null") {
+                val yearMatch = Regex("""(19|20)\d{2}""").find(raw)
+                return yearMatch?.value ?: raw
+            }
+        }
+        return null
+    }
+
+    private fun extractRating(obj: JSONObject): String? {
+        val candidates = listOf("rating", "rating_5based", "tmdb")
+        for (key in candidates) {
+            val raw = obj.optString(key, "").trim()
+            if (raw.isNotEmpty() && raw != "null" && raw != "0" && raw != "0.0") {
+                return raw
+            }
+        }
+        return null
+    }
+
+    private fun extractPlot(obj: JSONObject): String? {
+        val candidates = listOf("plot", "description", "overview")
+        for (key in candidates) {
+            val raw = obj.optString(key, "").trim()
+            if (raw.isNotEmpty() && raw != "null") {
+                return raw
+            }
+        }
+        return null
+    }
+
     suspend fun loadFromXtream(config: XtreamConfig): List<TvChannel> = withContext(Dispatchers.IO) {
         val host = normalizeHost(config.host)
         val user = config.username.trim()
@@ -179,7 +227,7 @@ object PlaylistParser {
             )
         }
 
-        // 2. Filmler (VOD) + Kategorileri
+        // 2. Filmler (VOD) + Kategorileri + Yıl / Puan / Özet
         val vodCatMap = fetchCategoryMap(host, user, pass, "get_vod_categories")
         val vodArr = fetchJsonArray("$host/player_api.php?username=$user&password=$pass&action=get_vod_streams")
         for (i in 0 until vodArr.length()) {
@@ -201,12 +249,15 @@ object PlaylistParser {
                     streamUrl = "$host/movie/$user/$pass/$streamId.$ext",
                     logoUrl = icon,
                     mediaType = MediaType.MOVIE,
-                    containerExtension = ext
+                    containerExtension = ext,
+                    releaseYear = extractYear(obj),
+                    rating = extractRating(obj),
+                    plot = extractPlot(obj)
                 )
             )
         }
 
-        // 3. Diziler (Series) + Kategorileri
+        // 3. Diziler (Series) + Kategorileri + Yıl / Puan / Özet
         val seriesCatMap = fetchCategoryMap(host, user, pass, "get_series_categories")
         val seriesArr = fetchJsonArray("$host/player_api.php?username=$user&password=$pass&action=get_series")
         for (i in 0 until seriesArr.length()) {
@@ -227,7 +278,10 @@ object PlaylistParser {
                     streamUrl = "",
                     logoUrl = icon,
                     mediaType = MediaType.SERIES,
-                    seriesId = seriesId
+                    seriesId = seriesId,
+                    releaseYear = extractYear(obj),
+                    rating = extractRating(obj),
+                    plot = extractPlot(obj)
                 )
             )
         }
@@ -236,60 +290,78 @@ object PlaylistParser {
     }
 
     /**
-     * Seçilen dizinin sezon ve bölümlerini (get_series_info) getirir.
+     * Film için get_vod_info çağrısıyla eksik yıl/puan/özet bilgilerini tamamlar.
      */
-    suspend fun loadSeriesEpisodes(config: XtreamConfig, seriesId: Int): List<SeriesEpisode> =
+    suspend fun loadMovieMeta(config: XtreamConfig, vodId: Int): MediaMetaInfo = withContext(Dispatchers.IO) {
+        val host = normalizeHost(config.host)
+        val user = config.username.trim()
+        val pass = config.password.trim()
+        val root = fetchJsonObject("$host/player_api.php?username=$user&password=$pass&action=get_vod_info&vod_id=$vodId")
+            ?: return@withContext MediaMetaInfo()
+
+        val infoObj = root.optJSONObject("info") ?: root
+        MediaMetaInfo(
+            releaseYear = extractYear(infoObj) ?: extractYear(root),
+            rating = extractRating(infoObj) ?: extractRating(root),
+            plot = extractPlot(infoObj) ?: extractPlot(root)
+        )
+    }
+
+    /**
+     * Dizi için get_series_info çağrısıyla yıl/puan/özet ve sezon/bölümleri getirir.
+     */
+    suspend fun loadSeriesDetail(config: XtreamConfig, seriesId: Int): SeriesDetailResult =
         withContext(Dispatchers.IO) {
             val host = normalizeHost(config.host)
             val user = config.username.trim()
             val pass = config.password.trim()
-            val url = "$host/player_api.php?username=$user&password=$pass&action=get_series_info&series_id=$seriesId"
+            val root = fetchJsonObject("$host/player_api.php?username=$user&password=$pass&action=get_series_info&series_id=$seriesId")
+                ?: return@withContext SeriesDetailResult(MediaMetaInfo(), emptyList())
 
-            val request = Request.Builder()
-                .url(url)
-                .header("User-Agent", "2000TV-Player/1.0")
-                .build()
+            val infoObj = root.optJSONObject("info") ?: root
+            val meta = MediaMetaInfo(
+                releaseYear = extractYear(infoObj) ?: extractYear(root),
+                rating = extractRating(infoObj) ?: extractRating(root),
+                plot = extractPlot(infoObj) ?: extractPlot(root)
+            )
 
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@withContext emptyList()
-                val body = response.body?.string().orEmpty().trim()
-                if (!body.startsWith("{")) return@withContext emptyList()
+            val episodesObj = root.optJSONObject("episodes") ?: return@withContext SeriesDetailResult(meta, emptyList())
+            val episodesList = mutableListOf<SeriesEpisode>()
 
-                val root = org.json.JSONObject(body)
-                val episodesObj = root.optJSONObject("episodes") ?: return@withContext emptyList()
-                val episodesList = mutableListOf<SeriesEpisode>()
+            val seasonKeys = episodesObj.keys()
+            while (seasonKeys.hasNext()) {
+                val seasonKey = seasonKeys.next()
+                val epArray = episodesObj.optJSONArray(seasonKey) ?: continue
+                for (i in 0 until epArray.length()) {
+                    val epObj = epArray.optJSONObject(i) ?: continue
+                    val epId = epObj.optString("id", "").trim()
+                    if (epId.isEmpty()) continue
 
-                val seasonKeys = episodesObj.keys()
-                while (seasonKeys.hasNext()) {
-                    val seasonKey = seasonKeys.next()
-                    val epArray = episodesObj.optJSONArray(seasonKey) ?: continue
-                    for (i in 0 until epArray.length()) {
-                        val epObj = epArray.optJSONObject(i) ?: continue
-                        val epId = epObj.optString("id", "").trim()
-                        if (epId.isEmpty()) continue
-
-                        val ext = epObj.optString("container_extension", "mp4").ifBlank { "mp4" }
-                        val seasonNum = epObj.optInt("season", seasonKey.toIntOrNull() ?: 1)
-                        val epNum = epObj.optInt("episode_num", i + 1)
-                        val rawTitle = epObj.optString("title", "").trim()
-                        val displayTitle = if (rawTitle.isNotEmpty()) {
-                            "S${seasonNum}E${epNum} - $rawTitle"
-                        } else {
-                            "Sezon $seasonNum • Bölüm $epNum"
-                        }
-
-                        episodesList.add(
-                            SeriesEpisode(
-                                id = epId,
-                                title = displayTitle,
-                                season = seasonNum,
-                                episodeNum = epNum,
-                                streamUrl = "$host/series/$user/$pass/$epId.$ext"
-                            )
-                        )
+                    val ext = epObj.optString("container_extension", "mp4").ifBlank { "mp4" }
+                    val seasonNum = epObj.optInt("season", seasonKey.toIntOrNull() ?: 1)
+                    val epNum = epObj.optInt("episode_num", i + 1)
+                    val rawTitle = epObj.optString("title", "").trim()
+                    val displayTitle = if (rawTitle.isNotEmpty()) {
+                        "S${seasonNum}E${epNum} - $rawTitle"
+                    } else {
+                        "Sezon $seasonNum • Bölüm $epNum"
                     }
+
+                    episodesList.add(
+                        SeriesEpisode(
+                            id = epId,
+                            title = displayTitle,
+                            season = seasonNum,
+                            episodeNum = epNum,
+                            streamUrl = "$host/series/$user/$pass/$epId.$ext"
+                        )
+                    )
                 }
-                episodesList.sortedWith(compareBy({ it.season }, { it.episodeNum }))
             }
+
+            SeriesDetailResult(
+                meta = meta,
+                episodes = episodesList.sortedWith(compareBy({ it.season }, { it.episodeNum }))
+            )
         }
 }
