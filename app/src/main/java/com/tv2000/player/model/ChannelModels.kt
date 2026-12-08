@@ -6,6 +6,12 @@ enum class MediaType(val label: String) {
     SERIES("Diziler")
 }
 
+data class MediaMetaInfo(
+    val releaseYear: String? = null,
+    val rating: String? = null,
+    val plot: String? = null
+)
+
 data class TvChannel(
     val id: String,
     val name: String,
@@ -14,7 +20,10 @@ data class TvChannel(
     val logoUrl: String? = null,
     val mediaType: MediaType = MediaType.LIVE,
     val seriesId: Int? = null,
-    val containerExtension: String? = null
+    val containerExtension: String? = null,
+    val releaseYear: String? = null,
+    val rating: String? = null,
+    val plot: String? = null
 )
 
 data class SeriesEpisode(
@@ -23,6 +32,11 @@ data class SeriesEpisode(
     val season: Int,
     val episodeNum: Int,
     val streamUrl: String
+)
+
+data class SeriesDetailResult(
+    val meta: MediaMetaInfo,
+    val episodes: List<SeriesEpisode>
 )
 
 data class XtreamConfig(
