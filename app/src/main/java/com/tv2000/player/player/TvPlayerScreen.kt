@@ -47,6 +47,8 @@ import androidx.media3.ui.PlayerView
 import com.tv2000.player.model.TvChannel
 import com.tv2000.player.model.XtreamConfig
 import com.tv2000.player.parser.PlaylistParser
+import com.tv2000.player.qr.QrImportPayload
+import com.tv2000.player.qr.QrImportSection
 import com.tv2000.player.storage.TvStorage
 import kotlinx.coroutines.launch
 
@@ -70,10 +72,11 @@ fun TvPlayerScreen() {
 
     val savedXtream = remember { TvStorage.getXtreamConfig(context) }
     val savedM3u = remember { TvStorage.getM3uUrl(context) }
-    val savedTab = remember { TvStorage.getSelectedTab(context) }
+    val savedTab = remember { TvStorage.getSelectedTab(context).coerceIn(0, 2) }
     val initialChannels = remember { TvStorage.loadChannels(context) }
     val initialLastId = remember { TvStorage.getLastChannelId(context) }
 
+    // 0: M3U / M3U8, 1: Xtream Codes, 2: QR Kod
     var selectedTab by remember { mutableIntStateOf(savedTab) }
     var m3uUrl by remember { mutableStateOf(savedM3u) }
 
@@ -97,7 +100,7 @@ fun TvPlayerScreen() {
             if (initialChannels.isNotEmpty()) {
                 "${initialChannels.size} kayıtlı kanal hazır."
             } else {
-                "Bir M3U/M3U8 bağlantısı veya Xtream bilgisi girin."
+                "M3U8, Xtream veya QR Kod ile liste yükleyin."
             }
         )
     }
@@ -149,14 +152,14 @@ fun TvPlayerScreen() {
         }
     }
 
-    fun loadM3uSource() {
+    fun loadM3uSource(urlToLoad: String = m3uUrl) {
         scope.launch {
             isLoading = true
             statusMessage = "M3U8 / liste yükleniyor..."
             val currentXtream = XtreamConfig(xtreamHost, xtreamUser, xtreamPass)
-            TvStorage.saveSourceSettings(context, 0, m3uUrl, currentXtream)
+            TvStorage.saveSourceSettings(context, 0, urlToLoad, currentXtream)
             try {
-                val result = PlaylistParser.loadFromM3uOrStreamUrl(m3uUrl)
+                val result = PlaylistParser.loadFromM3uOrStreamUrl(urlToLoad)
                 applyLoadedChannels(result, shouldPlayFirst = true)
             } catch (e: Exception) {
                 statusMessage = e.message ?: "Hata oluştu"
@@ -166,19 +169,35 @@ fun TvPlayerScreen() {
         }
     }
 
-    fun loadXtreamSource() {
+    fun loadXtreamSource(configToLoad: XtreamConfig = XtreamConfig(xtreamHost, xtreamUser, xtreamPass)) {
         scope.launch {
             isLoading = true
             statusMessage = "Xtream kanalları çekiliyor..."
-            val currentXtream = XtreamConfig(xtreamHost, xtreamUser, xtreamPass)
-            TvStorage.saveSourceSettings(context, 1, m3uUrl, currentXtream)
+            TvStorage.saveSourceSettings(context, 1, m3uUrl, configToLoad)
             try {
-                val result = PlaylistParser.loadFromXtream(currentXtream)
+                val result = PlaylistParser.loadFromXtream(configToLoad)
                 applyLoadedChannels(result, shouldPlayFirst = true)
             } catch (e: Exception) {
                 statusMessage = e.message ?: "Xtream hatası"
             } finally {
                 isLoading = false
+            }
+        }
+    }
+
+    fun handleQrPayload(payload: QrImportPayload) {
+        when (payload) {
+            is QrImportPayload.M3u -> {
+                m3uUrl = payload.url
+                selectedTab = 0
+                loadM3uSource(payload.url)
+            }
+            is QrImportPayload.Xtream -> {
+                xtreamHost = payload.config.host
+                xtreamUser = payload.config.username
+                xtreamPass = payload.config.password
+                selectedTab = 1
+                loadXtreamSource(payload.config)
             }
         }
     }
@@ -229,7 +248,7 @@ fun TvPlayerScreen() {
                 .fillMaxWidth()
                 .padding(bottom = 8.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -272,7 +291,7 @@ fun TvPlayerScreen() {
                         label = "Yenile",
                         icon = Icons.Default.Refresh,
                         onClick = {
-                            if (selectedTab == 0) loadM3uSource() else loadXtreamSource()
+                            if (selectedTab == 1) loadXtreamSource() else loadM3uSource()
                         },
                         enabled = !isLoading
                     )
@@ -295,7 +314,7 @@ fun TvPlayerScreen() {
             modifier = Modifier
                 .fillMaxWidth()
                 .then(
-                    if (isFullscreenPlayer) Modifier.weight(1f) else Modifier.height(205.dp)
+                    if (isFullscreenPlayer) Modifier.weight(1f) else Modifier.height(200.dp)
                 )
                 .clip(RoundedCornerShape(14.dp))
                 .background(Color.Black)
@@ -333,12 +352,13 @@ fun TvPlayerScreen() {
             if (isFormExpanded) {
                 Spacer(modifier = Modifier.height(8.dp))
 
+                // Ayrı Giriş Modları: M3U8 | Xtream | QR Kod
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     RemoteTabButton(
-                        text = "M3U / M3U8",
+                        text = "M3U8",
                         selected = selectedTab == 0,
                         onClick = {
                             selectedTab = 0
@@ -352,7 +372,7 @@ fun TvPlayerScreen() {
                         modifier = Modifier.weight(1f)
                     )
                     RemoteTabButton(
-                        text = "Xtream Codes",
+                        text = "Xtream",
                         selected = selectedTab == 1,
                         onClick = {
                             selectedTab = 1
@@ -365,65 +385,91 @@ fun TvPlayerScreen() {
                         },
                         modifier = Modifier.weight(1f)
                     )
+                    RemoteTabButton(
+                        text = "QR Kod",
+                        selected = selectedTab == 2,
+                        onClick = {
+                            selectedTab = 2
+                            TvStorage.saveSourceSettings(
+                                context,
+                                2,
+                                m3uUrl,
+                                XtreamConfig(xtreamHost, xtreamUser, xtreamPass)
+                            )
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                if (selectedTab == 0) {
-                    OutlinedTextField(
-                        value = m3uUrl,
-                        onValueChange = { m3uUrl = it },
-                        label = { Text("M3U8 veya M3U Bağlantısı") },
-                        singleLine = true,
-                        colors = remoteTextFieldColors(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    RemotePrimaryButton(
-                        text = if (isLoading) "Yükleniyor..." else "Yayın / Listeyi Aç",
-                        enabled = !isLoading,
-                        onClick = { loadM3uSource() },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                } else {
-                    OutlinedTextField(
-                        value = xtreamHost,
-                        onValueChange = { xtreamHost = it },
-                        label = { Text("Sunucu (örn: http://panel.ornek.com:8080)") },
-                        singleLine = true,
-                        colors = remoteTextFieldColors(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                when (selectedTab) {
+                    0 -> {
+                        // Ayrı M3U / M3U8 Giriş Alanı
                         OutlinedTextField(
-                            value = xtreamUser,
-                            onValueChange = { xtreamUser = it },
-                            label = { Text("Kullanıcı Adı") },
+                            value = m3uUrl,
+                            onValueChange = { m3uUrl = it },
+                            label = { Text("M3U8 veya M3U Liste Bağlantısı") },
                             singleLine = true,
                             colors = remoteTextFieldColors(),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.fillMaxWidth()
                         )
-                        OutlinedTextField(
-                            value = xtreamPass,
-                            onValueChange = { xtreamPass = it },
-                            label = { Text("Şifre") },
-                            singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(),
-                            colors = remoteTextFieldColors(),
-                            modifier = Modifier.weight(1f)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        RemotePrimaryButton(
+                            text = if (isLoading) "M3U8 Yükleniyor..." else "M3U8 Listesini Aç",
+                            enabled = !isLoading,
+                            onClick = { loadM3uSource() },
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    RemotePrimaryButton(
-                        text = if (isLoading) "Bağlanılıyor..." else "Xtream Giriş Yap",
-                        enabled = !isLoading,
-                        onClick = { loadXtreamSource() },
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    1 -> {
+                        // Ayrı Xtream Codes Giriş Alanları
+                        OutlinedTextField(
+                            value = xtreamHost,
+                            onValueChange = { xtreamHost = it },
+                            label = { Text("Xtream Sunucu (örn: http://panel.ornek.com:8080)") },
+                            singleLine = true,
+                            colors = remoteTextFieldColors(),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = xtreamUser,
+                                onValueChange = { xtreamUser = it },
+                                label = { Text("Kullanıcı Adı") },
+                                singleLine = true,
+                                colors = remoteTextFieldColors(),
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = xtreamPass,
+                                onValueChange = { xtreamPass = it },
+                                label = { Text("Şifre") },
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                colors = remoteTextFieldColors(),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        RemotePrimaryButton(
+                            text = if (isLoading) "Xtream Bağlanıyor..." else "Xtream ile Bağlan",
+                            enabled = !isLoading,
+                            onClick = { loadXtreamSource() },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    else -> {
+                        // Ayrı QR Kod Yükleme Ekranı
+                        QrImportSection(
+                            onPayloadDetected = { payload -> handleQrPayload(payload) },
+                            onError = { errMsg -> statusMessage = errMsg }
+                        )
+                    }
                 }
             }
 
@@ -465,7 +511,6 @@ fun TvPlayerScreen() {
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Kumanda Odaklı Kanal Listesi
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -627,7 +672,8 @@ private fun RemoteTabButton(
         Text(
             text = text,
             color = if (selected || isFocused) Tv2000Colors.TextPrimary else Tv2000Colors.TextSecondary,
-            fontWeight = FontWeight.Bold
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
         )
     }
 }
