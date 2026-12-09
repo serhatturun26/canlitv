@@ -1,9 +1,13 @@
 package com.tv2000.player.player
 
 import android.content.Context
+import android.view.KeyEvent
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -11,20 +15,31 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SettingsInputAntenna
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -34,8 +49,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,6 +63,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.tv2000.player.model.MediaType
@@ -55,23 +73,32 @@ import com.tv2000.player.parser.PlaylistParser
 import com.tv2000.player.qr.QrImportPayload
 import com.tv2000.player.qr.QrImportSection
 import com.tv2000.player.storage.TvStorage
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
-private object Tv2000Colors {
-    val Background = Color(0xFF090C12)
-    val Surface = Color(0xFF141923)
-    val SurfaceElevated = Color(0xFF1C2434)
-    val ActiveChannelBg = Color(0xFF132A3A)
-    val Gold = Color(0xFFF59E0B)
-    val Cyan = Color(0xFF38BDF8)
+private object HiremcoColors {
+    val BgTop = Color(0xFF060B16)
+    val BgBottom = Color(0xFF0A1222)
+    val PanelDark = Color(0xFF0E172A)
+    val PanelElevated = Color(0xFF162440)
+    val SelectedBlue = Color(0xFF1D4ED8)
+    val AccentCyan = Color(0xFF38BDF8)
+    val AccentGold = Color(0xFFFBBF24)
+    val AccentRed = Color(0xFFEF4444)
+    val AccentGreen = Color(0xFF22C55E)
     val TextPrimary = Color(0xFFF8FAFC)
-    val TextSecondary = Color(0xFF94A3B8)
-    val BorderIdle = Color(0xFF263042)
+    val TextMuted = Color(0xFF94A3B8)
+    val BorderLine = Color(0xFF1E3A5F)
 }
 
 @OptIn(UnstableApi::class)
 @Composable
-fun TvPlayerScreen() {
+fun TvPlayerScreen(
+    onFullscreenChange: (Boolean) -> Unit = {}
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -89,6 +116,7 @@ fun TvPlayerScreen() {
     var xtreamPass by remember { mutableStateOf(savedXtream.password) }
 
     var allItems by remember { mutableStateOf(initialChannels) }
+    var favoriteIds by remember { mutableStateOf(TvStorage.getFavoriteIds(context)) }
     var selectedMediaType by remember { mutableStateOf(MediaType.LIVE) }
     var detailItem by remember { mutableStateOf<TvChannel?>(null) }
 
@@ -96,6 +124,13 @@ fun TvPlayerScreen() {
         mutableStateOf(
             initialChannels.find { it.id == initialLastId }?.name
                 ?: initialChannels.firstOrNull { it.mediaType == MediaType.LIVE && it.streamUrl.isNotBlank() }?.name
+        )
+    }
+    var activeGroup by remember {
+        mutableStateOf(
+            initialChannels.find { it.id == initialLastId }?.group
+                ?: initialChannels.firstOrNull { it.mediaType == MediaType.LIVE }?.group
+                ?: "Canlı TV"
         )
     }
     var activeStreamUrl by remember {
@@ -110,29 +145,74 @@ fun TvPlayerScreen() {
     var selectedCategory by remember { mutableStateOf("Tümü") }
     var isFormExpanded by remember { mutableStateOf(initialChannels.isEmpty()) }
     var isFullscreenPlayer by remember { mutableStateOf(false) }
+    var showOsdBanner by remember { mutableStateOf(false) }
+    var osdTriggerCount by remember { mutableIntStateOf(0) }
+    var resizeModeIndex by remember { mutableIntStateOf(0) } // 0: Fit, 1: Fill, 2: Zoom
     var isLoading by remember { mutableStateOf(false) }
+    var clockText by remember { mutableStateOf("") }
 
     var statusMessage by remember {
         mutableStateOf(
             if (initialChannels.isNotEmpty()) {
-                "${initialChannels.size} kayıtlı içerik hazır."
+                "Hiremco Uydu/IPTV Modu • ${initialChannels.size} içerik hazır"
             } else {
-                "M3U8, Xtream veya QR Kod ile liste yükleyin."
+                "Kaynak eklemek için Giriş / Kurulum panelini kullanın."
             }
         )
+    }
+
+    val resizeModes = listOf(
+        AspectRatioFrameLayout.RESIZE_MODE_FIT to "Oran: 16:9",
+        AspectRatioFrameLayout.RESIZE_MODE_FILL to "Oran: Tam Doldur",
+        AspectRatioFrameLayout.RESIZE_MODE_ZOOM to "Oran: Yakınlaştır"
+    )
+
+    // Canlı saat güncellemesi (Hiremco üst bar saati)
+    LaunchedEffect(Unit) {
+        val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+        while (true) {
+            clockText = fmt.format(Date())
+            delay(15_000L)
+        }
+    }
+
+    // Tam ekran OSD bilgi bandını 4 saniye sonra otomatik gizle
+    LaunchedEffect(osdTriggerCount) {
+        if (osdTriggerCount > 0) {
+            showOsdBanner = true
+            delay(4000L)
+            showOsdBanner = false
+        }
+    }
+
+    LaunchedEffect(isFullscreenPlayer, detailItem) {
+        onFullscreenChange(isFullscreenPlayer && detailItem == null)
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { onFullscreenChange(false) }
     }
 
     val itemsForType = remember(allItems, selectedMediaType) {
         allItems.filter { it.mediaType == selectedMediaType }
     }
 
-    val categories = remember(itemsForType) {
-        listOf("Tümü") + itemsForType.map { it.group }.distinct()
+    val categories = remember(itemsForType, favoriteIds) {
+        val base = mutableListOf("Tümü")
+        if (itemsForType.any { favoriteIds.contains(it.id) }) {
+            base.add("★ Favoriler")
+        }
+        base.addAll(itemsForType.map { it.group }.distinct())
+        base
     }
 
-    val filteredItems = remember(itemsForType, searchQuery, selectedCategory) {
+    val filteredItems = remember(itemsForType, searchQuery, selectedCategory, favoriteIds) {
         itemsForType.filter { item ->
-            val matchesCategory = selectedCategory == "Tümü" || item.group == selectedCategory
+            val matchesCategory = when (selectedCategory) {
+                "Tümü" -> true
+                "★ Favoriler" -> favoriteIds.contains(item.id)
+                else -> item.group == selectedCategory
+            }
             val matchesQuery = searchQuery.isBlank() ||
                 item.name.contains(searchQuery.trim(), ignoreCase = true) ||
                 item.group.contains(searchQuery.trim(), ignoreCase = true)
@@ -146,20 +226,30 @@ fun TvPlayerScreen() {
         }
     }
 
-    fun playLiveOrDirect(id: String, title: String, url: String, autoPlay: Boolean = true) {
-        if (url.isBlank()) return
-        activeItemId = id
-        activeTitle = title
-        activeStreamUrl = url
-        TvStorage.saveLastChannelId(context, id)
-        statusMessage = if (autoPlay) "Yükleniyor: $title" else "Hazır: $title"
-        exoPlayer.setMediaItem(MediaItem.fromUri(url))
+    fun playLiveChannel(item: TvChannel, autoPlay: Boolean = true) {
+        if (item.streamUrl.isBlank()) return
+        activeItemId = item.id
+        activeTitle = item.name
+        activeGroup = item.group
+        activeStreamUrl = item.streamUrl
+        TvStorage.saveLastChannelId(context, item.id)
+        osdTriggerCount++
+        statusMessage = if (autoPlay) "Bağlanıyor: ${item.name}" else "Hazır: ${item.name}"
+        exoPlayer.setMediaItem(MediaItem.fromUri(item.streamUrl))
         exoPlayer.prepare()
-        if (autoPlay) {
-            exoPlayer.play()
+        if (autoPlay) exoPlayer.play() else exoPlayer.playWhenReady = false
+    }
+
+    fun zapChannel(delta: Int) {
+        val liveList = filteredItems.filter { it.mediaType == MediaType.LIVE && it.streamUrl.isNotBlank() }
+        if (liveList.isEmpty()) return
+        val currentIndex = liveList.indexOfFirst { it.id == activeItemId }
+        val nextIndex = if (currentIndex == -1) {
+            0
         } else {
-            exoPlayer.playWhenReady = false
+            (currentIndex + delta + liveList.size) % liveList.size
         }
+        playLiveChannel(liveList[nextIndex], autoPlay = true)
     }
 
     fun onItemClicked(item: TvChannel) {
@@ -168,7 +258,12 @@ fun TvPlayerScreen() {
             isFullscreenPlayer = false
             detailItem = item
         } else {
-            playLiveOrDirect(item.id, item.name, item.streamUrl, autoPlay = true)
+            if (activeItemId == item.id) {
+                isFullscreenPlayer = true
+                osdTriggerCount++
+            } else {
+                playLiveChannel(item, autoPlay = true)
+            }
         }
     }
 
@@ -185,12 +280,12 @@ fun TvPlayerScreen() {
             val firstLive = newItems.firstOrNull { it.mediaType == MediaType.LIVE && it.streamUrl.isNotBlank() }
                 ?: newItems.firstOrNull { it.streamUrl.isNotBlank() }
             if (firstLive != null) {
-                playLiveOrDirect(firstLive.id, firstLive.name, firstLive.streamUrl, autoPlay = shouldPlayFirst)
+                playLiveChannel(firstLive, autoPlay = shouldPlayFirst)
             }
             val liveCount = newItems.count { it.mediaType == MediaType.LIVE }
             val movieCount = newItems.count { it.mediaType == MediaType.MOVIE }
             val seriesCount = newItems.count { it.mediaType == MediaType.SERIES }
-            statusMessage = "TV: $liveCount • Film: $movieCount • Dizi: $seriesCount"
+            statusMessage = "Canlı TV: $liveCount • Film: $movieCount • Dizi: $seriesCount"
         } else {
             statusMessage = "İçerik bulunamadı."
         }
@@ -199,7 +294,7 @@ fun TvPlayerScreen() {
     fun loadM3uSource(urlToLoad: String = m3uUrl) {
         scope.launch {
             isLoading = true
-            statusMessage = "M3U8 / liste yükleniyor..."
+            statusMessage = "M3U8 listesi taranıyor..."
             val currentXtream = XtreamConfig(xtreamHost, xtreamUser, xtreamPass)
             TvStorage.saveSourceSettings(context, 0, urlToLoad, currentXtream)
             try {
@@ -216,13 +311,13 @@ fun TvPlayerScreen() {
     fun loadXtreamSource(configToLoad: XtreamConfig = XtreamConfig(xtreamHost, xtreamUser, xtreamPass)) {
         scope.launch {
             isLoading = true
-            statusMessage = "Xtream kanalları, filmler ve diziler çekiliyor..."
+            statusMessage = "Xtream sunucusuna bağlanılıyor..."
             TvStorage.saveSourceSettings(context, 1, m3uUrl, configToLoad)
             try {
                 val result = PlaylistParser.loadFromXtream(configToLoad)
                 applyLoadedItems(result, shouldPlayFirst = true)
             } catch (e: Exception) {
-                statusMessage = e.message ?: "Xtream hatası"
+                statusMessage = e.message ?: "Xtream bağlantı hatası"
             } finally {
                 isLoading = false
             }
@@ -258,7 +353,7 @@ fun TvPlayerScreen() {
     DisposableEffect(exoPlayer) {
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
-                statusMessage = "Yayın hatası: ${error.errorCodeName}"
+                statusMessage = "Sinyal Yok / Yayın Hatası (${error.errorCodeName})"
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -291,108 +386,43 @@ fun TvPlayerScreen() {
         return
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(Color(0xFF0B0F17), Tv2000Colors.Background)
-                )
-            )
-            .padding(horizontal = 14.dp, vertical = 10.dp)
-    ) {
-        // Üst Marka Başlığı ve Kumanda Aksiyonları
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 8.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Tv2000Colors.Gold.copy(alpha = 0.16f))
-                        .border(1.dp, Tv2000Colors.Gold.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.LiveTv,
-                        contentDescription = null,
-                        tint = Tv2000Colors.Gold,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                Column {
-                    Text(
-                        text = "2000TV",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = Tv2000Colors.TextPrimary,
-                        maxLines = 1
-                    )
-                    Text(
-                        text = activeTitle ?: "Canlı TV • Film • Dizi",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Tv2000Colors.Gold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
+    // TAM EKRAN HIREMCO YAYIN VE OSD BİLGİ BANDI
+    if (isFullscreenPlayer) {
+        val activeIndex = filteredItems.indexOfFirst { it.id == activeItemId }
+        val chNumber = if (activeIndex >= 0) String.format(Locale.US, "%04d", activeIndex + 1) else "0001"
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                if (allItems.isNotEmpty() && !isFullscreenPlayer) {
-                    RemoteActionChip(
-                        label = "Yenile",
-                        icon = Icons.Default.Refresh,
-                        onClick = {
-                            if (selectedTab == 1) loadXtreamSource() else loadM3uSource()
-                        },
-                        enabled = !isLoading
-                    )
-                }
-                RemoteActionChip(
-                    label = if (isFullscreenPlayer) "Küçült" else "Büyüt",
-                    icon = if (isFullscreenPlayer) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
-                    onClick = { isFullscreenPlayer = !isFullscreenPlayer }
-                )
-                if (!isFullscreenPlayer) {
-                    RemoteActionChip(
-                        label = if (isFormExpanded) "Gizle" else "Giriş",
-                        icon = if (isFormExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                        onClick = { isFormExpanded = !isFormExpanded }
-                    )
-                }
-            }
-        }
-
-        // Video Oynatıcı Alanı
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .then(
-                    if (isFullscreenPlayer) Modifier.weight(1f) else Modifier.height(195.dp)
-                )
-                .clip(RoundedCornerShape(14.dp))
+                .fillMaxSize()
                 .background(Color.Black)
-                .border(
-                    width = 1.5.dp,
-                    color = if (!activeStreamUrl.isNullOrBlank()) Tv2000Colors.Cyan.copy(alpha = 0.55f) else Tv2000Colors.BorderIdle,
-                    shape = RoundedCornerShape(14.dp)
-                )
+                .onPreviewKeyEvent { keyEvent ->
+                    if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
+                        when (keyEvent.nativeKeyEvent.keyCode) {
+                            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> {
+                                zapChannel(-1)
+                                true
+                            }
+                            KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> {
+                                zapChannel(1)
+                                true
+                            }
+                            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_INFO -> {
+                                osdTriggerCount++
+                                true
+                            }
+                            else -> false
+                        }
+                    } else {
+                        false
+                    }
+                }
         ) {
             AndroidView(
                 factory = { ctx: Context ->
                     PlayerView(ctx).apply {
                         player = exoPlayer
                         useController = true
+                        resizeMode = resizeModes[resizeModeIndex].first
                         setFullscreenButtonClickListener { isFull ->
                             isFullscreenPlayer = isFull
                         }
@@ -403,463 +433,939 @@ fun TvPlayerScreen() {
                     }
                 },
                 update = { playerView ->
+                    playerView.resizeMode = resizeModes[resizeModeIndex].first
                     playerView.setFullscreenButtonClickListener { isFull ->
                         isFullscreenPlayer = isFull
                     }
                 },
                 modifier = Modifier.fillMaxSize()
             )
-        }
 
-        Spacer(modifier = Modifier.height(5.dp))
-        Text(
-            text = "$statusMessage  •  ${filteredItems.size} öğe",
-            style = MaterialTheme.typography.bodySmall,
-            color = Tv2000Colors.TextSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+            // Üst Sağ Hızlı Kontrol Şeridi (Kanal +/-, Oran, Küçült)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(12.dp)
+            ) {
+                HiremcoChip(
+                    label = "CH-",
+                    icon = Icons.Default.KeyboardArrowDown,
+                    onClick = { zapChannel(1) }
+                )
+                HiremcoChip(
+                    label = "CH+",
+                    icon = Icons.Default.KeyboardArrowUp,
+                    onClick = { zapChannel(-1) }
+                )
+                HiremcoChip(
+                    label = resizeModes[resizeModeIndex].second.removePrefix("Oran: "),
+                    icon = Icons.Default.AspectRatio,
+                    onClick = { resizeModeIndex = (resizeModeIndex + 1) % resizeModes.size }
+                )
+                HiremcoChip(
+                    label = "Liste",
+                    icon = Icons.Default.FullscreenExit,
+                    onClick = { isFullscreenPlayer = false }
+                )
+            }
 
-        if (!isFullscreenPlayer) {
-            if (isFormExpanded) {
-                Spacer(modifier = Modifier.height(6.dp))
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.fillMaxWidth()
+            // Hiremco Klasik Alt OSD Kanal Bilgi Barı
+            AnimatedVisibility(
+                visible = showOsdBanner,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(16.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = HiremcoColors.PanelDark.copy(alpha = 0.92f),
+                    border = BorderStroke(1.5.dp, HiremcoColors.AccentCyan)
                 ) {
-                    RemoteTabButton(
-                        text = "M3U8",
-                        selected = selectedTab == 0,
-                        onClick = {
-                            selectedTab = 0
-                            TvStorage.saveSourceSettings(context, 0, m3uUrl, XtreamConfig(xtreamHost, xtreamUser, xtreamPass))
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                    RemoteTabButton(
-                        text = "Xtream",
-                        selected = selectedTab == 1,
-                        onClick = {
-                            selectedTab = 1
-                            TvStorage.saveSourceSettings(context, 1, m3uUrl, XtreamConfig(xtreamHost, xtreamUser, xtreamPass))
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                    RemoteTabButton(
-                        text = "QR Kod",
-                        selected = selectedTab == 2,
-                        onClick = {
-                            selectedTab = 2
-                            TvStorage.saveSourceSettings(context, 2, m3uUrl, XtreamConfig(xtreamHost, xtreamUser, xtreamPass))
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                when (selectedTab) {
-                    0 -> {
-                        OutlinedTextField(
-                            value = m3uUrl,
-                            onValueChange = { m3uUrl = it },
-                            label = { Text("M3U8 veya M3U Liste Bağlantısı") },
-                            singleLine = true,
-                            colors = remoteTextFieldColors(),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        RemotePrimaryButton(
-                            text = if (isLoading) "M3U8 Yükleniyor..." else "M3U8 Listesini Aç",
-                            enabled = !isLoading,
-                            onClick = { loadM3uSource() },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                    1 -> {
-                        OutlinedTextField(
-                            value = xtreamHost,
-                            onValueChange = { xtreamHost = it },
-                            label = { Text("Xtream Sunucu (örn: http://panel.ornek.com:8080)") },
-                            singleLine = true,
-                            colors = remoteTextFieldColors(),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(HiremcoColors.SelectedBlue)
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
                         ) {
-                            OutlinedTextField(
-                                value = xtreamUser,
-                                onValueChange = { xtreamUser = it },
-                                label = { Text("Kullanıcı Adı") },
-                                singleLine = true,
-                                colors = remoteTextFieldColors(),
-                                modifier = Modifier.weight(1f)
-                            )
-                            OutlinedTextField(
-                                value = xtreamPass,
-                                onValueChange = { xtreamPass = it },
-                                label = { Text("Şifre") },
-                                singleLine = true,
-                                visualTransformation = PasswordVisualTransformation(),
-                                colors = remoteTextFieldColors(),
-                                modifier = Modifier.weight(1f)
+                            Text(
+                                text = chNumber,
+                                color = HiremcoColors.AccentGold,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.ExtraBold,
+                                style = MaterialTheme.typography.titleMedium
                             )
                         }
-                        Spacer(modifier = Modifier.height(6.dp))
-                        RemotePrimaryButton(
-                            text = if (isLoading) "Xtream Bağlanıyor..." else "Xtream ile Bağlan",
-                            enabled = !isLoading,
-                            onClick = { loadXtreamSource() },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                    else -> {
-                        QrImportSection(
-                            onPayloadDetected = { payload -> handleQrPayload(payload) },
-                            onError = { errMsg -> statusMessage = errMsg }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = activeTitle ?: "Kanal Seçilmedi",
+                                color = HiremcoColors.TextPrimary,
+                                fontWeight = FontWeight.ExtraBold,
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "Paket: $activeGroup  •  Canlı Yayın (HLS/IPTV)",
+                                color = HiremcoColors.AccentCyan,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1
+                            )
+                        }
+                        Text(
+                            text = clockText,
+                            color = HiremcoColors.AccentGold,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleMedium
                         )
                     }
                 }
             }
+        }
+        return
+    }
 
-            if (allItems.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.fillMaxWidth()
+    // ANA HIREMCO LAUNCHER & 3 SÜTUNLU UYDU/IPTV EKRANI
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(HiremcoColors.BgTop, HiremcoColors.BgBottom)
+                )
+            )
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+    ) {
+        // Üst Hiremco Başlık Barı (Logo + Medya Sekmeleri + Saat + Aksiyonlar)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 8.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(
+                            Brush.linearGradient(
+                                listOf(HiremcoColors.SelectedBlue, HiremcoColors.AccentCyan)
+                            )
+                        )
                 ) {
+                    Icon(
+                        imageVector = Icons.Default.SettingsInputAntenna,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "2000TV",
+                            color = HiremcoColors.TextPrimary,
+                            fontWeight = FontWeight.ExtraBold,
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "PRO",
+                            color = HiremcoColors.BgTop,
+                            fontWeight = FontWeight.ExtraBold,
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(HiremcoColors.AccentGold)
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                    }
+                    Text(
+                        text = statusMessage,
+                        color = HiremcoColors.TextMuted,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 220.dp)
+                    )
+                }
+            }
+
+            // Orta Hiremco Launcher Sekmeleri (Canlı TV / Filmler / Diziler)
+            if (allItems.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     MediaType.entries.forEach { type ->
                         val count = allItems.count { it.mediaType == type }
-                        RemoteTabButton(
-                            text = "${type.label} ($count)",
+                        HiremcoNavPill(
+                            label = "${type.label} ($count)",
                             selected = selectedMediaType == type,
                             onClick = {
                                 selectedMediaType = type
                                 selectedCategory = "Tümü"
+                            }
+                        )
+                    }
+                }
+            }
+
+            // Sağ Saat ve Sistem Tuşları
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (clockText.isNotEmpty()) {
+                    Text(
+                        text = clockText,
+                        color = HiremcoColors.AccentGold,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.padding(end = 4.dp)
+                    )
+                }
+                if (allItems.isNotEmpty()) {
+                    HiremcoChip(
+                        label = "Yenile",
+                        icon = Icons.Default.Refresh,
+                        onClick = {
+                            if (selectedTab == 1) loadXtreamSource() else loadM3uSource()
+                        },
+                        enabled = !isLoading
+                    )
+                }
+                HiremcoChip(
+                    label = "Tam Ekran",
+                    icon = Icons.Default.Fullscreen,
+                    onClick = {
+                        isFullscreenPlayer = true
+                        osdTriggerCount++
+                    }
+                )
+                HiremcoChip(
+                    label = if (isFormExpanded) "Kapat" else "Kurulum",
+                    icon = if (isFormExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    onClick = { isFormExpanded = !isFormExpanded }
+                )
+            }
+        }
+
+        // Kurulum / Kaynak Giriş Paneli
+        if (isFormExpanded) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = HiremcoColors.PanelDark,
+                border = BorderStroke(1.dp, HiremcoColors.BorderLine),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
+            ) {
+                Column(modifier = Modifier.padding(10.dp)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        HiremcoNavPill(
+                            label = "M3U8 / M3U",
+                            selected = selectedTab == 0,
+                            onClick = {
+                                selectedTab = 0
+                                TvStorage.saveSourceSettings(context, 0, m3uUrl, XtreamConfig(xtreamHost, xtreamUser, xtreamPass))
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        HiremcoNavPill(
+                            label = "Xtream Codes",
+                            selected = selectedTab == 1,
+                            onClick = {
+                                selectedTab = 1
+                                TvStorage.saveSourceSettings(context, 1, m3uUrl, XtreamConfig(xtreamHost, xtreamUser, xtreamPass))
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        HiremcoNavPill(
+                            label = "QR Kod ile Aktar",
+                            selected = selectedTab == 2,
+                            onClick = {
+                                selectedTab = 2
+                                TvStorage.saveSourceSettings(context, 2, m3uUrl, XtreamConfig(xtreamHost, xtreamUser, xtreamPass))
                             },
                             modifier = Modifier.weight(1f)
                         )
                     }
-                }
 
-                Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
 
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    label = { Text("${selectedMediaType.label} içinde ara...") },
-                    leadingIcon = {
-                        Icon(Icons.Default.Search, contentDescription = null, tint = Tv2000Colors.Gold)
-                    },
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { searchQuery = "" }) {
-                                Icon(Icons.Default.Clear, contentDescription = "Temizle", tint = Tv2000Colors.TextSecondary)
+                    when (selectedTab) {
+                        0 -> {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = m3uUrl,
+                                    onValueChange = { m3uUrl = it },
+                                    label = { Text("M3U8 veya M3U Liste Adresi") },
+                                    singleLine = true,
+                                    colors = hiremcoTextFieldColors(),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                HiremcoPrimaryButton(
+                                    text = if (isLoading) "Yükleniyor..." else "Listeyi Aç",
+                                    enabled = !isLoading,
+                                    onClick = { loadM3uSource() }
+                                )
                             }
                         }
-                    },
-                    singleLine = true,
-                    colors = remoteTextFieldColors(),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    items(categories, key = { it }) { category ->
-                        RemoteCategoryChip(
-                            label = category,
-                            selected = selectedCategory == category,
-                            onClick = { selectedCategory = category }
-                        )
+                        1 -> {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = xtreamHost,
+                                    onValueChange = { xtreamHost = it },
+                                    label = { Text("Sunucu URL") },
+                                    singleLine = true,
+                                    colors = hiremcoTextFieldColors(),
+                                    modifier = Modifier.weight(1.4f)
+                                )
+                                OutlinedTextField(
+                                    value = xtreamUser,
+                                    onValueChange = { xtreamUser = it },
+                                    label = { Text("Kullanıcı") },
+                                    singleLine = true,
+                                    colors = hiremcoTextFieldColors(),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedTextField(
+                                    value = xtreamPass,
+                                    onValueChange = { xtreamPass = it },
+                                    label = { Text("Şifre") },
+                                    singleLine = true,
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    colors = hiremcoTextFieldColors(),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                HiremcoPrimaryButton(
+                                    text = if (isLoading) "Bağlanıyor..." else "Bağlan",
+                                    enabled = !isLoading,
+                                    onClick = { loadXtreamSource() }
+                                )
+                            }
+                        }
+                        else -> {
+                            QrImportSection(
+                                onPayloadDetected = { payload -> handleQrPayload(payload) },
+                                onError = { errMsg -> statusMessage = errMsg }
+                            )
+                        }
                     }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                items(filteredItems, key = { it.id }) { item ->
-                    val fallbackIcon = when (item.mediaType) {
-                        MediaType.LIVE -> Icons.Default.PlayArrow
-                        MediaType.MOVIE -> Icons.Default.Movie
-                        MediaType.SERIES -> Icons.Default.VideoLibrary
-                    }
-                    val subtitleText = when (item.mediaType) {
-                        MediaType.MOVIE -> "${item.group} • Detay & Oynat"
-                        MediaType.SERIES -> "${item.group} • Detay & Bölümler"
-                        MediaType.LIVE -> item.group
-                    }
-                    RemoteMediaCard(
-                        item = item,
-                        subtitle = subtitleText,
-                        fallbackIcon = fallbackIcon,
-                        isPlaying = activeItemId == item.id,
-                        onClick = { onItemClicked(item) }
-                    )
                 }
             }
         }
-    }
-}
 
-@Composable
-private fun RemoteMediaCard(
-    item: TvChannel,
-    subtitle: String,
-    fallbackIcon: androidx.compose.ui.graphics.vector.ImageVector,
-    isPlaying: Boolean,
-    onClick: () -> Unit
-) {
-    var isFocused by remember { mutableStateOf(false) }
-
-    val bgColor = when {
-        isFocused -> Tv2000Colors.SurfaceElevated
-        isPlaying -> Tv2000Colors.ActiveChannelBg
-        else -> Tv2000Colors.Surface
-    }
-    val borderColor = when {
-        isFocused -> Tv2000Colors.Gold
-        isPlaying -> Tv2000Colors.Cyan
-        else -> Tv2000Colors.BorderIdle
-    }
-    val isPoster = item.mediaType == MediaType.MOVIE || item.mediaType == MediaType.SERIES
-
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = bgColor,
-        border = BorderStroke(if (isFocused) 2.5.dp else 1.dp, borderColor),
-        modifier = Modifier
-            .fillMaxWidth()
-            .onFocusChanged { isFocused = it.isFocused }
-            .focusable()
-            .clickable(onClick = onClick)
-    ) {
+        // ANA GÖVDE: Canlı TV ise 3 Sütunlu Hiremco Uydu Görünümü, Film/Dizi ise Sol Kategori + Sağ Poster Vitrini
         Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
         ) {
-            Box(
-                contentAlignment = Alignment.Center,
+            // 1. SÜTUN: Kategoriler / Paketler + Arama
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = HiremcoColors.PanelDark,
+                border = BorderStroke(1.dp, HiremcoColors.BorderLine),
                 modifier = Modifier
-                    .width(if (isPoster) 48.dp else 38.dp)
-                    .height(if (isPoster) 68.dp else 38.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color.White.copy(alpha = 0.06f))
+                    .width(185.dp)
+                    .fillMaxHeight()
             ) {
-                if (!item.logoUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = item.logoUrl,
-                        contentDescription = item.name,
-                        contentScale = if (isPoster) ContentScale.Crop else ContentScale.Fit,
+                Column(modifier = Modifier.padding(8.dp)) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text("Ara...", style = MaterialTheme.typography.bodySmall) },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Default.Search,
+                                contentDescription = null,
+                                tint = HiremcoColors.AccentGold,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(
+                                    onClick = { searchQuery = "" },
+                                    modifier = Modifier.size(20.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Clear,
+                                        contentDescription = "Temizle",
+                                        tint = HiremcoColors.TextMuted,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        colors = hiremcoTextFieldColors(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Icon(
-                        imageVector = fallbackIcon,
-                        contentDescription = null,
-                        tint = if (isPlaying || isFocused) Tv2000Colors.Gold else Tv2000Colors.Cyan
-                    )
+                    ) {
+                        items(categories, key = { it }) { category ->
+                            val isSelected = selectedCategory == category
+                            var isFocused by remember { mutableStateOf(false) }
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(
+                                        when {
+                                            isSelected -> HiremcoColors.SelectedBlue
+                                            isFocused -> HiremcoColors.PanelElevated
+                                            else -> Color.Transparent
+                                        }
+                                    )
+                                    .border(
+                                        width = if (isFocused) 1.5.dp else 0.dp,
+                                        color = if (isFocused) HiremcoColors.AccentGold else Color.Transparent,
+                                        shape = RoundedCornerShape(8.dp)
+                                    )
+                                    .onFocusChanged { isFocused = it.isFocused }
+                                    .focusable()
+                                    .clickable { selectedCategory = category }
+                                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = category,
+                                    color = if (isSelected || isFocused) HiremcoColors.TextPrimary else HiremcoColors.TextMuted,
+                                    fontWeight = if (isSelected || isFocused) FontWeight.Bold else FontWeight.Normal,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
                 }
             }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = item.name,
-                    color = Tv2000Colors.TextPrimary,
-                    fontWeight = if (isPlaying || isFocused) FontWeight.Bold else FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = subtitle,
-                    color = if (isPlaying) Tv2000Colors.Cyan else Tv2000Colors.TextSecondary,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+
+            if (selectedMediaType == MediaType.LIVE) {
+                // 2. SÜTUN: Hiremco Numaralı Kanal Listesi
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = HiremcoColors.PanelDark,
+                    border = BorderStroke(1.dp, HiremcoColors.BorderLine),
+                    modifier = Modifier
+                        .weight(1.15f)
+                        .fillMaxHeight()
+                ) {
+                    Column(modifier = Modifier.padding(8.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = selectedCategory,
+                                color = HiremcoColors.AccentGold,
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${filteredItems.size} Kanal",
+                                color = HiremcoColors.TextMuted,
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(4.dp))
+
+                        LazyColumn(
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            itemsIndexed(filteredItems, key = { _, ch -> ch.id }) { index, channel ->
+                                val isPlaying = activeItemId == channel.id
+                                val isFav = favoriteIds.contains(channel.id)
+                                var isFocused by remember { mutableStateOf(false) }
+                                val numStr = String.format(Locale.US, "%04d", index + 1)
+
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(
+                                            when {
+                                                isFocused -> HiremcoColors.PanelElevated
+                                                isPlaying -> HiremcoColors.SelectedBlue.copy(alpha = 0.75f)
+                                                else -> Color.White.copy(alpha = 0.03f)
+                                            }
+                                        )
+                                        .border(
+                                            width = if (isFocused) 1.5.dp else 1.dp,
+                                            color = when {
+                                                isFocused -> HiremcoColors.AccentGold
+                                                isPlaying -> HiremcoColors.AccentCyan
+                                                else -> Color.Transparent
+                                            },
+                                            shape = RoundedCornerShape(8.dp)
+                                        )
+                                        .onFocusChanged { isFocused = it.isFocused }
+                                        .focusable()
+                                        .clickable { onItemClicked(channel) }
+                                        .padding(horizontal = 8.dp, vertical = 7.dp)
+                                ) {
+                                    Text(
+                                        text = numStr,
+                                        color = if (isPlaying || isFocused) HiremcoColors.AccentGold else HiremcoColors.AccentCyan,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(26.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(Color.White.copy(alpha = 0.08f))
+                                    ) {
+                                        if (!channel.logoUrl.isNullOrBlank()) {
+                                            AsyncImage(
+                                                model = channel.logoUrl,
+                                                contentDescription = channel.name,
+                                                contentScale = ContentScale.Fit,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Default.LiveTv,
+                                                contentDescription = null,
+                                                tint = HiremcoColors.AccentCyan,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = channel.name,
+                                        color = HiremcoColors.TextPrimary,
+                                        fontWeight = if (isPlaying || isFocused) FontWeight.Bold else FontWeight.Normal,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    IconButton(
+                                        onClick = { favoriteIds = TvStorage.toggleFavorite(context, channel.id) },
+                                        modifier = Modifier.size(24.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                            contentDescription = "Favori",
+                                            tint = if (isFav) HiremcoColors.AccentGold else HiremcoColors.TextMuted,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 3. SÜTUN: Hiremco Sağ Canlı Önizleme Penceresi + Sinyal / Kanal Bilgi Kartı
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = HiremcoColors.PanelDark,
+                    border = BorderStroke(1.dp, HiremcoColors.BorderLine),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.Black)
+                                .border(1.5.dp, HiremcoColors.AccentCyan.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+                        ) {
+                            AndroidView(
+                                factory = { ctx: Context ->
+                                    PlayerView(ctx).apply {
+                                        player = exoPlayer
+                                        useController = true
+                                        resizeMode = resizeModes[resizeModeIndex].first
+                                        setFullscreenButtonClickListener { isFull ->
+                                            isFullscreenPlayer = isFull
+                                        }
+                                        layoutParams = FrameLayout.LayoutParams(
+                                            ViewGroup.LayoutParams.MATCH_PARENT,
+                                            ViewGroup.LayoutParams.MATCH_PARENT
+                                        )
+                                    }
+                                },
+                                update = { playerView ->
+                                    playerView.resizeMode = resizeModes[resizeModeIndex].first
+                                    playerView.setFullscreenButtonClickListener { isFull ->
+                                        isFullscreenPlayer = isFull
+                                    }
+                                },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        // Alt Hiremco Kanal Durum & Kısayol Kutusu
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = HiremcoColors.PanelElevated,
+                            border = BorderStroke(1.dp, HiremcoColors.BorderLine),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = activeTitle ?: "Kanal Bekleniyor",
+                                        color = HiremcoColors.TextPrimary,
+                                        fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(8.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    if (!activeStreamUrl.isNullOrBlank()) HiremcoColors.AccentGreen
+                                                    else HiremcoColors.AccentRed
+                                                )
+                                        )
+                                        Text(
+                                            text = if (!activeStreamUrl.isNullOrBlank()) "CANLI" else "YOK",
+                                            color = HiremcoColors.AccentGreen,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "Paket: $activeGroup",
+                                    color = HiremcoColors.AccentCyan,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    HiremcoChip(
+                                        label = "Büyüt",
+                                        icon = Icons.Default.Fullscreen,
+                                        onClick = {
+                                            isFullscreenPlayer = true
+                                            osdTriggerCount++
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    HiremcoChip(
+                                        label = resizeModes[resizeModeIndex].second.removePrefix("Oran: "),
+                                        icon = Icons.Default.AspectRatio,
+                                        onClick = { resizeModeIndex = (resizeModeIndex + 1) % resizeModes.size },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                // FİLM VE DİZİLER: Hiremco VOD Poster Izgarası
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = HiremcoColors.PanelDark,
+                    border = BorderStroke(1.dp, HiremcoColors.BorderLine),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                ) {
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 122.dp),
+                        contentPadding = PaddingValues(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        items(filteredItems, key = { it.id }) { vod ->
+                            var isFocused by remember { mutableStateOf(false) }
+
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isFocused) HiremcoColors.PanelElevated else Color.White.copy(alpha = 0.04f),
+                                border = BorderStroke(
+                                    width = if (isFocused) 2.dp else 1.dp,
+                                    color = if (isFocused) HiremcoColors.AccentGold else HiremcoColors.BorderLine
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onFocusChanged { isFocused = it.isFocused }
+                                    .focusable()
+                                    .clickable { onItemClicked(vod) }
+                            ) {
+                                Column {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(155.dp)
+                                            .background(HiremcoColors.PanelElevated)
+                                    ) {
+                                        if (!vod.logoUrl.isNullOrBlank()) {
+                                            AsyncImage(
+                                                model = vod.logoUrl,
+                                                contentDescription = vod.name,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = if (vod.mediaType == MediaType.MOVIE) Icons.Default.Movie else Icons.Default.VideoLibrary,
+                                                contentDescription = null,
+                                                tint = HiremcoColors.AccentGold,
+                                                modifier = Modifier
+                                                    .align(Alignment.Center)
+                                                    .size(34.dp)
+                                            )
+                                        }
+
+                                        if (!vod.rating.isNullOrBlank()) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .padding(6.dp)
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(Color.Black.copy(alpha = 0.78f))
+                                                    .padding(horizontal = 5.dp, vertical = 2.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Star,
+                                                    contentDescription = null,
+                                                    tint = HiremcoColors.AccentGold,
+                                                    modifier = Modifier.size(11.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(2.dp))
+                                                Text(
+                                                    text = vod.rating,
+                                                    color = HiremcoColors.AccentGold,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    Column(modifier = Modifier.padding(8.dp)) {
+                                        Text(
+                                            text = vod.name,
+                                            color = HiremcoColors.TextPrimary,
+                                            fontWeight = FontWeight.Bold,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = vod.releaseYear ?: vod.group,
+                                            color = HiremcoColors.AccentCyan,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun RemoteCategoryChip(
+private fun HiremcoNavPill(
     label: String,
     selected: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     var isFocused by remember { mutableStateOf(false) }
 
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier
+        modifier = modifier
             .clip(RoundedCornerShape(20.dp))
             .background(
                 when {
-                    selected -> Tv2000Colors.Gold
-                    isFocused -> Tv2000Colors.SurfaceElevated
-                    else -> Tv2000Colors.Surface
+                    selected -> HiremcoColors.SelectedBlue
+                    isFocused -> HiremcoColors.PanelElevated
+                    else -> HiremcoColors.PanelDark
                 }
             )
             .border(
                 width = if (isFocused) 2.dp else 1.dp,
-                color = if (isFocused) Tv2000Colors.Cyan else Tv2000Colors.BorderIdle,
+                color = when {
+                    isFocused -> HiremcoColors.AccentGold
+                    selected -> HiremcoColors.AccentCyan
+                    else -> HiremcoColors.BorderLine
+                },
                 shape = RoundedCornerShape(20.dp)
             )
             .onFocusChanged { isFocused = it.isFocused }
             .focusable()
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp)
+            .padding(horizontal = 12.dp, vertical = 7.dp)
     ) {
         Text(
             text = label,
-            color = if (selected) Color(0xFF111318) else Tv2000Colors.TextPrimary,
-            fontWeight = if (selected || isFocused) FontWeight.Bold else FontWeight.Normal,
-            style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-private fun RemoteTabButton(
-    text: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var isFocused by remember { mutableStateOf(false) }
-
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = modifier
-            .height(42.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(
-                if (selected) Tv2000Colors.Cyan.copy(alpha = 0.2f) else Tv2000Colors.Surface
-            )
-            .border(
-                width = if (isFocused) 2.dp else 1.dp,
-                color = when {
-                    isFocused -> Tv2000Colors.Gold
-                    selected -> Tv2000Colors.Cyan
-                    else -> Tv2000Colors.BorderIdle
-                },
-                shape = RoundedCornerShape(10.dp)
-            )
-            .onFocusChanged { isFocused = it.isFocused }
-            .focusable()
-            .clickable(onClick = onClick)
-    ) {
-        Text(
-            text = text,
-            color = if (selected || isFocused) Tv2000Colors.TextPrimary else Tv2000Colors.TextSecondary,
+            color = if (selected || isFocused) HiremcoColors.TextPrimary else HiremcoColors.TextMuted,
             fontWeight = FontWeight.Bold,
-            style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-private fun RemotePrimaryButton(
-    text: String,
-    enabled: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var isFocused by remember { mutableStateOf(false) }
-
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RoundedCornerShape(10.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = Tv2000Colors.Gold,
-            contentColor = Color(0xFF111318)
-        ),
-        modifier = modifier
-            .height(46.dp)
-            .onFocusChanged { isFocused = it.isFocused }
-            .then(
-                if (isFocused) {
-                    Modifier.border(2.5.dp, Tv2000Colors.Cyan, RoundedCornerShape(10.dp))
-                } else {
-                    Modifier
-                }
-            )
-    ) {
-        Text(text = text, fontWeight = FontWeight.ExtraBold)
-    }
-}
-
-@Composable
-private fun RemoteActionChip(
-    label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    onClick: () -> Unit,
-    enabled: Boolean = true
-) {
-    var isFocused by remember { mutableStateOf(false) }
-
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (isFocused) Tv2000Colors.SurfaceElevated else Tv2000Colors.Surface)
-            .border(
-                width = if (isFocused) 2.dp else 1.dp,
-                color = if (isFocused) Tv2000Colors.Gold else Tv2000Colors.BorderIdle,
-                shape = RoundedCornerShape(10.dp)
-            )
-            .onFocusChanged { isFocused = it.isFocused }
-            .focusable(enabled = enabled)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 7.dp)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (isFocused) Tv2000Colors.Gold else Tv2000Colors.Cyan,
-            modifier = Modifier.size(16.dp)
-        )
-        Spacer(modifier = Modifier.width(4.dp))
-        Text(
-            text = label,
-            color = Tv2000Colors.TextPrimary,
             style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
             maxLines = 1
         )
     }
 }
 
 @Composable
-private fun remoteTextFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedTextColor = Tv2000Colors.TextPrimary,
-    unfocusedTextColor = Tv2000Colors.TextPrimary,
-    focusedBorderColor = Tv2000Colors.Gold,
-    unfocusedBorderColor = Tv2000Colors.BorderIdle,
-    focusedLabelColor = Tv2000Colors.Gold,
-    unfocusedLabelColor = Tv2000Colors.TextSecondary,
-    cursorColor = Tv2000Colors.Gold,
-    focusedContainerColor = Tv2000Colors.Surface,
-    unfocusedContainerColor = Tv2000Colors.Surface
+private fun HiremcoChip(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    var isFocused by remember { mutableStateOf(false) }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (isFocused) HiremcoColors.SelectedBlue else HiremcoColors.PanelElevated)
+            .border(
+                width = if (isFocused) 1.5.dp else 1.dp,
+                color = if (isFocused) HiremcoColors.AccentGold else HiremcoColors.BorderLine,
+                shape = RoundedCornerShape(8.dp)
+            )
+            .onFocusChanged { isFocused = it.isFocused }
+            .focusable(enabled = enabled)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 9.dp, vertical = 6.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (isFocused) HiremcoColors.AccentGold else HiremcoColors.AccentCyan,
+            modifier = Modifier.size(14.dp)
+        )
+        Spacer(modifier = Modifier.width(4.dp))
+        Text(
+            text = label,
+            color = HiremcoColors.TextPrimary,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun HiremcoPrimaryButton(
+    text: String,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    var isFocused by remember { mutableStateOf(false) }
+
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(8.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = HiremcoColors.SelectedBlue,
+            contentColor = Color.White
+        ),
+        modifier = Modifier
+            .height(52.dp)
+            .onFocusChanged { isFocused = it.isFocused }
+            .then(
+                if (isFocused) {
+                    Modifier.border(2.dp, HiremcoColors.AccentGold, RoundedCornerShape(8.dp))
+                } else {
+                    Modifier
+                }
+            )
+    ) {
+        Text(text = text, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun hiremcoTextFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = HiremcoColors.TextPrimary,
+    unfocusedTextColor = HiremcoColors.TextPrimary,
+    focusedBorderColor = HiremcoColors.AccentCyan,
+    unfocusedBorderColor = HiremcoColors.BorderLine,
+    focusedLabelColor = HiremcoColors.AccentGold,
+    unfocusedLabelColor = HiremcoColors.TextMuted,
+    cursorColor = HiremcoColors.AccentGold,
+    focusedContainerColor = HiremcoColors.BgTop,
+    unfocusedContainerColor = HiremcoColors.BgTop
 )
