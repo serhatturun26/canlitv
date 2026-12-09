@@ -1,8 +1,10 @@
 package com.tv2000.player.player
 
+import android.app.Activity
 import android.content.Context
 import android.view.KeyEvent
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
@@ -99,6 +101,7 @@ fun TvPlayerScreen(
     onFullscreenChange: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
+    val activity = context as? Activity
     val scope = rememberCoroutineScope()
 
     val savedXtream = remember { TvStorage.getXtreamConfig(context) }
@@ -146,7 +149,7 @@ fun TvPlayerScreen(
     var isFullscreenPlayer by remember { mutableStateOf(false) }
     var showOsdBanner by remember { mutableStateOf(false) }
     var osdTriggerCount by remember { mutableIntStateOf(0) }
-    var resizeModeIndex by remember { mutableIntStateOf(1) } // 0: 16:9 (Fit), 1: Tam Sığdır (Fill), 2: Yakınlaştır (Zoom)
+    var resizeModeIndex by remember { mutableIntStateOf(1) }
     var isLoading by remember { mutableStateOf(false) }
     var clockText by remember { mutableStateOf("") }
 
@@ -187,7 +190,10 @@ fun TvPlayerScreen(
     }
 
     DisposableEffect(Unit) {
-        onDispose { onFullscreenChange(false) }
+        onDispose {
+            onFullscreenChange(false)
+            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
     }
 
     val itemsForType = remember(allItems, selectedMediaType) {
@@ -252,6 +258,7 @@ fun TvPlayerScreen(
     fun onItemClicked(item: TvChannel) {
         if (item.mediaType == MediaType.MOVIE || item.mediaType == MediaType.SERIES) {
             exoPlayer.pause()
+            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             isFullscreenPlayer = false
             detailItem = item
         } else {
@@ -351,17 +358,24 @@ fun TvPlayerScreen(
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 statusMessage = "Sinyal Yok / Yayın Hatası (${error.errorCodeName})"
+                activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (isPlaying && activeTitle != null) {
-                    statusMessage = "Yayında: $activeTitle"
+                if (isPlaying) {
+                    activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    if (activeTitle != null) {
+                        statusMessage = "Yayında: $activeTitle"
+                    }
+                } else {
+                    activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 }
             }
         }
         exoPlayer.addListener(listener)
 
         onDispose {
+            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             exoPlayer.removeListener(listener)
             exoPlayer.release()
         }
@@ -418,6 +432,7 @@ fun TvPlayerScreen(
                     PlayerView(ctx).apply {
                         player = exoPlayer
                         useController = true
+                        keepScreenOn = true
                         resizeMode = resizeModes[resizeModeIndex].first
                         setFullscreenButtonClickListener { isFull ->
                             isFullscreenPlayer = isFull
@@ -429,6 +444,7 @@ fun TvPlayerScreen(
                     }
                 },
                 update = { playerView ->
+                    playerView.keepScreenOn = true
                     playerView.resizeMode = resizeModes[resizeModeIndex].first
                     playerView.setFullscreenButtonClickListener { isFull ->
                         isFullscreenPlayer = isFull
@@ -1016,6 +1032,7 @@ fun TvPlayerScreen(
                                     PlayerView(ctx).apply {
                                         player = exoPlayer
                                         useController = true
+                                        keepScreenOn = true
                                         resizeMode = resizeModes[resizeModeIndex].first
                                         setFullscreenButtonClickListener { isFull ->
                                             isFullscreenPlayer = isFull
@@ -1027,6 +1044,7 @@ fun TvPlayerScreen(
                                     }
                                 },
                                 update = { playerView ->
+                                    playerView.keepScreenOn = true
                                     playerView.resizeMode = resizeModes[resizeModeIndex].first
                                     playerView.setFullscreenButtonClickListener { isFull ->
                                         isFullscreenPlayer = isFull
