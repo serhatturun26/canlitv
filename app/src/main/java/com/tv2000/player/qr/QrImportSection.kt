@@ -1,10 +1,9 @@
 package com.tv2000.player.qr
 
 import android.Manifest
+import android.app.Activity
 import android.content.pm.PackageManager
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityLauncher
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
@@ -32,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
@@ -57,6 +57,7 @@ fun QrImportSection(
     onError: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val activity = context as? Activity
     val lifecycleOwner = LocalLifecycleOwner.current
 
     var hasCameraPermission by remember {
@@ -74,23 +75,16 @@ fun QrImportSection(
     var xtreamUserInput by remember { mutableStateOf("") }
     var xtreamPassInput by remember { mutableStateOf("") }
 
-    val permissionLauncher = rememberLauncherForActivityLauncher(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        hasCameraPermission = granted
-        if (granted) {
-            isScanning = true
-        } else {
-            onError("Kamera izni verilmedi. QR okutmak için kamera izni gereklidir.")
-        }
-    }
-
-    fun startCameraScan() {
-        lastScannedRaw = ""
-        if (hasCameraPermission) {
-            isScanning = true
-        } else {
-            permissionLauncher.launch(Manifest.permission.CAMERA)
+    LaunchedEffect(isScanning) {
+        if (isScanning) {
+            val grantedNow = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                PackageManager.PERMISSION_GRANTED
+            hasCameraPermission = grantedNow
+            if (!grantedNow) {
+                activity?.let {
+                    ActivityCompat.requestPermissions(it, arrayOf(Manifest.permission.CAMERA), 1001)
+                }
+            }
         }
     }
 
@@ -98,7 +92,6 @@ fun QrImportSection(
         val trimmed = rawText.trim()
         if (trimmed.isEmpty()) return
 
-        // 1. JSON formatı kontrolü: {"type":"xtream","host":...,"username":...,"password":...} veya {"type":"m3u","url":...}
         if (trimmed.startsWith("{")) {
             try {
                 val json = JSONObject(trimmed)
@@ -128,12 +121,9 @@ fun QrImportSection(
                     }
                 }
             } catch (_: Exception) {
-                // JSON değilse diğer formatlara devam et
             }
         }
 
-        // 2. Özel şema / URL kontrolü:
-        // Örn: 2000tv://import?mode=xtream veya xtream://host=...&user=...&pass=... veya m3u8://...
         val uri = runCatching { Uri.parse(trimmed) }.getOrNull()
         val scheme = uri?.scheme?.lowercase()
 
@@ -178,7 +168,6 @@ fun QrImportSection(
             return
         }
 
-        // 3. Xtream query parametreleri içeren normal URL (username + password varsa)
         val qUser = uri?.getQueryParameter("username") ?: uri?.getQueryParameter("user")
         val qPass = uri?.getQueryParameter("password") ?: uri?.getQueryParameter("pass")
         if (!qUser.isNullOrBlank() && !qPass.isNullOrBlank() && uri != null) {
@@ -191,7 +180,6 @@ fun QrImportSection(
             return
         }
 
-        // 4. Düz M3U / M3U8 / yayın bağlantısı
         if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
             m3uInput = trimmed
             activeFormMode = QrFormMode.M3U8
@@ -199,7 +187,6 @@ fun QrImportSection(
             return
         }
 
-        // 5. Düz metin olarak "xtream" veya "m3u8" yazılmışsa ilgili yükleme formunu aç
         when (trimmed.lowercase()) {
             "xtream" -> activeFormMode = QrFormMode.XTREAM
             "m3u", "m3u8" -> activeFormMode = QrFormMode.M3U8
@@ -211,7 +198,6 @@ fun QrImportSection(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
-        // Üst aksiyon satırı: Telefon Kamerasıyla QR Okut + Manuel Form Seçimi
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -219,7 +205,8 @@ fun QrImportSection(
         ) {
             Button(
                 onClick = {
-                    if (isScanning) isScanning = false else startCameraScan()
+                    lastScannedRaw = ""
+                    isScanning = !isScanning
                 },
                 shape = RoundedCornerShape(8.dp),
                 colors = ButtonDefaults.buttonColors(
@@ -279,7 +266,6 @@ fun QrImportSection(
             }
         }
 
-        // Kamera Önizleme Alanı (QR Okutulduğunda otomatik kapanır ve ilgili yükleme alanını açar)
         if (isScanning && hasCameraPermission) {
             Box(
                 modifier = Modifier
@@ -373,7 +359,6 @@ fun QrImportSection(
             }
         }
 
-        // QR okutulduktan sonra açılan XTREAM yükleme alanı
         if (activeFormMode == QrFormMode.XTREAM) {
             Surface(
                 shape = RoundedCornerShape(10.dp),
@@ -444,7 +429,6 @@ fun QrImportSection(
             }
         }
 
-        // QR okutulduktan sonra açılan M3U8 yükleme alanı
         if (activeFormMode == QrFormMode.M3U8) {
             Surface(
                 shape = RoundedCornerShape(10.dp),
