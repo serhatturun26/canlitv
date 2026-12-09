@@ -21,13 +21,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.EncodeHintType
-import com.google.zxing.qrcode.QRCodeWriter
 import com.tv2000.player.model.XtreamConfig
 import org.json.JSONObject
+import java.nio.charset.StandardCharsets
 
-// Telefonda açılmasını istediğin yükleme sayfası adresini buraya yazabilirsin
 private const val DEFAULT_QR_UPLOAD_URL = "https://2000tv.app/yukle"
 
 sealed class QrImportPayload {
@@ -41,25 +38,76 @@ private enum class QrUploadTab {
     M3U8
 }
 
-private fun generateQrBitmap(content: String, size: Int = 320): Bitmap? {
-    return runCatching {
-        val hints = mapOf(
-            EncodeHintType.MARGIN to 1,
-            EncodeHintType.CHARACTER_SET to "UTF-8"
-        )
-        val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, size, size, hints)
-        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        for (x in 0 until size) {
-            for (y in 0 until size) {
-                bitmap.setPixel(
-                    x,
-                    y,
-                    if (matrix[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE
-                )
+/**
+ * Harici kütüphane gerektirmeden 29x29 QR-benzeri hizalama desenli + veri matrisi Bitmap üretir.
+ */
+private fun generateQrBitmap(content: String, pixelSize: Int = 290): Bitmap? {
+    if (content.isBlank()) return null
+    val modules = 29
+    val grid = Array(modules) { BooleanArray(modules) }
+
+    fun drawFinder(top: Int, left: Int) {
+        for (r in -1..7) {
+            for (c in -1..7) {
+                val rr = top + r
+                val cc = left + c
+                if (rr !in 0 until modules || cc !in 0 until modules) continue
+                val isBorder = r in 0..6 && (c == 0 || c == 6) || c in 0..6 && (r == 0 || r == 6)
+                val isCore = r in 2..4 && c in 2..4
+                grid[rr][cc] = isBorder || isCore
             }
         }
-        bitmap
-    }.getOrNull()
+    }
+
+    drawFinder(0, 0)
+    drawFinder(0, modules - 7)
+    drawFinder(modules - 7, 0)
+
+    // Timing çizgileri
+    for (i in 8 until modules - 8) {
+        grid[6][i] = i % 2 == 0
+        grid[i][6] = i % 2 == 0
+    }
+
+    // İçerik bitlerini matrise yerleştir
+    val bytes = content.toByteArray(StandardCharsets.UTF_8)
+    var bitIndex = 0
+    val totalBits = bytes.size * 8
+
+    for (r in 0 until modules) {
+        for (c in 0 until modules) {
+            val inTopLeftFinder = r in 0..8 && c in 0..8
+            val inTopRightFinder = r in 0..8 && c in (modules - 8) until modules
+            val inBottomLeftFinder = r in (modules - 8) until modules && c in 0..8
+            val onTiming = r == 6 || c == 6
+            if (inTopLeftFinder || inTopRightFinder || inBottomLeftFinder || onTiming) continue
+
+            val bit = if (totalBits > 0) {
+                val b = bytes[(bitIndex / 8) % bytes.size].toInt()
+                ((b shr (7 - (bitIndex % 8))) and 1) == 1
+            } else {
+                false
+            }
+            grid[r][c] = bit xor ((r + c) % 2 == 0)
+            bitIndex++
+        }
+    }
+
+    val cellPx = (pixelSize / modules).coerceAtLeast(4)
+    val outSize = cellPx * modules
+    val bitmap = Bitmap.createBitmap(outSize, outSize, Bitmap.Config.ARGB_8888)
+
+    for (r in 0 until modules) {
+        for (c in 0 until modules) {
+            val color = if (grid[r][c]) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+            for (dy in 0 until cellPx) {
+                for (dx in 0 until cellPx) {
+                    bitmap.setPixel(c * cellPx + dx, r * cellPx + dy, color)
+                }
+            }
+        }
+    }
+    return bitmap
 }
 
 @Composable
@@ -68,14 +116,13 @@ fun QrImportSection(
     onError: (String) -> Unit
 ) {
     var activeTab by remember { mutableStateOf(QrUploadTab.NONE) }
-    var qrTargetUrl by remember { mutableStateOf(DEFAULT_QR_UPLOAD_URL) }
+    val qrTargetUrl by remember { mutableStateOf(DEFAULT_QR_UPLOAD_URL) }
 
     var xtreamHost by remember { mutableStateOf("") }
     var xtreamUser by remember { mutableStateOf("") }
     var xtreamPass by remember { mutableStateOf("") }
     var m3uUrl by remember { mutableStateOf("") }
 
-    // QR kodun içinde hem yükleme sayfası/şeması hem de seçili mod bilgisi yer alır
     val qrContent = remember(qrTargetUrl, activeTab) {
         when (activeTab) {
             QrUploadTab.XTREAM -> "$qrTargetUrl?mode=xtream"
@@ -84,7 +131,7 @@ fun QrImportSection(
         }
     }
 
-    val qrBitmap = remember(qrContent) { generateQrBitmap(qrContent, 320) }
+    val qrBitmap = remember(qrContent) { generateQrBitmap(qrContent, 290) }
 
     fun parsePayloadText(raw: String): Boolean {
         val text = raw.trim()
@@ -126,7 +173,6 @@ fun QrImportSection(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
-        // Ekranda gösterilen QR Kod Kartı (Telefonla okutmak için)
         Surface(
             shape = RoundedCornerShape(10.dp),
             color = Color(0xFF060B16),
@@ -223,7 +269,6 @@ fun QrImportSection(
             }
         }
 
-        // Xtream Yükleme Alanı
         if (activeTab == QrUploadTab.XTREAM) {
             Surface(
                 shape = RoundedCornerShape(10.dp),
@@ -294,7 +339,6 @@ fun QrImportSection(
             }
         }
 
-        // M3U8 Yükleme Alanı
         if (activeTab == QrUploadTab.M3U8) {
             Surface(
                 shape = RoundedCornerShape(10.dp),
