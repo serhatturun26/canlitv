@@ -35,7 +35,6 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SettingsInputAntenna
@@ -147,7 +146,7 @@ fun TvPlayerScreen(
     var isFullscreenPlayer by remember { mutableStateOf(false) }
     var showOsdBanner by remember { mutableStateOf(false) }
     var osdTriggerCount by remember { mutableIntStateOf(0) }
-    var resizeModeIndex by remember { mutableIntStateOf(0) } // 0: Fit, 1: Fill, 2: Zoom
+    var resizeModeIndex by remember { mutableIntStateOf(1) } // 0: 16:9 (Fit), 1: Tam Sığdır (Fill), 2: Yakınlaştır (Zoom)
     var isLoading by remember { mutableStateOf(false) }
     var clockText by remember { mutableStateOf("") }
 
@@ -163,11 +162,10 @@ fun TvPlayerScreen(
 
     val resizeModes = listOf(
         AspectRatioFrameLayout.RESIZE_MODE_FIT to "Oran: 16:9",
-        AspectRatioFrameLayout.RESIZE_MODE_FILL to "Oran: Tam Doldur",
+        AspectRatioFrameLayout.RESIZE_MODE_FILL to "Oran: Tam Sığdır",
         AspectRatioFrameLayout.RESIZE_MODE_ZOOM to "Oran: Yakınlaştır"
     )
 
-    // Canlı saat güncellemesi (Hiremco üst bar saati)
     LaunchedEffect(Unit) {
         val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
         while (true) {
@@ -176,7 +174,6 @@ fun TvPlayerScreen(
         }
     }
 
-    // Tam ekran OSD bilgi bandını 4 saniye sonra otomatik gizle
     LaunchedEffect(osdTriggerCount) {
         if (osdTriggerCount > 0) {
             showOsdBanner = true
@@ -386,7 +383,6 @@ fun TvPlayerScreen(
         return
     }
 
-    // TAM EKRAN HIREMCO YAYIN VE OSD BİLGİ BANDI
     if (isFullscreenPlayer) {
         val activeIndex = filteredItems.indexOfFirst { it.id == activeItemId }
         val chNumber = if (activeIndex >= 0) String.format(Locale.US, "%04d", activeIndex + 1) else "0001"
@@ -441,7 +437,6 @@ fun TvPlayerScreen(
                 modifier = Modifier.fillMaxSize()
             )
 
-            // Üst Sağ Hızlı Kontrol Şeridi (Kanal +/-, Oran, Küçült)
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier
@@ -470,7 +465,6 @@ fun TvPlayerScreen(
                 )
             }
 
-            // Hiremco Klasik Alt OSD Kanal Bilgi Barı
             AnimatedVisibility(
                 visible = showOsdBanner,
                 enter = fadeIn(),
@@ -537,7 +531,6 @@ fun TvPlayerScreen(
         return
     }
 
-    // ANA HIREMCO LAUNCHER & 3 SÜTUNLU UYDU/IPTV EKRANI
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -546,9 +539,9 @@ fun TvPlayerScreen(
                     colors = listOf(HiremcoColors.BgTop, HiremcoColors.BgBottom)
                 )
             )
+            .statusBarsPadding()
             .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
-        // Üst Hiremco Başlık Barı (Logo + Medya Sekmeleri + Saat + Aksiyonlar)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -607,7 +600,6 @@ fun TvPlayerScreen(
                 }
             }
 
-            // Orta Hiremco Launcher Sekmeleri (Canlı TV / Filmler / Diziler)
             if (allItems.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     MediaType.entries.forEach { type ->
@@ -624,7 +616,6 @@ fun TvPlayerScreen(
                 }
             }
 
-            // Sağ Saat ve Sistem Tuşları
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -665,7 +656,6 @@ fun TvPlayerScreen(
             }
         }
 
-        // Kurulum / Kaynak Giriş Paneli
         if (isFormExpanded) {
             Surface(
                 shape = RoundedCornerShape(12.dp),
@@ -780,14 +770,12 @@ fun TvPlayerScreen(
             }
         }
 
-        // ANA GÖVDE: Canlı TV ise 3 Sütunlu Hiremco Uydu Görünümü, Film/Dizi ise Sol Kategori + Sağ Poster Vitrini
         Row(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
         ) {
-            // 1. SÜTUN: Kategoriler / Paketler + Arama
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = HiremcoColors.PanelDark,
@@ -875,7 +863,6 @@ fun TvPlayerScreen(
             }
 
             if (selectedMediaType == MediaType.LIVE) {
-                // 2. SÜTUN: Hiremco Numaralı Kanal Listesi
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = HiremcoColors.PanelDark,
@@ -1003,7 +990,6 @@ fun TvPlayerScreen(
                     }
                 }
 
-                // 3. SÜTUN: Hiremco Sağ Canlı Önizleme Penceresi + Sinyal / Kanal Bilgi Kartı
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = HiremcoColors.PanelDark,
@@ -1052,7 +1038,6 @@ fun TvPlayerScreen(
 
                         Spacer(modifier = Modifier.height(8.dp))
 
-                        // Alt Hiremco Kanal Durum & Kısayol Kutusu
                         Surface(
                             shape = RoundedCornerShape(10.dp),
                             color = HiremcoColors.PanelElevated,
@@ -1128,7 +1113,6 @@ fun TvPlayerScreen(
                     }
                 }
             } else {
-                // FİLM VE DİZİLER: Hiremco VOD Poster Izgarası
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = HiremcoColors.PanelDark,
