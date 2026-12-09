@@ -17,6 +17,7 @@ object TvStorage {
     private const val KEY_XTREAM_PASS = "xtream_pass"
     private const val KEY_CHANNELS_JSON = "channels_json"
     private const val KEY_LAST_CHANNEL_ID = "last_channel_id"
+    private const val KEY_FAVORITE_IDS = "favorite_channel_ids"
 
     fun saveSourceSettings(
         context: Context,
@@ -48,6 +49,25 @@ object TvStorage {
             username = prefs.getString(KEY_XTREAM_USER, "").orEmpty(),
             password = prefs.getString(KEY_XTREAM_PASS, "").orEmpty()
         )
+    }
+
+    fun getFavoriteIds(context: Context): Set<String> =
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getStringSet(KEY_FAVORITE_IDS, emptySet())
+            ?.toSet()
+            ?: emptySet()
+
+    fun toggleFavorite(context: Context, channelId: String): Set<String> {
+        val current = getFavoriteIds(context).toMutableSet()
+        if (current.contains(channelId)) {
+            current.remove(channelId)
+        } else {
+            current.add(channelId)
+        }
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
+            .putStringSet(KEY_FAVORITE_IDS, current)
+            .apply()
+        return current
     }
 
     fun saveChannels(context: Context, channels: List<TvChannel>) {
