@@ -6,6 +6,7 @@ import android.view.KeyEvent
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
+import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -161,6 +162,15 @@ fun TvPlayerScreen(
                 "Kaynak eklemek için Giriş / Kurulum panelini kullanın."
             }
         )
+    }
+
+    // Kumanda Geri tuşu: Detay -> Tam Ekran -> Kurulum sırasıyla geri döner, uygulamayı hemen kapatmaz
+    BackHandler(enabled = detailItem != null || isFullscreenPlayer || (isFormExpanded && allItems.isNotEmpty())) {
+        when {
+            detailItem != null -> detailItem = null
+            isFullscreenPlayer -> isFullscreenPlayer = false
+            isFormExpanded && allItems.isNotEmpty() -> isFormExpanded = false
+        }
     }
 
     val resizeModes = listOf(
