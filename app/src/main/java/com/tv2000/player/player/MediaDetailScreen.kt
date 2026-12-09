@@ -1,7 +1,9 @@
 package com.tv2000.player.player
 
+import android.app.Activity
 import android.content.Context
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.annotation.OptIn
 import androidx.compose.foundation.BorderStroke
@@ -60,6 +62,7 @@ fun MediaDetailScreen(
     onPlaybackStarted: (id: String, title: String, streamUrl: String) -> Unit
 ) {
     val context = LocalContext.current
+    val activity = context as? Activity
 
     var releaseYear by remember(item.id) { mutableStateOf(item.releaseYear) }
     var rating by remember(item.id) { mutableStateOf(item.rating) }
@@ -160,17 +163,22 @@ fun MediaDetailScreen(
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 playerStatus = "Yayın hatası: ${error.errorCodeName}"
+                activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) {
+                    activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     playerStatus = "Oynatılıyor: $playingTitle"
+                } else {
+                    activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 }
             }
         }
         detailPlayer.addListener(listener)
 
         onDispose {
+            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             detailPlayer.removeListener(listener)
             detailPlayer.release()
         }
@@ -284,6 +292,7 @@ fun MediaDetailScreen(
                         PlayerView(ctx).apply {
                             player = detailPlayer
                             useController = true
+                            keepScreenOn = true
                             setFullscreenButtonClickListener { isFull ->
                                 isPlayerExpanded = isFull
                             }
@@ -294,6 +303,7 @@ fun MediaDetailScreen(
                         }
                     },
                     update = { playerView ->
+                        playerView.keepScreenOn = true
                         playerView.setFullscreenButtonClickListener { isFull ->
                             isPlayerExpanded = isFull
                         }
