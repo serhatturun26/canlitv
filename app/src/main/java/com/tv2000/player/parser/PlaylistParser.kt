@@ -16,6 +16,12 @@ import java.util.concurrent.TimeUnit
 
 object PlaylistParser {
 
+    // Çok büyük Xtream/M3U listelerinde bellek taşmasını (OOM) önlemek için tür başı üst sınır
+    private const val MAX_LIVE_ITEMS = 3000
+    private const val MAX_VOD_ITEMS = 3000
+    private const val MAX_SERIES_ITEMS = 2000
+    private const val MAX_M3U_ITEMS = 8000
+
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
@@ -54,14 +60,14 @@ object PlaylistParser {
 
     fun parseM3uContent(content: String): List<TvChannel> {
         val channels = mutableListOf<TvChannel>()
-        val lines = content.lines().map { it.trim() }.filter { it.isNotEmpty() }
-
         var pendingName = "İsimsiz Kanal"
         var pendingGroup = "Genel"
         var pendingLogo: String? = null
         var index = 1
 
-        for (line in lines) {
+        content.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.forEach { line ->
+            if (channels.size >= MAX_M3U_ITEMS) return@forEach
+
             if (line.startsWith("#EXTINF:", ignoreCase = true)) {
                 pendingName = line.substringAfterLast(",", "Kanal $index").trim()
 
@@ -205,7 +211,9 @@ object PlaylistParser {
         // 1. Canlı TV + Kategorileri
         val liveCatMap = fetchCategoryMap(host, user, pass, "get_live_categories")
         val liveArr = fetchJsonArray("$host/player_api.php?username=$user&password=$pass&action=get_live_streams")
+        var liveAdded = 0
         for (i in 0 until liveArr.length()) {
+            if (liveAdded >= MAX_LIVE_ITEMS) break
             val obj = liveArr.optJSONObject(i) ?: continue
             val streamId = obj.optInt("stream_id", -1)
             if (streamId <= 0) continue
@@ -225,12 +233,15 @@ object PlaylistParser {
                     mediaType = MediaType.LIVE
                 )
             )
+            liveAdded++
         }
 
         // 2. Filmler (VOD) + Kategorileri + Yıl / Puan / Özet
         val vodCatMap = fetchCategoryMap(host, user, pass, "get_vod_categories")
         val vodArr = fetchJsonArray("$host/player_api.php?username=$user&password=$pass&action=get_vod_streams")
+        var vodAdded = 0
         for (i in 0 until vodArr.length()) {
+            if (vodAdded >= MAX_VOD_ITEMS) break
             val obj = vodArr.optJSONObject(i) ?: continue
             val streamId = obj.optInt("stream_id", -1)
             if (streamId <= 0) continue
@@ -255,12 +266,15 @@ object PlaylistParser {
                     plot = extractPlot(obj)
                 )
             )
+            vodAdded++
         }
 
         // 3. Diziler (Series) + Kategorileri + Yıl / Puan / Özet
         val seriesCatMap = fetchCategoryMap(host, user, pass, "get_series_categories")
         val seriesArr = fetchJsonArray("$host/player_api.php?username=$user&password=$pass&action=get_series")
+        var seriesAdded = 0
         for (i in 0 until seriesArr.length()) {
+            if (seriesAdded >= MAX_SERIES_ITEMS) break
             val obj = seriesArr.optJSONObject(i) ?: continue
             val seriesId = obj.optInt("series_id", -1)
             if (seriesId <= 0) continue
@@ -284,14 +298,12 @@ object PlaylistParser {
                     plot = extractPlot(obj)
                 )
             )
+            seriesAdded++
         }
 
         result
     }
 
-    /**
-     * Film için get_vod_info çağrısıyla eksik yıl/puan/özet bilgilerini tamamlar.
-     */
     suspend fun loadMovieMeta(config: XtreamConfig, vodId: Int): MediaMetaInfo = withContext(Dispatchers.IO) {
         val host = normalizeHost(config.host)
         val user = config.username.trim()
@@ -307,9 +319,6 @@ object PlaylistParser {
         )
     }
 
-    /**
-     * Dizi için get_series_info çağrısıyla yıl/puan/özet ve sezon/bölümleri getirir.
-     */
     suspend fun loadSeriesDetail(config: XtreamConfig, seriesId: Int): SeriesDetailResult =
         withContext(Dispatchers.IO) {
             val host = normalizeHost(config.host)
