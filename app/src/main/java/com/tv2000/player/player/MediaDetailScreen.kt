@@ -44,6 +44,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
@@ -101,7 +102,9 @@ fun MediaDetailScreen(
     }
 
     val detailPlayer = remember {
-        ExoPlayer.Builder(context).build().apply {
+        val renderersFactory = DefaultRenderersFactory(context)
+            .setEnableDecoderFallback(true)
+        ExoPlayer.Builder(context, renderersFactory).build().apply {
             playWhenReady = true
         }
     }
@@ -162,7 +165,12 @@ fun MediaDetailScreen(
     DisposableEffect(detailPlayer) {
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
-                playerStatus = "Yayın hatası: ${error.errorCodeName}"
+                val reason = error.cause?.message ?: error.message ?: ""
+                playerStatus = if (reason.isNotBlank()) {
+                    "Yayın hatası: ${error.errorCodeName} ($reason)"
+                } else {
+                    "Yayın hatası: ${error.errorCodeName}"
+                }
                 activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
 
@@ -316,7 +324,7 @@ fun MediaDetailScreen(
                 text = playerStatus,
                 color = Color(0xFF38BDF8),
                 style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(10.dp))
