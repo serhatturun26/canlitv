@@ -61,7 +61,7 @@ fun QrImportSection(
     val uploadUrl = remember { server.getUploadUrl() }
     val macAddress = remember { server.getMacAddress() }
     val deviceId = remember { server.getDeviceId() }
-    val qrBitmap = remember(uploadUrl) { QrCodeGenerator.createBitmap(uploadUrl, 360) }
+    val qrBitmap = remember(uploadUrl) { QrCodeGenerator.createBitmap(uploadUrl, 420) }
 
     var manualForm by remember { mutableStateOf(ManualFormType.NONE) }
     var xtreamHost by remember { mutableStateOf("") }
@@ -73,7 +73,6 @@ fun QrImportSection(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
-        // Elle Oynatma Listesi Ekle butonu
         Surface(
             shape = RoundedCornerShape(8.dp),
             color = Color(0xFF7C3A00).copy(alpha = 0.72f),
@@ -100,7 +99,6 @@ fun QrImportSection(
             }
         }
 
-        // Yerel Ağ Üzerinden QR Kod İle Ekle bloğu
         Surface(
             shape = RoundedCornerShape(10.dp),
             color = Color(0xFF060B16),
@@ -123,11 +121,11 @@ fun QrImportSection(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(144.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .size(168.dp)
+                        .clip(RoundedCornerShape(10.dp))
                         .background(Color.White)
-                        .border(2.dp, Color(0xFF38BDF8), RoundedCornerShape(8.dp))
-                        .padding(6.dp)
+                        .border(2.dp, Color(0xFF38BDF8), RoundedCornerShape(10.dp))
+                        .padding(8.dp)
                 ) {
                     if (qrBitmap != null) {
                         Image(
@@ -140,7 +138,7 @@ fun QrImportSection(
                             imageVector = Icons.Default.QrCode2,
                             contentDescription = null,
                             tint = Color.Black,
-                            modifier = Modifier.size(72.dp)
+                            modifier = Modifier.size(80.dp)
                         )
                     }
                 }
@@ -161,7 +159,6 @@ fun QrImportSection(
                     textAlign = TextAlign.Center
                 )
 
-                // Alt MAC & DeviceID bilgi bandı
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = Color(0xFF0E172A),
@@ -207,7 +204,6 @@ fun QrImportSection(
             }
         }
 
-        // Elle Ekle seçildiğinde açılan Xtream / M3U8 formu
         if (manualForm != ManualFormType.NONE) {
             Surface(
                 shape = RoundedCornerShape(10.dp),
