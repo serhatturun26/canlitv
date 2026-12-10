@@ -46,6 +46,8 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.tv2000.player.model.MediaType
@@ -53,6 +55,35 @@ import com.tv2000.player.model.SeriesEpisode
 import com.tv2000.player.model.TvChannel
 import com.tv2000.player.model.XtreamConfig
 import com.tv2000.player.parser.PlaylistParser
+
+@OptIn(UnstableApi::class)
+private fun buildDetailPlayer(context: Context, skipMtkHevc: Boolean): ExoPlayer {
+    val codecSelector = MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
+        val defaultList = MediaCodecSelector.DEFAULT.getDecoderInfos(
+            mimeType,
+            requiresSecureDecoder,
+            requiresTunnelingDecoder
+        )
+        if (!skipMtkHevc || mimeType != "video/hevc") {
+            defaultList
+        } else {
+            val filtered = defaultList.filterNot { info: MediaCodecInfo ->
+                info.name.contains("mtk.hevc", ignoreCase = true) ||
+                    info.name.contains("c2.mtk", ignoreCase = true)
+            }
+            filtered.ifEmpty { defaultList }
+        }
+    }
+
+    val renderersFactory = DefaultRenderersFactory(context)
+        .setEnableDecoderFallback(true)
+        .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+        .setMediaCodecSelector(codecSelector)
+
+    return ExoPlayer.Builder(context, renderersFactory).build().apply {
+        playWhenReady = true
+    }
+}
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -80,6 +111,8 @@ fun MediaDetailScreen(
     var playingTitle by remember { mutableStateOf(item.name) }
     var playingEpisodeId by remember { mutableStateOf<String?>(null) }
     var isPlayerExpanded by remember { mutableStateOf(false) }
+    var skipMtkHevc by remember { mutableStateOf(false) }
+    var playerGeneration by remember { mutableIntStateOf(0) }
     var playerStatus by remember {
         mutableStateOf(
             if (item.mediaType == MediaType.MOVIE) "Oynatmak için başlatın veya seçin."
@@ -101,12 +134,8 @@ fun MediaDetailScreen(
         else episodes.filter { it.season == activeSeason }
     }
 
-    val detailPlayer = remember {
-        val renderersFactory = DefaultRenderersFactory(context)
-            .setEnableDecoderFallback(true)
-        ExoPlayer.Builder(context, renderersFactory).build().apply {
-            playWhenReady = true
-        }
+    val detailPlayer = remember(playerGeneration) {
+        buildDetailPlayer(context, skipMtkHevc = skipMtkHevc)
     }
 
     fun startStream(id: String, title: String, url: String) {
@@ -121,11 +150,20 @@ fun MediaDetailScreen(
         detailPlayer.play()
     }
 
+    LaunchedEffect(playerGeneration, playingUrl) {
+        if (playerGeneration > 0 && playingUrl.isNotBlank()) {
+            detailPlayer.setMediaItem(MediaItem.fromUri(playingUrl))
+            detailPlayer.prepare()
+            detailPlayer.play()
+        }
+    }
+
     LaunchedEffect(item.id) {
         isLoadingMeta = true
         detailError = null
         selectedSeason = null
         isPlayerExpanded = false
+        skipMtkHevc = false
         try {
             when (item.mediaType) {
                 MediaType.SERIES -> {
@@ -166,6 +204,16 @@ fun MediaDetailScreen(
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 val reason = error.cause?.message ?: error.message ?: ""
+                val isMtkHevcFail = reason.contains("c2.mtk.hevc.decoder", ignoreCase = true) ||
+                    reason.contains("mtk.hevc", ignoreCase = true)
+
+                if (isMtkHevcFail && !skipMtkHevc && playingUrl.isNotBlank()) {
+                    skipMtkHevc = true
+                    playerStatus = "MediaTek HEVC çözücü atlanıyor, alternatif çözücü deneniyor..."
+                    playerGeneration++
+                    return
+                }
+
                 playerStatus = if (reason.isNotBlank()) {
                     "Yayın hatası: ${error.errorCodeName} ($reason)"
                 } else {
@@ -311,6 +359,7 @@ fun MediaDetailScreen(
                         }
                     },
                     update = { playerView ->
+                        playerView.player = detailPlayer
                         playerView.keepScreenOn = true
                         playerView.setFullscreenButtonClickListener { isFull ->
                             isPlayerExpanded = isFull
