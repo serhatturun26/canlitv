@@ -70,8 +70,10 @@ import com.tv2000.player.parser.PlaylistParser
 import com.tv2000.player.qr.QrImportPayload
 import com.tv2000.player.qr.QrImportSection
 import com.tv2000.player.storage.TvStorage
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -182,7 +184,7 @@ fun TvPlayerScreen(
 
     val exoPlayer = remember {
         ExoPlayer.Builder(context).build().apply {
-            playWhenReady = true
+            playWhenReady = false
         }
     }
 
@@ -196,6 +198,13 @@ fun TvPlayerScreen(
         } else {
             clearScreenWakeLock()
         }
+    }
+
+    fun stopLivePlayback() {
+        exoPlayer.playWhenReady = false
+        exoPlayer.pause()
+        exoPlayer.stop()
+        clearScreenWakeLock()
     }
 
     fun playLiveChannel(item: TvChannel, openPlayer: Boolean = true) {
@@ -215,6 +224,7 @@ fun TvPlayerScreen(
         statusMessage = "Yayında: ${item.name}"
         exoPlayer.setMediaItem(MediaItem.fromUri(item.streamUrl))
         exoPlayer.prepare()
+        exoPlayer.playWhenReady = true
         exoPlayer.play()
     }
 
@@ -253,8 +263,7 @@ fun TvPlayerScreen(
 
     fun onVodSelected(vod: TvChannel) {
         if (vod.mediaType == MediaType.MOVIE || vod.mediaType == MediaType.SERIES) {
-            exoPlayer.pause()
-            clearScreenWakeLock()
+            stopLivePlayback()
             isLivePlayerActive = false
             detailItem = vod
         }
@@ -266,6 +275,7 @@ fun TvPlayerScreen(
         selectedCategory = "Tümü"
         searchQuery = ""
         detailItem = null
+        stopLivePlayback()
         isLivePlayerActive = false
 
         if (newItems.isNotEmpty()) {
@@ -277,9 +287,6 @@ fun TvPlayerScreen(
                 activeGroup = firstLive.group.ifBlank { "ULUSAL" }
                 activeLogo = firstLive.logoUrl
                 activeStreamUrl = firstLive.streamUrl
-                exoPlayer.setMediaItem(MediaItem.fromUri(firstLive.streamUrl))
-                exoPlayer.prepare()
-                exoPlayer.playWhenReady = false
             }
             val liveCount = newItems.count { it.mediaType == MediaType.LIVE }
             val movieCount = newItems.count { it.mediaType == MediaType.MOVIE }
@@ -309,13 +316,15 @@ fun TvPlayerScreen(
         m3uUrl = cleanUrl
         scope.launch {
             isLoading = true
-            statusMessage = "M3U8 listesi yükleniyor..."
+            statusMessage = "M3U8 listesi yenileniyor..."
             TvStorage.saveSourceSettings(context, 0, cleanUrl, XtreamConfig(xtreamHost, xtreamUser, xtreamPass))
             try {
-                val list = PlaylistParser.loadFromM3uOrStreamUrl(cleanUrl)
+                val list = withContext(Dispatchers.IO) {
+                    PlaylistParser.loadFromM3uOrStreamUrl(cleanUrl)
+                }
                 applyLoadedItems(list)
-            } catch (e: Exception) {
-                statusMessage = "M3U8 hatası: ${e.localizedMessage ?: e.message ?: "Bilinmeyen hata"}"
+            } catch (t: Throwable) {
+                statusMessage = "Yenileme hatası: ${t.localizedMessage ?: t.message ?: t::class.simpleName}"
             } finally {
                 isLoading = false
             }
@@ -338,13 +347,15 @@ fun TvPlayerScreen(
 
         scope.launch {
             isLoading = true
-            statusMessage = "Xtream sunucusuna bağlanılıyor..."
+            statusMessage = "Xtream listesi yenileniyor..."
             TvStorage.saveSourceSettings(context, 1, m3uUrl, cleanCfg)
             try {
-                val list = PlaylistParser.loadFromXtream(cleanCfg)
+                val list = withContext(Dispatchers.IO) {
+                    PlaylistParser.loadFromXtream(cleanCfg)
+                }
                 applyLoadedItems(list)
-            } catch (e: Exception) {
-                statusMessage = "Xtream hatası: ${e.localizedMessage ?: e.message ?: "Bilinmeyen hata"}"
+            } catch (t: Throwable) {
+                statusMessage = "Yenileme hatası: ${t.localizedMessage ?: t.message ?: t::class.simpleName}"
             } finally {
                 isLoading = false
             }
@@ -375,8 +386,8 @@ fun TvPlayerScreen(
             detailItem != null -> detailItem = null
             showLiveSideMenu -> showLiveSideMenu = false
             isLivePlayerActive -> {
+                stopLivePlayback()
                 isLivePlayerActive = false
-                clearScreenWakeLock()
             }
             showSearchBar -> {
                 showSearchBar = false
@@ -409,7 +420,11 @@ fun TvPlayerScreen(
     }
 
     LaunchedEffect(isLivePlayerActive, detailItem) {
-        onFullscreenChange(isLivePlayerActive && detailItem == null)
+        val activeFullscreen = isLivePlayerActive && detailItem == null
+        onFullscreenChange(activeFullscreen)
+        if (!activeFullscreen) {
+            stopLivePlayback()
+        }
     }
 
     DisposableEffect(exoPlayer) {
@@ -420,12 +435,16 @@ fun TvPlayerScreen(
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                setScreenWakeLock(isPlaying && isLivePlayerActive && detailItem == null)
+                if (isPlaying && (!isLivePlayerActive || detailItem != null)) {
+                    stopLivePlayback()
+                } else {
+                    setScreenWakeLock(isPlaying && isLivePlayerActive && detailItem == null)
+                }
             }
         }
         exoPlayer.addListener(listener)
         onDispose {
-            clearScreenWakeLock()
+            stopLivePlayback()
             onFullscreenChange(false)
             exoPlayer.removeListener(listener)
             exoPlayer.release()
@@ -665,6 +684,7 @@ fun TvPlayerScreen(
                             }
                         }
                         FooterBadge(dotColor = TvUiTheme.GoldAccent, text = "Ara") {
+                            stopLivePlayback()
                             showLiveSideMenu = false
                             isLivePlayerActive = false
                             activeSection = TvSection.LIVE
@@ -861,8 +881,12 @@ fun TvPlayerScreen(
                     label = "Yayına Dön",
                     icon = Icons.Default.Fullscreen,
                     onClick = {
+                        val url = activeStreamUrl ?: return@TopPillAction
                         isLivePlayerActive = true
                         osdCounter++
+                        exoPlayer.setMediaItem(MediaItem.fromUri(url))
+                        exoPlayer.prepare()
+                        exoPlayer.playWhenReady = true
                         exoPlayer.play()
                     },
                     modifier = Modifier.fillMaxWidth()
