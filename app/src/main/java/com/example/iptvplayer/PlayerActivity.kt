@@ -3,28 +3,68 @@ package com.example.iptvplayer
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.view.Gravity
+import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 
 class PlayerActivity : AppCompatActivity() {
 
     private var player: ExoPlayer? = null
+    private lateinit var playerView: PlayerView
+    private var isZoomedToFill = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableImmersiveFullScreen()
 
-        val playerView = PlayerView(this).apply {
+        val root = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
+        }
+
+        playerView = PlayerView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+            setBackgroundColor(Color.BLACK)
+            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
             useController = true
         }
-        setContentView(playerView)
+
+        val btnExpand = Button(this).apply {
+            text = "⛶ Büyüt"
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#99222342"))
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.END
+            ).apply {
+                topMargin = 28
+                rightMargin = 28
+            }
+            setOnClickListener {
+                toggleFillScreen(this)
+            }
+        }
+
+        root.addView(playerView)
+        root.addView(btnExpand)
+        setContentView(root)
 
         val title = intent.getStringExtra("TITLE") ?: "Yayın"
         val streamUrl = intent.getStringExtra("STREAM_URL")?.trim().orEmpty()
@@ -64,6 +104,32 @@ class PlayerActivity : AppCompatActivity() {
                 exo.prepare()
                 exo.playWhenReady = true
             }
+    }
+
+    private fun toggleFillScreen(button: Button) {
+        isZoomedToFill = !isZoomedToFill
+        if (isZoomedToFill) {
+            playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            button.text = "⛶ Sığdır"
+        } else {
+            playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+            button.text = "⛶ Büyüt"
+        }
+        enableImmersiveFullScreen()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) enableImmersiveFullScreen()
+    }
+
+    private fun enableImmersiveFullScreen() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.hide(WindowInsetsCompat.Type.systemBars())
+        ViewCompat.requestApplyInsets(window.decorView)
     }
 
     override fun onStop() {
