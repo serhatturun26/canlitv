@@ -7,6 +7,7 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.FrameLayout
@@ -43,11 +44,13 @@ class PlayerActivity : AppCompatActivity() {
 
     private var channelNames: ArrayList<String> = arrayListOf()
     private var channelUrls: ArrayList<String> = arrayListOf()
+    private var contentType = "live"
     private var activeIndex = 0
     private var lastToggleTime = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         enableImmersiveFullScreen()
 
         val root = FrameLayout(this).apply {
@@ -69,6 +72,7 @@ class PlayerActivity : AppCompatActivity() {
             }
         }
 
+        contentType = intent.getStringExtra("CONTENT_TYPE") ?: "live"
         channelNames = intent.getStringArrayListExtra("CHANNEL_NAMES") ?: arrayListOf()
         channelUrls = intent.getStringArrayListExtra("CHANNEL_URLS") ?: arrayListOf()
         val initialTitle = intent.getStringExtra("TITLE") ?: "Yayın"
@@ -81,8 +85,16 @@ class PlayerActivity : AppCompatActivity() {
 
         activeIndex = channelNames.indexOf(initialTitle).takeIf { it >= 0 } ?: 0
 
+        val isLive = contentType == "live"
+        val toggleButtonLabel = if (isLive) "☰ KANALLAR" else "☰ LİSTE"
+        val drawerTitleLabel = if (isLive) {
+            "Kanal Listesi (${channelNames.size})"
+        } else {
+            "İçerik Listesi (${channelNames.size})"
+        }
+
         btnChannels = Button(this).apply {
-            text = "☰ KANALLAR"
+            text = toggleButtonLabel
             setTextColor(Color.WHITE)
             setBackgroundColor(Color.parseColor("#CC222342"))
             isFocusable = false
@@ -120,7 +132,7 @@ class PlayerActivity : AppCompatActivity() {
 
         val drawerHeader = TextView(this).apply {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            text = "Kanal Listesi (${channelNames.size})"
+            text = drawerTitleLabel
             setTextColor(Color.parseColor("#E8D8B5"))
             textSize = 15f
         }
@@ -222,12 +234,7 @@ class PlayerActivity : AppCompatActivity() {
             when (event.keyCode) {
                 KeyEvent.KEYCODE_DPAD_CENTER,
                 KeyEvent.KEYCODE_ENTER,
-                KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                    if (channelDrawer.visibility != View.VISIBLE) {
-                        openDrawer()
-                        return true
-                    }
-                }
+                KeyEvent.KEYCODE_NUMPAD_ENTER,
                 KeyEvent.KEYCODE_DPAD_LEFT,
                 KeyEvent.KEYCODE_DPAD_RIGHT -> {
                     if (channelDrawer.visibility != View.VISIBLE) {
@@ -328,5 +335,10 @@ class PlayerActivity : AppCompatActivity() {
         super.onStop()
         player?.release()
         player = null
+    }
+
+    override fun onDestroy() {
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        super.onDestroy()
     }
 }
