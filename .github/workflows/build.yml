@@ -1,15 +1,16 @@
-name: Build 2000TV APK
+name: Build IPTV APK
 
 on:
-  workflow_dispatch:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "master" ]
+  workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
-      - name: Checkout repo
+      - name: Checkout code
         uses: actions/checkout@v4
 
       - name: Set up JDK 17
@@ -17,6 +18,7 @@ jobs:
         with:
           java-version: '17'
           distribution: 'temurin'
+          cache: gradle
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
@@ -24,8 +26,8 @@ jobs:
       - name: Build Debug APK
         run: ./gradlew assembleDebug
 
-      - name: Upload 2000TV APK
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: 2000TV-debug-apk
+          name: iptv-player-apk
           path: app/build/outputs/apk/debug/*.apk
