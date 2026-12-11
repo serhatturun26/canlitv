@@ -27,6 +27,7 @@ import java.net.URL
 data class UiTile(
     val title: String,
     val badge: String,
+    val streamUrl: String? = null,
     val onClick: () -> Unit
 )
 
@@ -37,6 +38,7 @@ class MainActivity : AppCompatActivity() {
     private var host = ""
     private var user = ""
     private var pass = ""
+    private var activeChannelPairs: List<Pair<String, String>> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -152,13 +154,22 @@ class MainActivity : AppCompatActivity() {
 
     private fun loadCategories() {
         if (host.isBlank() || user.isBlank() || pass.isBlank()) {
-            val demo = listOf(
-                UiTile("Xtream / M3U8 Ayarla", "AYAR") { showConfigDialog() },
-                UiTile("Test Yayını (M3U8)", "HLS") {
-                    openPlayer("Test Yayını", "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8")
-                }
+            val sampleChannels = listOf(
+                "HLS Test Yayını 1" to "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8",
+                "HLS Test Yayını 2" to "https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8"
             )
-            recycler.adapter = TileAdapter(demo)
+            activeChannelPairs = sampleChannels
+
+            val tiles = mutableListOf<UiTile>()
+            tiles.add(UiTile("Xtream / M3U8 Ayarla", "AYAR") { showConfigDialog() })
+            sampleChannels.forEach { (name, url) ->
+                tiles.add(
+                    UiTile(name, "M3U8", url) {
+                        openPlayer(name, url, sampleChannels)
+                    }
+                )
+            }
+            recycler.adapter = TileAdapter(tiles)
             return
         }
 
@@ -195,7 +206,7 @@ class MainActivity : AppCompatActivity() {
                 val streams = withContext(Dispatchers.IO) {
                     XtreamClient.create(host).getStreams(user, pass, action, categoryId)
                 }
-                val backTile = UiTile("⬅ Kategoriler", "") { loadCategories() }
+                val pairs = mutableListOf<Pair<String, String>>()
                 val streamTiles = streams.mapNotNull { item ->
                     val id = item.stream_id ?: item.series_id ?: return@mapNotNull null
                     val url = if (currentTab == "vod") {
@@ -203,9 +214,14 @@ class MainActivity : AppCompatActivity() {
                     } else {
                         XtreamClient.liveM3u8Url(host, user, pass, id)
                     }
+                    pairs.add(item.name to url)
                     val tag = if (currentTab == "live") "M3U8" else (item.container_extension ?: "VOD").uppercase()
-                    UiTile(item.name, tag) { openPlayer(item.name, url) }
+                    UiTile(item.name, tag, url) {
+                        openPlayer(item.name, url, pairs)
+                    }
                 }
+                activeChannelPairs = pairs
+                val backTile = UiTile("⬅ Kategoriler", "") { loadCategories() }
                 recycler.adapter = TileAdapter(listOf(backTile) + streamTiles)
             } catch (e: Exception) {
                 Toast.makeText(this@MainActivity, "Yayın listesi alınamadı: ${e.message}", Toast.LENGTH_LONG).show()
@@ -215,7 +231,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun loadDirectM3u(url: String) {
         if (url.contains(".m3u8") && !url.contains("type=m3u")) {
-            openPlayer("M3U8 Yayın", url)
+            val singleList = listOf("M3U8 Yayın" to url)
+            openPlayer("M3U8 Yayın", url, singleList)
             return
         }
         lifecycleScope.launch {
@@ -224,23 +241,27 @@ class MainActivity : AppCompatActivity() {
                     val content = URL(url).readText()
                     XtreamClient.parseM3u(content)
                 }
+                activeChannelPairs = parsed
                 val backTile = UiTile("⬅ Ana Ekran", "") { loadCategories() }
                 val tiles = parsed.map { (title, streamUrl) ->
-                    UiTile(title, "M3U8") { openPlayer(title, streamUrl) }
+                    UiTile(title, "M3U8", streamUrl) {
+                        openPlayer(title, streamUrl, parsed)
+                    }
                 }
                 recycler.adapter = TileAdapter(listOf(backTile) + tiles)
             } catch (e: Exception) {
-                openPlayer("M3U8 Yayın", url)
+                openPlayer("M3U8 Yayın", url, listOf("M3U8 Yayın" to url))
             }
         }
     }
 
-    private fun openPlayer(title: String, url: String) {
-        startActivity(
-            Intent(this, PlayerActivity::class.java)
-                .putExtra("TITLE", title)
-                .putExtra("STREAM_URL", url)
-        )
+    private fun openPlayer(title: String, url: String, channels: List<Pair<String, String>>) {
+        val intent = Intent(this, PlayerActivity::class.java)
+            .putExtra("TITLE", title)
+            .putExtra("STREAM_URL", url)
+            .putStringArrayListExtra("CHANNEL_NAMES", ArrayList(channels.map { it.first }))
+            .putStringArrayListExtra("CHANNEL_URLS", ArrayList(channels.map { it.second }))
+        startActivity(intent)
     }
 
     private class TileAdapter(private val items: List<UiTile>) :
