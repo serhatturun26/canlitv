@@ -1,0 +1,270 @@
+package com.example.iptvplayer
+
+import android.content.Intent
+import android.graphics.Color
+import android.os.Bundle
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import com.example.iptvplayer.network.XtreamClient
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.net.URL
+
+data class UiTile(
+    val title: String,
+    val badge: String,
+    val onClick: () -> Unit
+)
+
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var recycler: RecyclerView
+    private var currentTab = "live"
+    private var host = ""
+    private var user = ""
+    private var pass = ""
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        Thread.setDefaultUncaughtExceptionHandler { _, throwable ->
+            runOnUiThread {
+                Toast.makeText(
+                    this,
+                    "Hata: ${throwable.javaClass.simpleName}: ${throwable.message}",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+
+        val prefs = getSharedPreferences("iptv_prefs", MODE_PRIVATE)
+        host = prefs.getString("host", "") ?: ""
+        user = prefs.getString("user", "") ?: ""
+        pass = prefs.getString("pass", "") ?: ""
+
+        recycler = findViewById(R.id.recyclerGrid)
+        recycler.layoutManager = GridLayoutManager(this, 4)
+
+        val btnLive = findViewById<Button>(R.id.btnTabLive)
+        val btnVod = findViewById<Button>(R.id.btnTabVod)
+        val btnSeries = findViewById<Button>(R.id.btnTabSeries)
+
+        fun styleTabs(active: String) {
+            currentTab = active
+            listOf(btnLive to "live", btnVod to "vod", btnSeries to "series").forEach { (btn, key) ->
+                if (key == active) {
+                    btn.setBackgroundColor(Color.parseColor("#E8D8B5"))
+                    btn.setTextColor(Color.parseColor("#1A1B36"))
+                } else {
+                    btn.setBackgroundColor(Color.parseColor("#393B63"))
+                    btn.setTextColor(Color.WHITE)
+                }
+            }
+            loadCategories()
+        }
+
+        btnLive.setOnClickListener { styleTabs("live") }
+        btnVod.setOnClickListener { styleTabs("vod") }
+        btnSeries.setOnClickListener { styleTabs("series") }
+        findViewById<Button>(R.id.btnConfig).setOnClickListener { showConfigDialog() }
+
+        loadCategories()
+    }
+
+    private fun showConfigDialog() {
+        val prefs = getSharedPreferences("iptv_prefs", MODE_PRIVATE)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(40, 24, 40, 12)
+        }
+
+        val etHost = EditText(this).apply {
+            hint = "Xtream URL (http://sunucu:8080)"
+            setText(host)
+        }
+        val etUser = EditText(this).apply {
+            hint = "Kullanıcı adı"
+            setText(user)
+        }
+        val etPass = EditText(this).apply {
+            hint = "Şifre"
+            setText(pass)
+        }
+        val etM3u = EditText(this).apply {
+            hint = "Doğrudan .m3u / .m3u8 linki"
+        }
+
+        box.addView(etHost)
+        box.addView(etUser)
+        box.addView(etPass)
+        box.addView(etM3u)
+
+        AlertDialog.Builder(this)
+            .setTitle("Xtream veya M3U8 Bağlantısı")
+            .setView(box)
+            .setPositiveButton("Xtream Kaydet") { _, _ ->
+                host = etHost.text.toString().trim()
+                user = etUser.text.toString().trim()
+                pass = etPass.text.toString().trim()
+                prefs.edit()
+                    .putString("host", host)
+                    .putString("user", user)
+                    .putString("pass", pass)
+                    .apply()
+                loadCategories()
+            }
+            .setNeutralButton("M3U8 Aç") { _, _ ->
+                val url = etM3u.text.toString().trim()
+                if (url.isNotEmpty()) loadDirectM3u(url)
+            }
+            .setNegativeButton("İptal", null)
+            .show()
+    }
+
+    private fun loadCategories() {
+        if (host.isBlank() || user.isBlank() || pass.isBlank()) {
+            val demo = listOf(
+                UiTile("Xtream / M3U8 Ayarla", "AYAR") { showConfigDialog() },
+                UiTile("Test Yayını (M3U8)", "HLS") {
+                    openPlayer("Test Yayını", "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8")
+                }
+            )
+            recycler.adapter = TileAdapter(demo)
+            return
+        }
+
+        val action = when (currentTab) {
+            "vod" -> "get_vod_categories"
+            "series" -> "get_series_categories"
+            else -> "get_live_categories"
+        }
+
+        lifecycleScope.launch {
+            try {
+                val cats = withContext(Dispatchers.IO) {
+                    XtreamClient.create(host).getCategories(user, pass, action)
+                }
+                val tiles = cats.map { cat ->
+                    UiTile(cat.category_name, "›") { loadStreams(cat.category_id) }
+                }
+                recycler.adapter = TileAdapter(tiles)
+            } catch (e: Exception) {
+                Toast.makeText(this@MainActivity, "Bağlantı hatası: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun loadStreams(categoryId: String) {
+        val action = when (currentTab) {
+            "vod" -> "get_vod_streams"
+            "series" -> "get_series"
+            else -> "get_live_streams"
+        }
+
+        lifecycleScope.launch {
+            try {
+                val streams = withContext(Dispatchers.IO) {
+                    XtreamClient.create(host).getStreams(user, pass, action, categoryId)
+                }
+                val backTile = UiTile("⬅ Kategoriler", "") { loadCategories() }
+                val streamTiles = streams.mapNotNull { item ->
+                    val id = item.stream_id ?: item.series_id ?: return@mapNotNull null
+                    val url = if (currentTab == "vod") {
+                        XtreamClient.vodUrl(host, user, pass, id, item.container_extension ?: "mp4")
+                    } else {
+                        XtreamClient.liveM3u8Url(host, user, pass, id)
+                    }
+                    val tag = if (currentTab == "live") "M3U8" else (item.container_extension ?: "VOD").uppercase()
+                    UiTile(item.name, tag) { openPlayer(item.name, url) }
+                }
+                recycler.adapter = TileAdapter(listOf(backTile) + streamTiles)
+            } catch (e: Exception) {
+                Toast.makeText(this@MainActivity, "Yayın listesi alınamadı: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun loadDirectM3u(url: String) {
+        if (url.contains(".m3u8") && !url.contains("type=m3u")) {
+            openPlayer("M3U8 Yayın", url)
+            return
+        }
+        lifecycleScope.launch {
+            try {
+                val parsed = withContext(Dispatchers.IO) {
+                    val content = URL(url).readText()
+                    XtreamClient.parseM3u(content)
+                }
+                val backTile = UiTile("⬅ Ana Ekran", "") { loadCategories() }
+                val tiles = parsed.map { (title, streamUrl) ->
+                    UiTile(title, "M3U8") { openPlayer(title, streamUrl) }
+                }
+                recycler.adapter = TileAdapter(listOf(backTile) + tiles)
+            } catch (e: Exception) {
+                openPlayer("M3U8 Yayın", url)
+            }
+        }
+    }
+
+    private fun openPlayer(title: String, url: String) {
+        startActivity(
+            Intent(this, PlayerActivity::class.java)
+                .putExtra("TITLE", title)
+                .putExtra("STREAM_URL", url)
+        )
+    }
+
+    private class TileAdapter(private val items: List<UiTile>) :
+        RecyclerView.Adapter<TileAdapter.VH>() {
+
+        class VH(val view: LinearLayout, val tvTitle: TextView, val tvBadge: TextView) :
+            RecyclerView.ViewHolder(view)
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+            val row = LinearLayout(parent.context).apply {
+                layoutParams = RecyclerView.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    150
+                ).apply { setMargins(8, 8, 8, 8) }
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(24, 12, 24, 12)
+                setBackgroundResource(R.drawable.card_selector)
+                isFocusable = true
+                isFocusableInTouchMode = true
+            }
+            val title = TextView(parent.context).apply {
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                setTextColor(Color.WHITE)
+                textSize = 14f
+                maxLines = 2
+            }
+            val badge = TextView(parent.context).apply {
+                setTextColor(Color.parseColor("#B8BAD6"))
+                textSize = 12f
+            }
+            row.addView(title)
+            row.addView(badge)
+            return VH(row, title, badge)
+        }
+
+        override fun onBindViewHolder(holder: VH, position: Int) {
+            val item = items[position]
+            holder.tvTitle.text = item.title
+            holder.tvBadge.text = item.badge
+            holder.view.setOnClickListener { item.onClick() }
+        }
+
+        override fun getItemCount(): Int = items.size
+    }
+}
