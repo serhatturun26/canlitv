@@ -165,7 +165,7 @@ class MainActivity : AppCompatActivity() {
             sampleChannels.forEach { (name, url) ->
                 tiles.add(
                     UiTile(name, "M3U8", url) {
-                        openPlayer(name, url, sampleChannels)
+                        openPlayer(name, url, sampleChannels, currentTab)
                     }
                 )
             }
@@ -217,7 +217,7 @@ class MainActivity : AppCompatActivity() {
                     pairs.add(item.name to url)
                     val tag = if (currentTab == "live") "M3U8" else (item.container_extension ?: "VOD").uppercase()
                     UiTile(item.name, tag, url) {
-                        openPlayer(item.name, url, pairs)
+                        openPlayer(item.name, url, pairs, currentTab)
                     }
                 }
                 activeChannelPairs = pairs
@@ -232,7 +232,7 @@ class MainActivity : AppCompatActivity() {
     private fun loadDirectM3u(url: String) {
         if (url.contains(".m3u8") && !url.contains("type=m3u")) {
             val singleList = listOf("M3U8 Yayın" to url)
-            openPlayer("M3U8 Yayın", url, singleList)
+            openPlayer("M3U8 Yayın", url, singleList, "live")
             return
         }
         lifecycleScope.launch {
@@ -245,20 +245,26 @@ class MainActivity : AppCompatActivity() {
                 val backTile = UiTile("⬅ Ana Ekran", "") { loadCategories() }
                 val tiles = parsed.map { (title, streamUrl) ->
                     UiTile(title, "M3U8", streamUrl) {
-                        openPlayer(title, streamUrl, parsed)
+                        openPlayer(title, streamUrl, parsed, "live")
                     }
                 }
                 recycler.adapter = TileAdapter(listOf(backTile) + tiles)
             } catch (e: Exception) {
-                openPlayer("M3U8 Yayın", url, listOf("M3U8 Yayın" to url))
+                openPlayer("M3U8 Yayın", url, listOf("M3U8 Yayın" to url), "live")
             }
         }
     }
 
-    private fun openPlayer(title: String, url: String, channels: List<Pair<String, String>>) {
+    private fun openPlayer(
+        title: String,
+        url: String,
+        channels: List<Pair<String, String>>,
+        contentType: String
+    ) {
         val intent = Intent(this, PlayerActivity::class.java)
             .putExtra("TITLE", title)
             .putExtra("STREAM_URL", url)
+            .putExtra("CONTENT_TYPE", contentType)
             .putStringArrayListExtra("CHANNEL_NAMES", ArrayList(channels.map { it.first }))
             .putStringArrayListExtra("CHANNEL_URLS", ArrayList(channels.map { it.second }))
         startActivity(intent)
