@@ -7,7 +7,7 @@
     <application
         android:allowBackup="true"
         android:label="CanliTV"
-        android:theme="@style/Theme.AppCompat.NoActionBar"
+        android:theme="@style/Theme.MaterialComponents.DayNight.NoActionBar"
         android:usesCleartextTraffic="true">
 
         <activity
