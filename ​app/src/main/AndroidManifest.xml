@@ -6,7 +6,7 @@
 
     <application
         android:allowBackup="true"
-        android:label="IPTV Player"
+        android:label="CanliTV"
         android:theme="@style/Theme.AppCompat.NoActionBar"
         android:usesCleartextTraffic="true">
 
