@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.FrameLayout
@@ -31,6 +32,8 @@ class PlayerActivity : AppCompatActivity() {
     private var player: ExoPlayer? = null
     private lateinit var playerView: PlayerView
     private lateinit var channelDrawer: LinearLayout
+    private lateinit var btnChannels: Button
+    private var activeIndex = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -55,41 +58,81 @@ class PlayerActivity : AppCompatActivity() {
         val initialTitle = intent.getStringExtra("TITLE") ?: "Yayın"
         val initialUrl = intent.getStringExtra("STREAM_URL")?.trim().orEmpty()
 
-        val btnChannels = Button(this).apply {
-            text = "☰ Kanallar"
+        activeIndex = channelNames.indexOf(initialTitle).takeIf { it >= 0 } ?: 0
+
+        btnChannels = Button(this).apply {
+            text = "☰ KANALLAR"
             setTextColor(Color.WHITE)
-            setBackgroundColor(Color.parseColor("#99222342"))
+            setBackgroundColor(Color.parseColor("#CC222342"))
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP or Gravity.START
             ).apply {
-                topMargin = 24
-                leftMargin = 24
+                topMargin = 20
+                leftMargin = 20
             }
             setOnClickListener {
-                channelDrawer.visibility =
-                    if (channelDrawer.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+                openDrawer()
             }
         }
 
         channelDrawer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#E61A1B36"))
+            setBackgroundColor(Color.parseColor("#F21A1B36"))
             visibility = View.GONE
             layoutParams = FrameLayout.LayoutParams(
-                540,
+                620,
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 Gravity.START
             )
-            setPadding(16, 20, 16, 20)
+            setPadding(16, 18, 16, 18)
+        }
+
+        val drawerTopBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(4, 0, 4, 12)
         }
 
         val drawerHeader = TextView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             text = "Kanal Listesi (${channelNames.size})"
             setTextColor(Color.parseColor("#E8D8B5"))
-            textSize = 16f
-            setPadding(8, 8, 8, 12)
+            textSize = 15f
+        }
+
+        val btnCloseDrawer = Button(this).apply {
+            text = "✕"
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#393B63"))
+            layoutParams = LinearLayout.LayoutParams(90, 80)
+            setOnClickListener {
+                closeDrawer()
+            }
+        }
+
+        drawerTopBar.addView(drawerHeader)
+        drawerTopBar.addView(btnCloseDrawer)
+
+        val displayList = if (channelNames.isNotEmpty()) channelNames else listOf(initialTitle)
+        val adapter = object : ArrayAdapter<String>(
+            this@PlayerActivity,
+            android.R.layout.simple_list_item_1,
+            displayList
+        ) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val view = super.getView(position, convertView, parent) as TextView
+                view.textSize = 14f
+                if (position == activeIndex) {
+                    view.setTextColor(Color.parseColor("#1A1B36"))
+                    view.setBackgroundColor(Color.parseColor("#E8D8B5"))
+                } else {
+                    view.setTextColor(Color.WHITE)
+                    view.setBackgroundColor(Color.TRANSPARENT)
+                }
+                return view
+            }
         }
 
         val listView = ListView(this).apply {
@@ -97,21 +140,18 @@ class PlayerActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.MATCH_PARENT
             )
-            val displayList = if (channelNames.isNotEmpty()) channelNames else listOf(initialTitle)
-            adapter = ArrayAdapter(
-                this@PlayerActivity,
-                android.R.layout.simple_list_item_1,
-                displayList
-            )
+            this.adapter = adapter
             setOnItemClickListener { _, _, position, _ ->
                 if (position in channelUrls.indices) {
+                    activeIndex = position
+                    adapter.notifyDataSetChanged()
                     playStream(channelNames[position], channelUrls[position])
-                    channelDrawer.visibility = View.GONE
+                    closeDrawer()
                 }
             }
         }
 
-        channelDrawer.addView(drawerHeader)
+        channelDrawer.addView(drawerTopBar)
         channelDrawer.addView(listView)
 
         root.addView(playerView)
@@ -126,6 +166,17 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         playStream(initialTitle, initialUrl)
+    }
+
+    private fun openDrawer() {
+        btnChannels.visibility = View.GONE
+        channelDrawer.visibility = View.VISIBLE
+    }
+
+    private fun closeDrawer() {
+        channelDrawer.visibility = View.GONE
+        btnChannels.visibility = View.VISIBLE
+        enableImmersiveFullScreen()
     }
 
     private fun playStream(title: String, streamUrl: String) {
