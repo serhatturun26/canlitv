@@ -4,8 +4,13 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ListView
+import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
@@ -25,7 +30,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private var player: ExoPlayer? = null
     private lateinit var playerView: PlayerView
-    private var isZoomedToFill = false
+    private lateinit var channelDrawer: LinearLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -45,35 +50,87 @@ class PlayerActivity : AppCompatActivity() {
             useController = true
         }
 
-        val btnExpand = Button(this).apply {
-            text = "⛶ Büyüt"
+        val channelNames = intent.getStringArrayListExtra("CHANNEL_NAMES") ?: arrayListOf()
+        val channelUrls = intent.getStringArrayListExtra("CHANNEL_URLS") ?: arrayListOf()
+        val initialTitle = intent.getStringExtra("TITLE") ?: "Yayın"
+        val initialUrl = intent.getStringExtra("STREAM_URL")?.trim().orEmpty()
+
+        val btnChannels = Button(this).apply {
+            text = "☰ Kanallar"
             setTextColor(Color.WHITE)
             setBackgroundColor(Color.parseColor("#99222342"))
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP or Gravity.END
+                Gravity.TOP or Gravity.START
             ).apply {
-                topMargin = 28
-                rightMargin = 28
+                topMargin = 24
+                leftMargin = 24
             }
             setOnClickListener {
-                toggleFillScreen(this)
+                channelDrawer.visibility =
+                    if (channelDrawer.visibility == View.VISIBLE) View.GONE else View.VISIBLE
             }
         }
 
+        channelDrawer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#E61A1B36"))
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(
+                540,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                Gravity.START
+            )
+            setPadding(16, 20, 16, 20)
+        }
+
+        val drawerHeader = TextView(this).apply {
+            text = "Kanal Listesi (${channelNames.size})"
+            setTextColor(Color.parseColor("#E8D8B5"))
+            textSize = 16f
+            setPadding(8, 8, 8, 12)
+        }
+
+        val listView = ListView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.MATCH_PARENT
+            )
+            val displayList = if (channelNames.isNotEmpty()) channelNames else listOf(initialTitle)
+            adapter = ArrayAdapter(
+                this@PlayerActivity,
+                android.R.layout.simple_list_item_1,
+                displayList
+            )
+            setOnItemClickListener { _, _, position, _ ->
+                if (position in channelUrls.indices) {
+                    playStream(channelNames[position], channelUrls[position])
+                    channelDrawer.visibility = View.GONE
+                }
+            }
+        }
+
+        channelDrawer.addView(drawerHeader)
+        channelDrawer.addView(listView)
+
         root.addView(playerView)
-        root.addView(btnExpand)
+        root.addView(btnChannels)
+        root.addView(channelDrawer)
         setContentView(root)
 
-        val title = intent.getStringExtra("TITLE") ?: "Yayın"
-        val streamUrl = intent.getStringExtra("STREAM_URL")?.trim().orEmpty()
-
-        if (streamUrl.isEmpty()) {
-            Toast.makeText(this, "$title: Yayın linki boş", Toast.LENGTH_LONG).show()
+        if (initialUrl.isEmpty()) {
+            Toast.makeText(this, "$initialTitle: Yayın linki boş", Toast.LENGTH_LONG).show()
             finish()
             return
         }
+
+        playStream(initialTitle, initialUrl)
+    }
+
+    private fun playStream(title: String, streamUrl: String) {
+        player?.release()
+        player = null
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(3000, 15000, 1500, 3000)
@@ -94,7 +151,7 @@ class PlayerActivity : AppCompatActivity() {
                     override fun onPlayerError(error: PlaybackException) {
                         Toast.makeText(
                             this@PlayerActivity,
-                            "Açılmadı (${error.errorCodeName}): ${error.message}",
+                            "$title açılamadı (${error.errorCodeName})",
                             Toast.LENGTH_LONG
                         ).show()
                     }
@@ -104,18 +161,6 @@ class PlayerActivity : AppCompatActivity() {
                 exo.prepare()
                 exo.playWhenReady = true
             }
-    }
-
-    private fun toggleFillScreen(button: Button) {
-        isZoomedToFill = !isZoomedToFill
-        if (isZoomedToFill) {
-            playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-            button.text = "⛶ Sığdır"
-        } else {
-            playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-            button.text = "⛶ Büyüt"
-        }
-        enableImmersiveFullScreen()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
