@@ -17,7 +17,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="IPTV PLAYER"
+            android:text="CanliTV"
             android:textColor="#FFFFFF"
             android:textSize="20sp"
             android:textStyle="bold" />
@@ -26,7 +26,6 @@
             android:id="@+id/btnConfig"
             android:layout_width="wrap_content"
             android:layout_height="40dp"
-            android:background="#393B63"
             android:paddingHorizontal="14dp"
             android:text="Xtream / M3U8"
             android:textColor="#FFFFFF" />
@@ -44,10 +43,8 @@
             android:layout_height="42dp"
             android:layout_marginEnd="6dp"
             android:layout_weight="1"
-            android:background="#E8D8B5"
             android:text="Kanallar"
-            android:textColor="#1A1B36"
-            android:textStyle="bold" />
+            android:textColor="#FFFFFF" />
 
         <Button
             android:id="@+id/btnTabVod"
@@ -55,7 +52,6 @@
             android:layout_height="42dp"
             android:layout_marginHorizontal="6dp"
             android:layout_weight="1"
-            android:background="#393B63"
             android:text="Filmler"
             android:textColor="#FFFFFF" />
 
@@ -65,7 +61,6 @@
             android:layout_height="42dp"
             android:layout_marginStart="6dp"
             android:layout_weight="1"
-            android:background="#393B63"
             android:text="Diziler"
             android:textColor="#FFFFFF" />
     </LinearLayout>
