@@ -1,5 +1,6 @@
 package com.example.simpleottplayer
 
+import android.content.Context
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.View
@@ -36,7 +37,7 @@ class MainActivity : AppCompatActivity() {
     private val favorites = mutableSetOf<String>()
     private var currentChannel: ChannelItem? = null
 
-    private val channels = mutableListOf(
+    private val defaultChannels = listOf(
         ChannelItem(
             name = "Sample HLS Stream 1",
             streamUrl = "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8",
@@ -49,6 +50,8 @@ class MainActivity : AppCompatActivity() {
         )
     )
 
+    private val channels = mutableListOf<ChannelItem>()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
@@ -58,8 +61,78 @@ class MainActivity : AppCompatActivity() {
         initPlayers()
         setupButtons()
         setupChannelList()
+        restoreSavedSessionOrDefaults(savedInstanceState)
+    }
 
-        channels.firstOrNull()?.let { playChannel(it) }
+    private fun restoreSavedSessionOrDefaults(savedInstanceState: Bundle?) {
+        val prefs = getSharedPreferences("ott_session_prefs", Context.MODE_PRIVATE)
+        useVlc = prefs.getBoolean("use_vlc", false)
+        binding.btnSwitchPlayer.text = if (useVlc) "Player: VLC" else "Player: Exo"
+        binding.playerView.visibility = if (useVlc) View.GONE else View.VISIBLE
+        binding.vlcVideoLayout.visibility = if (useVlc) View.VISIBLE else View.GONE
+
+        val savedFavs = prefs.getStringSet("favorites", emptySet()).orEmpty()
+        favorites.clear()
+        favorites.addAll(savedFavs)
+
+        val savedStreamUrl = savedInstanceState?.getString("current_stream_url")
+            ?: prefs.getString("current_stream_url", null)
+
+        val backupResult = BackupManager.importBackup(this)
+        if (backupResult.isSuccess) {
+            val restored = backupResult.getOrThrow()
+            if (restored.channels.isNotEmpty()) {
+                channels.clear()
+                channels.addAll(restored.channels)
+                favorites.addAll(restored.favorites)
+                syncFavoritesState()
+                binding.rvChannels.adapter?.notifyDataSetChanged()
+                val target = channels.firstOrNull { it.streamUrl == savedStreamUrl } ?: channels.first()
+                playChannel(target, persistSelection = false)
+                return
+            }
+        }
+
+        val lastM3uUrl = prefs.getString("last_m3u_url", null)
+        val xtreamHost = prefs.getString("xtream_host", null)
+        val xtreamUser = prefs.getString("xtream_user", null)
+        val xtreamPass = prefs.getString("xtream_pass", null)
+
+        channels.clear()
+        channels.addAll(defaultChannels.map { it.copy() })
+        syncFavoritesState()
+        binding.rvChannels.adapter?.notifyDataSetChanged()
+
+        val initial = channels.firstOrNull { it.streamUrl == savedStreamUrl } ?: channels.firstOrNull()
+        initial?.let { playChannel(it, persistSelection = false) }
+
+        if (!xtreamHost.isNullOrBlank() && !xtreamUser.isNullOrBlank()) {
+            loadXtreamLiveChannels(
+                XtreamConfig(
+                    hostUrl = xtreamHost,
+                    username = xtreamUser,
+                    password = xtreamPass.orEmpty()
+                ),
+                preferredStreamUrl = savedStreamUrl
+            )
+        } else if (!lastM3uUrl.isNullOrBlank()) {
+            loadM3uFromUrl(lastM3uUrl, preferredStreamUrl = savedStreamUrl)
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("current_stream_url", currentChannel?.streamUrl)
+        persistSessionState()
+    }
+
+    private fun persistSessionState() {
+        val prefs = getSharedPreferences("ott_session_prefs", Context.MODE_PRIVATE)
+        prefs.edit()
+            .putBoolean("use_vlc", useVlc)
+            .putStringSet("favorites", favorites.toSet())
+            .putString("current_stream_url", currentChannel?.streamUrl)
+            .apply()
     }
 
     private fun initPlayers() {
@@ -81,7 +154,8 @@ class MainActivity : AppCompatActivity() {
             binding.btnSwitchPlayer.text = if (useVlc) "Player: VLC" else "Player: Exo"
             binding.playerView.visibility = if (useVlc) View.GONE else View.VISIBLE
             binding.vlcVideoLayout.visibility = if (useVlc) View.VISIBLE else View.GONE
-            currentChannel?.let { playChannel(it) }
+            persistSessionState()
+            currentChannel?.let { playChannel(it, persistSelection = false) }
         }
 
         binding.btnDvr.setOnClickListener { toggleCurrentChannelRecording() }
@@ -90,8 +164,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showM3uDialog() {
+        val prefs = getSharedPreferences("ott_session_prefs", Context.MODE_PRIVATE)
         val input = EditText(this).apply {
             hint = "https://ornek-adres.com/liste.m3u8"
+            setText(prefs.getString("last_m3u_url", ""))
         }
 
         AlertDialog.Builder(this)
@@ -108,13 +184,23 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showXtreamDialog() {
+        val prefs = getSharedPreferences("ott_session_prefs", Context.MODE_PRIVATE)
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(40, 20, 40, 10)
         }
-        val hostInput = EditText(this).apply { hint = "Host (örn: http://panel:8080)" }
-        val userInput = EditText(this).apply { hint = "Kullanıcı Adı" }
-        val passInput = EditText(this).apply { hint = "Şifre" }
+        val hostInput = EditText(this).apply {
+            hint = "Host (örn: http://panel:8080)"
+            setText(prefs.getString("xtream_host", ""))
+        }
+        val userInput = EditText(this).apply {
+            hint = "Kullanıcı Adı"
+            setText(prefs.getString("xtream_user", ""))
+        }
+        val passInput = EditText(this).apply {
+            hint = "Şifre"
+            setText(prefs.getString("xtream_pass", ""))
+        }
 
         container.addView(hostInput)
         container.addView(userInput)
@@ -137,7 +223,15 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun loadM3uFromUrl(m3uUrl: String) {
+    private fun loadM3uFromUrl(m3uUrl: String, preferredStreamUrl: String? = null) {
+        getSharedPreferences("ott_session_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putString("last_m3u_url", m3uUrl)
+            .remove("xtream_host")
+            .remove("xtream_user")
+            .remove("xtream_pass")
+            .apply()
+
         binding.tvCurrentChannel.text = "M3U listesi yükleniyor..."
         lifecycleScope.launch {
             try {
@@ -147,8 +241,10 @@ class MainActivity : AppCompatActivity() {
                     channels.clear()
                     channels.addAll(parsed)
                     syncFavoritesState()
+                    BackupManager.exportBackup(this@MainActivity, channels, favorites)
                     binding.rvChannels.adapter?.notifyDataSetChanged()
-                    playChannel(channels.first())
+                    val target = channels.firstOrNull { it.streamUrl == preferredStreamUrl } ?: channels.first()
+                    playChannel(target)
                 } else {
                     binding.tvCurrentChannel.text = "M3U listesinde kanal bulunamadı."
                 }
@@ -158,9 +254,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun playChannel(channel: ChannelItem) {
+    private fun playChannel(channel: ChannelItem, persistSelection: Boolean = true) {
         currentChannel = channel
         binding.tvCurrentChannel.text = "${channel.name} (${channel.group})"
+        if (persistSelection) {
+            persistSessionState()
+        }
 
         if (useVlc) {
             exoPlayer?.pause()
@@ -190,11 +289,21 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     favorites.remove(channel.streamUrl)
                 }
+                persistSessionState()
+                BackupManager.exportBackup(this, channels, favorites)
             }
         )
     }
 
-    fun loadXtreamLiveChannels(config: XtreamConfig) {
+    fun loadXtreamLiveChannels(config: XtreamConfig, preferredStreamUrl: String? = null) {
+        getSharedPreferences("ott_session_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putString("xtream_host", config.hostUrl)
+            .putString("xtream_user", config.username)
+            .putString("xtream_pass", config.password)
+            .remove("last_m3u_url")
+            .apply()
+
         binding.tvCurrentChannel.text = "Xtream kanalları çekiliyor..."
         lifecycleScope.launch {
             XtreamClient.fetchLiveChannels(config)
@@ -203,8 +312,10 @@ class MainActivity : AppCompatActivity() {
                         channels.clear()
                         channels.addAll(fetched)
                         syncFavoritesState()
+                        BackupManager.exportBackup(this@MainActivity, channels, favorites)
                         binding.rvChannels.adapter?.notifyDataSetChanged()
-                        playChannel(channels.first())
+                        val target = channels.firstOrNull { it.streamUrl == preferredStreamUrl } ?: channels.first()
+                        playChannel(target)
                     } else {
                         binding.tvCurrentChannel.text = "Xtream kanal listesi boş geldi."
                     }
@@ -317,6 +428,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        persistSessionState()
         exoPlayer?.pause()
         vlcManager?.pause()
     }
