@@ -11,6 +11,7 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.EditText
 import android.widget.LinearLayout
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
@@ -69,8 +70,26 @@ class MainActivity : AppCompatActivity() {
         initPlayers()
         setupButtons()
         setupChannelList()
+        setupBackNavigation()
         applyOrientationLayout(resources.configuration.orientation)
         restoreSavedSession(savedInstanceState)
+        binding.btnTabLive.requestFocus()
+    }
+
+    private fun setupBackNavigation() {
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (activeCategory != null) {
+                    activeCategory = null
+                    updateTabVisuals()
+                    refreshVisibleList()
+                    binding.btnCategory.requestFocus()
+                } else {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                }
+            }
+        })
     }
 
     private fun keepScreenAwake(awake: Boolean) {
@@ -101,7 +120,7 @@ class MainActivity : AppCompatActivity() {
             )
         } else {
             binding.topBar.visibility = View.VISIBLE
-            binding.infoCard.visibility = ViewGroup.VISIBLE
+            binding.infoCard.visibility = View.VISIBLE
             binding.modeTabs.visibility = View.VISIBLE
             binding.rvChannels.visibility = View.VISIBLE
             val heightPx = (220 * resources.displayMetrics.density).toInt()
