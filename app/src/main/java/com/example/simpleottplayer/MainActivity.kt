@@ -93,7 +93,7 @@ class MainActivity : AppCompatActivity() {
     private fun restoreSavedSessionOrDefaults(savedInstanceState: Bundle?) {
         val prefs = getSharedPreferences("ott_session_prefs", Context.MODE_PRIVATE)
         useVlc = prefs.getBoolean("use_vlc", false)
-        binding.btnSwitchPlayer.text = if (useVlc) "Player: VLC" else "Player: Exo"
+        updatePlayerButtonText()
         binding.playerView.visibility = if (useVlc) View.GONE else View.VISIBLE
         binding.vlcVideoLayout.visibility = if (useVlc) View.VISIBLE else View.GONE
 
@@ -138,6 +138,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun updatePlayerButtonText() {
+        binding.btnSwitchPlayer.text = if (useVlc) "Player: VLC" else "Player: Exo"
+    }
+
     private fun getTabSourceList(tab: SectionTab): List<ChannelItem> = when (tab) {
         SectionTab.LIVE -> liveChannels
         SectionTab.VOD -> vodItems
@@ -170,6 +174,43 @@ class MainActivity : AppCompatActivity() {
             }
         )
         binding.rvChannels.adapter?.notifyDataSetChanged()
+    }
+
+    private fun showAddPlaylistDialog() {
+        val options = arrayOf("M3U / M3U8 URL Ekle", "Xtream Codes Giriş")
+        AlertDialog.Builder(this)
+            .setTitle("Oynatma Listesi Ekle")
+            .setItems(options) { _, which ->
+                if (which == 0) showM3uDialog() else showXtreamDialog()
+            }
+            .setNegativeButton("İptal", null)
+            .show()
+    }
+
+    private fun showMoreMenuDialog() {
+        val dvrLabel = if (dvrRecorder.isCurrentlyRecording()) "DVR Kaydı Durdur" else "DVR Kayıt Başlat"
+        val options = arrayOf(
+            "EPG (XMLTV) URL Yükle",
+            "Catchup (Geçmiş Yayınlar)",
+            "Sıradaki Program Hatırlatıcısı",
+            dvrLabel,
+            "Yedek Al",
+            "Yedek Geri Yükle"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Seçenekler")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> showEpgDialog()
+                    1 -> showCatchupDialog()
+                    2 -> scheduleNextProgramReminder()
+                    3 -> toggleCurrentChannelRecording()
+                    4 -> backupChannelsAndFavorites()
+                    5 -> restoreChannelsAndFavorites()
+                }
+            }
+            .setNegativeButton("Kapat", null)
+            .show()
     }
 
     private fun showCategoryDialog() {
@@ -295,36 +336,33 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupButtons() {
-        binding.btnLoadM3u.setOnClickListener { showM3uDialog() }
-        binding.btnLoadXtream.setOnClickListener { showXtreamDialog() }
+        binding.btnAddPlaylist.setOnClickListener { showAddPlaylistDialog() }
+        binding.btnMoreMenu.setOnClickListener { showMoreMenuDialog() }
         binding.btnTabLive.setOnClickListener { switchTab(SectionTab.LIVE) }
         binding.btnTabVod.setOnClickListener { switchTab(SectionTab.VOD) }
         binding.btnTabSeries.setOnClickListener { switchTab(SectionTab.SERIES) }
+        binding.btnTabFav.setOnClickListener { switchTab(SectionTab.FAV) }
         binding.btnCategory.setOnClickListener { showCategoryDialog() }
         binding.btnFilter.setOnClickListener { showSearchDialog() }
-        binding.btnLoadEpg.setOnClickListener { showEpgDialog() }
-        binding.btnCatchup.setOnClickListener { showCatchupDialog() }
-        binding.btnRemind.setOnClickListener { scheduleNextProgramReminder() }
         binding.btnFullscreen.setOnClickListener { toggleFullscreen() }
 
         binding.btnSwitchPlayer.setOnClickListener {
             useVlc = !useVlc
-            binding.btnSwitchPlayer.text = if (useVlc) "Player: VLC" else "Player: Exo"
+            updatePlayerButtonText()
             binding.playerView.visibility = if (useVlc) View.GONE else View.VISIBLE
             binding.vlcVideoLayout.visibility = if (useVlc) View.VISIBLE else View.GONE
             persistSessionState()
             currentChannel?.let { playChannel(it, persistSelection = false) }
         }
-
-        binding.btnDvr.setOnClickListener { toggleCurrentChannelRecording() }
-        binding.btnBackup.setOnClickListener { backupChannelsAndFavorites() }
-        binding.btnRestore.setOnClickListener { restoreChannelsAndFavorites() }
     }
 
     private fun toggleFullscreen() {
         isFullscreen = !isFullscreen
         if (isFullscreen) {
-            binding.topInfoPanel.visibility = View.GONE
+            binding.topBar.visibility = View.GONE
+            binding.infoCard.visibility = View.GONE
+            binding.modeTabs.visibility = View.GONE
+            binding.subToolbar.visibility = View.GONE
             binding.rvChannels.visibility = View.GONE
             binding.playerContainer.layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -333,9 +371,12 @@ class MainActivity : AppCompatActivity() {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             binding.btnFullscreen.text = "Küçült"
         } else {
-            binding.topInfoPanel.visibility = View.VISIBLE
+            binding.topBar.visibility = View.VISIBLE
+            binding.infoCard.visibility = View.VISIBLE
+            binding.modeTabs.visibility = View.VISIBLE
+            binding.subToolbar.visibility = View.VISIBLE
             binding.rvChannels.visibility = View.VISIBLE
-            val heightPx = (220 * resources.displayMetrics.density).toInt()
+            val heightPx = (215 * resources.displayMetrics.density).toInt()
             binding.playerContainer.layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 heightPx
@@ -352,15 +393,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         AlertDialog.Builder(this)
-            .setTitle("Arama ve Favoriler")
+            .setTitle("Ara")
             .setView(searchInput)
             .setPositiveButton("Ara") { _, _ ->
                 activeQuery = searchInput.text.toString()
                 refreshVisibleList()
-            }
-            .setNeutralButton("Favoriler") { _, _ ->
-                activeQuery = searchInput.text.toString()
-                switchTab(SectionTab.FAV)
             }
             .setNegativeButton("Temizle") { _, _ ->
                 activeQuery = ""
@@ -741,7 +778,6 @@ class MainActivity : AppCompatActivity() {
     fun toggleCurrentChannelRecording() {
         if (dvrRecorder.isCurrentlyRecording()) {
             dvrRecorder.stopRecording()
-            binding.btnDvr.text = "DVR Kayıt"
             binding.tvCurrentChannel.text = "Kayıt durduruldu: ${dvrRecorder.activeFilePath.orEmpty()}"
             return
         }
@@ -757,19 +793,16 @@ class MainActivity : AppCompatActivity() {
             channelName = active.name,
             onStarted = { file ->
                 runOnUiThread {
-                    binding.btnDvr.text = "Kaydı Durdur"
                     binding.tvCurrentChannel.text = "Kayıt başladı: ${file.name}"
                 }
             },
             onError = { message ->
                 runOnUiThread {
-                    binding.btnDvr.text = "DVR Kayıt"
                     binding.tvCurrentChannel.text = message
                 }
             },
             onStopped = { file ->
                 runOnUiThread {
-                    binding.btnDvr.text = "DVR Kayıt"
                     if (file != null) {
                         binding.tvCurrentChannel.text = "Kayıt tamamlandı: ${file.name}"
                     }
