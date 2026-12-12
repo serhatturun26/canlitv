@@ -1,14 +1,19 @@
 package com.example.iptvplayer
 
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.os.Bundle
+import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
@@ -18,6 +23,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.example.iptvplayer.network.StreamItem
 import com.example.iptvplayer.network.XtreamClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -43,6 +49,12 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableImmersiveFullScreen()
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                showExitConfirmDialog()
+            }
+        })
 
         try {
             setContentView(R.layout.activity_main)
@@ -86,6 +98,17 @@ class MainActivity : AppCompatActivity() {
                 .setPositiveButton("Tamam", null)
                 .show()
         }
+    }
+
+    private fun showExitConfirmDialog() {
+        AlertDialog.Builder(this)
+            .setTitle("Çıkış")
+            .setMessage("Programdan çıkmak istiyor musunuz?")
+            .setPositiveButton("Evet") { _, _ ->
+                finishAffinity()
+            }
+            .setNegativeButton("Hayır", null)
+            .show()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -217,7 +240,11 @@ class MainActivity : AppCompatActivity() {
                     pairs.add(item.name to url)
                     val tag = if (currentTab == "live") "M3U8" else (item.container_extension ?: "VOD").uppercase()
                     UiTile(item.name, tag, url) {
-                        openPlayer(item.name, url, pairs, currentTab)
+                        if (currentTab == "vod") {
+                            showMovieDetailDialog(item, url, pairs)
+                        } else {
+                            openPlayer(item.name, url, pairs, currentTab)
+                        }
                     }
                 }
                 activeChannelPairs = pairs
@@ -227,6 +254,82 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this@MainActivity, "Yayın listesi alınamadı: ${e.message}", Toast.LENGTH_LONG).show()
             }
         }
+    }
+
+    private fun showMovieDetailDialog(
+        item: StreamItem,
+        url: String,
+        channels: List<Pair<String, String>>
+    ) {
+        val scroll = ScrollView(this)
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(28, 24, 28, 20)
+            gravity = Gravity.TOP
+        }
+
+        val posterView = ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(220, 320).apply { rightMargin = 20 }
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            setBackgroundColor(Color.parseColor("#282A4A"))
+        }
+
+        val infoCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        val metaParts = mutableListOf<String>()
+        if (!item.release_date.isNullOrBlank()) metaParts.add("Yıl: ${item.release_date}")
+        if (!item.rating.isNullOrBlank()) metaParts.add("Puan: ${item.rating}")
+        val metaText = if (metaParts.isNotEmpty()) metaParts.joinToString("  •  ") else "Bilgi mevcut değil"
+
+        val tvMeta = TextView(this).apply {
+            text = metaText
+            setTextColor(Color.parseColor("#E8D8B5"))
+            textSize = 13f
+            setPadding(0, 0, 0, 10)
+        }
+
+        val plotText = item.plot?.trim().orEmpty().ifEmpty {
+            "Bu film için özet/açıklama bilgisi sağlayıcı tarafından eklenmemiş."
+        }
+
+        val tvPlot = TextView(this).apply {
+            text = plotText
+            setTextColor(Color.WHITE)
+            textSize = 14f
+        }
+
+        infoCol.addView(tvMeta)
+        infoCol.addView(tvPlot)
+
+        container.addView(posterView)
+        container.addView(infoCol)
+        scroll.addView(container)
+
+        val posterUrl = XtreamClient.resolveImageUrl(host, item.stream_icon)
+        if (!posterUrl.isNullOrBlank()) {
+            lifecycleScope.launch {
+                val bmp = withContext(Dispatchers.IO) {
+                    try {
+                        URL(posterUrl).openStream().use { BitmapFactory.decodeStream(it) }
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+                if (bmp != null) posterView.setImageBitmap(bmp)
+            }
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle(item.name)
+            .setView(scroll)
+            .setPositiveButton("▶ İzle") { _, _ ->
+                openPlayer(item.name, url, channels, "vod")
+            }
+            .setNegativeButton("Kapat", null)
+            .show()
     }
 
     private fun loadDirectM3u(url: String) {
