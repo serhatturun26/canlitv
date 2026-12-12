@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.EditText
 import android.widget.LinearLayout
 import androidx.appcompat.app.AlertDialog
@@ -64,11 +65,22 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        keepScreenAwake(true)
         initPlayers()
         setupButtons()
         setupChannelList()
         applyOrientationLayout(resources.configuration.orientation)
         restoreSavedSession(savedInstanceState)
+    }
+
+    private fun keepScreenAwake(awake: Boolean) {
+        if (awake) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        binding.playerView.keepScreenOn = awake
+        binding.vlcVideoLayout.keepScreenOn = awake
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -89,7 +101,7 @@ class MainActivity : AppCompatActivity() {
             )
         } else {
             binding.topBar.visibility = View.VISIBLE
-            binding.infoCard.visibility = View.VISIBLE
+            binding.infoCard.visibility = ViewGroup.VISIBLE
             binding.modeTabs.visibility = View.VISIBLE
             binding.rvChannels.visibility = View.VISIBLE
             val heightPx = (220 * resources.displayMetrics.density).toInt()
@@ -240,11 +252,13 @@ class MainActivity : AppCompatActivity() {
     private fun initPlayers() {
         exoPlayer = ExoPlayer.Builder(this).build().also { exo ->
             binding.playerView.player = exo
+            binding.playerView.keepScreenOn = true
         }
 
         vlcManager = VlcPlayerManager(this).also { vlc ->
             vlc.attachView(binding.vlcVideoLayout)
         }
+        binding.vlcVideoLayout.keepScreenOn = true
     }
 
     private fun setupButtons() {
@@ -389,6 +403,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
+        keepScreenAwake(true)
         currentChannel = channel
         binding.tvCurrentChannel.text = "${channel.name} (${channel.group})"
         if (persistSelection) {
@@ -542,6 +557,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        keepScreenAwake(false)
         exoPlayer?.release()
         exoPlayer = null
         vlcManager?.release()
