@@ -27,6 +27,18 @@ data class StreamItem(
     val release_date: String? = null
 )
 
+data class SeriesEpisodeItem(
+    val id: String? = null,
+    val title: String? = null,
+    val season: Int? = null,
+    val episode_num: Int? = null,
+    val container_extension: String? = null
+)
+
+data class SeriesInfoResponse(
+    val episodes: Map<String, List<SeriesEpisodeItem>>? = null
+)
+
 interface XtreamService {
     @GET("player_api.php")
     suspend fun getCategories(
@@ -42,6 +54,14 @@ interface XtreamService {
         @Query("action") action: String,
         @Query("category_id") categoryId: String
     ): List<StreamItem>
+
+    @GET("player_api.php")
+    suspend fun getSeriesInfo(
+        @Query("username") username: String,
+        @Query("password") password: String,
+        @Query("action") action: String = "get_series_info",
+        @Query("series_id") seriesId: Int
+    ): SeriesInfoResponse
 }
 
 object XtreamClient {
@@ -102,6 +122,12 @@ object XtreamClient {
         val clean = normalizeHost(host)
         val cleanExt = ext.trim().removePrefix(".").ifEmpty { "mp4" }
         return "$clean/movie/${user.trim()}/${pass.trim()}/$streamId.$cleanExt"
+    }
+
+    fun seriesEpisodeUrl(host: String, user: String, pass: String, episodeId: String, ext: String): String {
+        val clean = normalizeHost(host)
+        val cleanExt = ext.trim().removePrefix(".").ifEmpty { "mp4" }
+        return "$clean/series/${user.trim()}/${pass.trim()}/${episodeId.trim()}.$cleanExt"
     }
 
     fun parseM3u(raw: String): List<Pair<String, String>> {
