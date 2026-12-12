@@ -8,7 +8,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 data class XtreamConfig(
-    val hostUrl: String,   // Örn: http://panel-adresi.com:8080
+    val hostUrl: String,
     val username: String,
     val password: String
 ) {
@@ -24,11 +24,17 @@ data class XtreamConfig(
     fun buildSeriesUrl(): String =
         "$cleanBaseUrl/player_api.php?username=$username&password=$password&action=get_series"
 
+    fun buildSeriesInfoUrl(seriesId: Int): String =
+        "$cleanBaseUrl/player_api.php?username=$username&password=$password&action=get_series_info&series_id=$seriesId"
+
     fun buildLiveStreamUrl(streamId: Int, extension: String = "ts"): String =
         "$cleanBaseUrl/live/$username/$password/$streamId.$extension"
 
     fun buildVodStreamUrl(streamId: Int, containerExtension: String = "mp4"): String =
         "$cleanBaseUrl/movie/$username/$password/$streamId.$containerExtension"
+
+    fun buildSeriesStreamUrl(streamId: Int, containerExtension: String = "mp4"): String =
+        "$cleanBaseUrl/series/$username/$password/$streamId.$containerExtension"
 }
 
 object XtreamClient {
@@ -81,6 +87,34 @@ object XtreamClient {
                         ChannelItem(
                             name = name,
                             streamUrl = config.buildVodStreamUrl(streamId, ext),
+                            group = groupLabel
+                        )
+                    )
+                }
+                list
+            }
+        }
+
+    suspend fun fetchSeriesItems(config: XtreamConfig): Result<List<ChannelItem>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val jsonText = httpGet(config.buildSeriesUrl())
+                val array = JSONArray(jsonText)
+                val list = mutableListOf<ChannelItem>()
+
+                for (i in 0 until array.length()) {
+                    val obj: JSONObject = array.optJSONObject(i) ?: continue
+                    val seriesId = obj.optInt("series_id", -1)
+                    if (seriesId <= 0) continue
+
+                    val name = obj.optString("name", "İsimsiz Dizi").ifBlank { "İsimsiz Dizi" }
+                    val rating = obj.optString("rating", "").trim()
+                    val groupLabel = if (rating.isNotEmpty()) "Dizi (IMDb: $rating)" else "Dizi"
+
+                    list.add(
+                        ChannelItem(
+                            name = name,
+                            streamUrl = config.buildSeriesInfoUrl(seriesId),
                             group = groupLabel
                         )
                     )
