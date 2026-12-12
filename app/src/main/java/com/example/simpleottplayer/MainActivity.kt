@@ -456,4 +456,302 @@ class MainActivity : AppCompatActivity() {
                     binding.tvCurrentChannel.text = "M3U listesinde kanal bulunamadı."
                 }
             } catch (e: Exception) {
-                binding.
+                binding.tvCurrentChannel.text = "M3U yükleme hatası: ${e.message}"
+            }
+        }
+    }
+
+    private fun playChannel(channel: ChannelItem, persistSelection: Boolean = true) {
+        if (channel.streamUrl.contains("action=get_series_info")) {
+            openSeriesEpisodes(channel)
+            return
+        }
+
+        currentChannel = channel
+        binding.tvCurrentChannel.text = "${channel.name} (${channel.group})"
+        updateEpgDisplay(channel)
+        if (persistSelection) {
+            persistSessionState()
+        }
+
+        if (useVlc) {
+            exoPlayer?.pause()
+            vlcManager?.play(channel.streamUrl)
+        } else {
+            vlcManager?.pause()
+            val mediaItem = MediaItem.fromUri(channel.streamUrl)
+            exoPlayer?.apply {
+                setMediaItem(mediaItem)
+                prepare()
+                playWhenReady = true
+            }
+        }
+    }
+
+    private fun openSeriesEpisodes(seriesItem: ChannelItem) {
+        binding.tvCurrentChannel.text = "Bölümler yükleniyor: ${seriesItem.name}"
+        lifecycleScope.launch {
+            try {
+                val episodes = withContext(Dispatchers.IO) {
+                    val conn = (URL(seriesItem.streamUrl).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 10_000
+                        readTimeout = 15_000
+                    }
+                    val jsonStr = conn.inputStream.bufferedReader().use { it.readText() }
+                    conn.disconnect()
+
+                    val prefs = getSharedPreferences("ott_session_prefs", Context.MODE_PRIVATE)
+                    val host = prefs.getString("xtream_host", "").orEmpty().trim().removeSuffix("/")
+                    val user = prefs.getString("xtream_user", "").orEmpty().trim()
+                    val pass = prefs.getString("xtream_pass", "").orEmpty().trim()
+
+                    val root = JSONObject(jsonStr)
+                    val episodesObj = root.optJSONObject("episodes") ?: JSONObject()
+                    val result = mutableListOf<EpisodeOption>()
+
+                    val seasonKeys = episodesObj.keys()
+                    while (seasonKeys.hasNext()) {
+                        val seasonKey = seasonKeys.next()
+                        val epArray = episodesObj.optJSONArray(seasonKey) ?: continue
+                        for (i in 0 until epArray.length()) {
+                            val epObj = epArray.optJSONObject(i) ?: continue
+                            val epId = epObj.optString("id", "").trim()
+                            if (epId.isEmpty()) continue
+                            val ext = epObj.optString("container_extension", "mp4").ifBlank { "mp4" }
+                            val epTitle = epObj.optString("title", "Bölüm ${i + 1}").ifBlank { "Bölüm ${i + 1}" }
+                            val epUrl = "$host/series/$user/$pass/$epId.$ext"
+                            result.add(EpisodeOption("S$seasonKey - $epTitle", epUrl))
+                        }
+                    }
+                    result
+                }
+
+                if (episodes.isEmpty()) {
+                    binding.tvCurrentChannel.text = "Bu dizi için bölüm bulunamadı."
+                    return@launch
+                }
+
+                val labels = episodes.map { it.title }.toTypedArray()
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle(seriesItem.name)
+                    .setItems(labels) { _, which ->
+                        val chosen = episodes[which]
+                        playChannel(
+                            ChannelItem(
+                                name = "${seriesItem.name} (${chosen.title})",
+                                streamUrl = chosen.streamUrl,
+                                group = seriesItem.group
+                            )
+                        )
+                    }
+                    .setNegativeButton("Kapat", null)
+                    .show()
+            } catch (e: Exception) {
+                binding.tvCurrentChannel.text = "Dizi bölümleri hatası: ${e.message}"
+            }
+        }
+    }
+
+    private fun setupChannelList() {
+        binding.rvChannels.isFocusable = true
+        binding.rvChannels.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        binding.rvChannels.layoutManager = LinearLayoutManager(this)
+        binding.rvChannels.adapter = ChannelAdapter(
+            items = visibleChannels,
+            onClick = { channel -> playChannel(channel) },
+            onFavoriteToggle = { channel ->
+                channel.isFavorite = !channel.isFavorite
+                if (channel.isFavorite) {
+                    favorites.add(channel.streamUrl)
+                } else {
+                    favorites.remove(channel.streamUrl)
+                }
+                persistSessionState()
+                BackupManager.exportBackup(this, allChannels, favorites)
+            }
+        )
+    }
+
+    fun loadXtreamLiveChannels(config: XtreamConfig, preferredStreamUrl: String? = null) {
+        saveXtreamPrefs(config)
+        binding.tvCurrentChannel.text = "Xtream kanalları çekiliyor..."
+        lifecycleScope.launch {
+            XtreamClient.fetchLiveChannels(config)
+                .onSuccess { fetched ->
+                    if (fetched.isNotEmpty()) {
+                        replaceAllChannels(fetched)
+                        BackupManager.exportBackup(this@MainActivity, allChannels, favorites)
+                        val target = allChannels.firstOrNull { it.streamUrl == preferredStreamUrl } ?: allChannels.first()
+                        playChannel(target)
+                    } else {
+                        binding.tvCurrentChannel.text = "Xtream kanal listesi boş geldi."
+                    }
+                }
+                .onFailure { err ->
+                    binding.tvCurrentChannel.text = "Xtream bağlantı hatası: ${err.message}"
+                }
+        }
+    }
+
+    fun loadXtreamVod(config: XtreamConfig) {
+        saveXtreamPrefs(config)
+        binding.tvCurrentChannel.text = "Xtream filmleri çekiliyor..."
+        lifecycleScope.launch {
+            XtreamClient.fetchVodItems(config)
+                .onSuccess { fetched ->
+                    if (fetched.isNotEmpty()) {
+                        replaceAllChannels(fetched)
+                        val target = allChannels.first()
+                        playChannel(target)
+                    } else {
+                        binding.tvCurrentChannel.text = "Xtream film listesi boş geldi."
+                    }
+                }
+                .onFailure { err ->
+                    binding.tvCurrentChannel.text = "VOD hatası: ${err.message}"
+                }
+        }
+    }
+
+    fun loadXtreamSeries(config: XtreamConfig) {
+        saveXtreamPrefs(config)
+        binding.tvCurrentChannel.text = "Xtream dizileri çekiliyor..."
+        lifecycleScope.launch {
+            XtreamClient.fetchSeriesItems(config)
+                .onSuccess { fetched ->
+                    if (fetched.isNotEmpty()) {
+                        replaceAllChannels(fetched)
+                        binding.tvCurrentChannel.text = "Dizi seçmek için listeden bir diziye tıkla (${fetched.size} dizi)"
+                    } else {
+                        binding.tvCurrentChannel.text = "Xtream dizi listesi boş geldi."
+                    }
+                }
+                .onFailure { err ->
+                    binding.tvCurrentChannel.text = "Dizi hatası: ${err.message}"
+                }
+        }
+    }
+
+    private fun saveXtreamPrefs(config: XtreamConfig) {
+        getSharedPreferences("ott_session_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putString("xtream_host", config.hostUrl)
+            .putString("xtream_user", config.username)
+            .putString("xtream_pass", config.password)
+            .remove("last_m3u_url")
+            .apply()
+    }
+
+    fun toggleCurrentChannelRecording() {
+        if (dvrRecorder.isCurrentlyRecording()) {
+            dvrRecorder.stopRecording()
+            binding.btnDvr.text = "DVR Kayıt"
+            binding.tvCurrentChannel.text = "Kayıt durduruldu: ${dvrRecorder.activeFilePath.orEmpty()}"
+            return
+        }
+
+        val active = currentChannel
+        if (active == null) {
+            binding.tvCurrentChannel.text = "Kaydedilecek aktif kanal seçili değil."
+            return
+        }
+
+        dvrRecorder.startRecording(
+            streamUrl = active.streamUrl,
+            channelName = active.name,
+            onStarted = { file ->
+                runOnUiThread {
+                    binding.btnDvr.text = "Kaydı Durdur"
+                    binding.tvCurrentChannel.text = "Kayıt başladı: ${file.name}"
+                }
+            },
+            onError = { message ->
+                runOnUiThread {
+                    binding.btnDvr.text = "DVR Kayıt"
+                    binding.tvCurrentChannel.text = message
+                }
+            },
+            onStopped = { file ->
+                runOnUiThread {
+                    binding.btnDvr.text = "DVR Kayıt"
+                    if (file != null) {
+                        binding.tvCurrentChannel.text = "Kayıt tamamlandı: ${file.name}"
+                    }
+                }
+            }
+        )
+    }
+
+    fun backupChannelsAndFavorites() {
+        BackupManager.exportBackup(this, allChannels, favorites)
+            .onSuccess { file ->
+                binding.tvCurrentChannel.text = "Yedek alındı: ${file.name}"
+            }
+            .onFailure { err ->
+                binding.tvCurrentChannel.text = "Yedekleme hatası: ${err.message}"
+            }
+    }
+
+    fun restoreChannelsAndFavorites() {
+        BackupManager.importBackup(this)
+            .onSuccess { restored ->
+                favorites.clear()
+                favorites.addAll(restored.favorites)
+                if (restored.channels.isNotEmpty()) {
+                    replaceAllChannels(restored.channels, restored.favorites)
+                }
+                visibleChannels.firstOrNull()?.let { playChannel(it) }
+                binding.tvCurrentChannel.text = "Yedek geri yüklendi (${allChannels.size} öğe)."
+            }
+            .onFailure { err ->
+                binding.tvCurrentChannel.text = "Geri yükleme hatası: ${err.message}"
+            }
+    }
+
+    private fun syncFavoritesState() {
+        allChannels.forEach { ch ->
+            ch.isFavorite = ch.isFavorite || favorites.contains(ch.streamUrl)
+            if (ch.isFavorite) {
+                favorites.add(ch.streamUrl)
+            }
+        }
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        return when (keyCode) {
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                exoPlayer?.let { exo ->
+                    if (exo.isPlaying) exo.pause() else exo.play()
+                }
+                true
+            }
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                if (binding.rvChannels.hasFocus()) {
+                    super.onKeyDown(keyCode, event)
+                } else {
+                    exoPlayer?.let { exo ->
+                        if (exo.isPlaying) exo.pause() else exo.play()
+                    }
+                    true
+                }
+            }
+            else -> super.onKeyDown(keyCode, event)
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        persistSessionState()
+        exoPlayer?.pause()
+        vlcManager?.pause()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        dvrRecorder.stopRecording()
+        exoPlayer?.release()
+        exoPlayer = null
+        vlcManager?.release()
+        vlcManager = null
+    }
+}
