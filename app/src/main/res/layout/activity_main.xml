@@ -76,6 +76,24 @@
                 android:textSize="12sp" />
 
             <Button
+                android:id="@+id/btnLoadEpg"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginEnd="6dp"
+                android:focusable="true"
+                android:text="EPG"
+                android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/btnRemind"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginEnd="6dp"
+                android:focusable="true"
+                android:text="Hatırlat"
+                android:textSize="12sp" />
+
+            <Button
                 android:id="@+id/btnSwitchPlayer"
                 android:layout_width="wrap_content"
                 android:layout_height="40dp"
@@ -106,6 +124,7 @@
                 android:id="@+id/btnRestore"
                 android:layout_width="wrap_content"
                 android:layout_height="40dp"
+                android:layout_marginEnd="6dp"
                 android:focusable="true"
                 android:text="Geri Yükle"
                 android:textSize="12sp" />
