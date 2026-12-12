@@ -18,6 +18,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 data class ChannelItem(
     val name: String,
@@ -36,6 +39,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var dvrRecorder: DvrRecorder
     private val favorites = mutableSetOf<String>()
     private var currentChannel: ChannelItem? = null
+    private var epgByChannel: Map<String, List<EpgProgram>> = emptyMap()
 
     private val defaultChannels = listOf(
         ChannelItem(
@@ -89,34 +93,38 @@ class MainActivity : AppCompatActivity() {
                 binding.rvChannels.adapter?.notifyDataSetChanged()
                 val target = channels.firstOrNull { it.streamUrl == savedStreamUrl } ?: channels.first()
                 playChannel(target, persistSelection = false)
-                return
+            }
+        } else {
+            val lastM3uUrl = prefs.getString("last_m3u_url", null)
+            val xtreamHost = prefs.getString("xtream_host", null)
+            val xtreamUser = prefs.getString("xtream_user", null)
+            val xtreamPass = prefs.getString("xtream_pass", null)
+
+            channels.clear()
+            channels.addAll(defaultChannels.map { it.copy() })
+            syncFavoritesState()
+            binding.rvChannels.adapter?.notifyDataSetChanged()
+
+            val initial = channels.firstOrNull { it.streamUrl == savedStreamUrl } ?: channels.firstOrNull()
+            initial?.let { playChannel(it, persistSelection = false) }
+
+            if (!xtreamHost.isNullOrBlank() && !xtreamUser.isNullOrBlank()) {
+                loadXtreamLiveChannels(
+                    XtreamConfig(
+                        hostUrl = xtreamHost,
+                        username = xtreamUser,
+                        password = xtreamPass.orEmpty()
+                    ),
+                    preferredStreamUrl = savedStreamUrl
+                )
+            } else if (!lastM3uUrl.isNullOrBlank()) {
+                loadM3uFromUrl(lastM3uUrl, preferredStreamUrl = savedStreamUrl)
             }
         }
 
-        val lastM3uUrl = prefs.getString("last_m3u_url", null)
-        val xtreamHost = prefs.getString("xtream_host", null)
-        val xtreamUser = prefs.getString("xtream_user", null)
-        val xtreamPass = prefs.getString("xtream_pass", null)
-
-        channels.clear()
-        channels.addAll(defaultChannels.map { it.copy() })
-        syncFavoritesState()
-        binding.rvChannels.adapter?.notifyDataSetChanged()
-
-        val initial = channels.firstOrNull { it.streamUrl == savedStreamUrl } ?: channels.firstOrNull()
-        initial?.let { playChannel(it, persistSelection = false) }
-
-        if (!xtreamHost.isNullOrBlank() && !xtreamUser.isNullOrBlank()) {
-            loadXtreamLiveChannels(
-                XtreamConfig(
-                    hostUrl = xtreamHost,
-                    username = xtreamUser,
-                    password = xtreamPass.orEmpty()
-                ),
-                preferredStreamUrl = savedStreamUrl
-            )
-        } else if (!lastM3uUrl.isNullOrBlank()) {
-            loadM3uFromUrl(lastM3uUrl, preferredStreamUrl = savedStreamUrl)
+        val lastEpgUrl = prefs.getString("last_epg_url", null)
+        if (!lastEpgUrl.isNullOrBlank()) {
+            loadEpgFromUrl(lastEpgUrl, savePrefs = false)
         }
     }
 
@@ -148,6 +156,8 @@ class MainActivity : AppCompatActivity() {
     private fun setupButtons() {
         binding.btnLoadM3u.setOnClickListener { showM3uDialog() }
         binding.btnLoadXtream.setOnClickListener { showXtreamDialog() }
+        binding.btnLoadEpg.setOnClickListener { showEpgDialog() }
+        binding.btnRemind.setOnClickListener { scheduleNextProgramReminder() }
 
         binding.btnSwitchPlayer.setOnClickListener {
             useVlc = !useVlc
@@ -161,6 +171,125 @@ class MainActivity : AppCompatActivity() {
         binding.btnDvr.setOnClickListener { toggleCurrentChannelRecording() }
         binding.btnBackup.setOnClickListener { backupChannelsAndFavorites() }
         binding.btnRestore.setOnClickListener { restoreChannelsAndFavorites() }
+    }
+
+    private fun showEpgDialog() {
+        val prefs = getSharedPreferences("ott_session_prefs", Context.MODE_PRIVATE)
+        val input = EditText(this).apply {
+            hint = "https://ornek-adres.com/epg.xml"
+            setText(prefs.getString("last_epg_url", ""))
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle("XMLTV / EPG URL Yükle")
+            .setView(input)
+            .setPositiveButton("Yükle") { _, _ ->
+                val url = input.text.toString().trim()
+                if (url.isNotEmpty()) {
+                    loadEpgFromUrl(url)
+                }
+            }
+            .setNegativeButton("İptal", null)
+            .show()
+    }
+
+    fun loadEpgFromUrl(epgUrl: String, savePrefs: Boolean = true) {
+        if (savePrefs) {
+            getSharedPreferences("ott_session_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putString("last_epg_url", epgUrl)
+                .apply()
+        }
+
+        binding.tvEpgInfo.text = "EPG yükleniyor..."
+        lifecycleScope.launch {
+            try {
+                val xmlText = withContext(Dispatchers.IO) { URL(epgUrl).readText() }
+                val parsed = withContext(Dispatchers.Default) { EpgParser.parseXmltv(xmlText) }
+                epgByChannel = parsed
+                updateEpgDisplay(currentChannel)
+                if (parsed.isEmpty()) {
+                    binding.tvEpgInfo.text = "EPG: Program verisi bulunamadı"
+                }
+            } catch (e: Exception) {
+                binding.tvEpgInfo.text = "EPG hatası: ${e.message}"
+            }
+        }
+    }
+
+    private fun findProgramsForChannel(channel: ChannelItem?): List<EpgProgram> {
+        if (channel == null || epgByChannel.isEmpty()) return emptyList()
+        val exact = epgByChannel[channel.name]
+        if (!exact.isNullOrEmpty()) return exact
+
+        val lowerName = channel.name.lowercase(Locale.US)
+        return epgByChannel.entries.firstOrNull { (key, list) ->
+            list.isNotEmpty() && (
+                key.lowercase(Locale.US).contains(lowerName) ||
+                    lowerName.contains(key.lowercase(Locale.US))
+                )
+        }?.value.orEmpty()
+    }
+
+    private fun updateEpgDisplay(channel: ChannelItem?) {
+        if (epgByChannel.isEmpty()) {
+            binding.tvEpgInfo.text = "EPG: Yayın rehberi yüklenmedi"
+            return
+        }
+        val programs = findProgramsForChannel(channel)
+        if (programs.isEmpty()) {
+            binding.tvEpgInfo.text = "EPG: Bu kanal için kayıt yok"
+            return
+        }
+
+        val now = System.currentTimeMillis()
+        val currentProg = EpgParser.getCurrentProgram(programs, now)
+        val nextProg = programs.firstOrNull { it.startTimeMillis > now }
+        val timeFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+
+        val currentText = currentProg?.let {
+            "Şimdi: ${it.title} (${timeFmt.format(Date(it.startTimeMillis))}-${timeFmt.format(Date(it.stopTimeMillis))})"
+        } ?: "Şimdi: Yayın bilgisi yok"
+
+        val nextText = nextProg?.let {
+            " | Sıradaki: ${it.title} (${timeFmt.format(Date(it.startTimeMillis))})"
+        } ?: ""
+
+        binding.tvEpgInfo.text = "$currentText$nextText"
+    }
+
+    private fun scheduleNextProgramReminder() {
+        val activeChannel = currentChannel
+        if (activeChannel == null) {
+            binding.tvEpgInfo.text = "Hatırlatıcı için önce bir kanal seç."
+            return
+        }
+
+        val programs = findProgramsForChannel(activeChannel)
+        val now = System.currentTimeMillis()
+        val targetProgram = programs.firstOrNull { it.startTimeMillis > now }
+
+        if (targetProgram == null) {
+            // EPG yoksa 1 dakika sonrasına hızlı test hatırlatıcısı kurar
+            val fallbackTime = now + 60_000L
+            ReminderReceiver.scheduleReminder(
+                context = this,
+                channelName = activeChannel.name,
+                programTitle = "Sıradaki Yayın Hatırlatıcısı",
+                triggerAtMillis = fallbackTime
+            )
+            binding.tvEpgInfo.text = "Hatırlatıcı kuruldu: 1 dk sonra (${activeChannel.name})"
+            return
+        }
+
+        ReminderReceiver.scheduleReminder(
+            context = this,
+            channelName = activeChannel.name,
+            programTitle = targetProgram.title,
+            triggerAtMillis = targetProgram.startTimeMillis
+        )
+        val timeFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+        binding.tvEpgInfo.text = "Hatırlatıcı: ${targetProgram.title} (${timeFmt.format(Date(targetProgram.startTimeMillis))})"
     }
 
     private fun showM3uDialog() {
@@ -257,6 +386,7 @@ class MainActivity : AppCompatActivity() {
     private fun playChannel(channel: ChannelItem, persistSelection: Boolean = true) {
         currentChannel = channel
         binding.tvCurrentChannel.text = "${channel.name} (${channel.group})"
+        updateEpgDisplay(channel)
         if (persistSelection) {
             persistSessionState()
         }
