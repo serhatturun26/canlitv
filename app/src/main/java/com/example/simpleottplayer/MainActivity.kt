@@ -1,6 +1,7 @@
 package com.example.simpleottplayer
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
@@ -67,7 +68,37 @@ class MainActivity : AppCompatActivity() {
         initPlayers()
         setupButtons()
         setupChannelList()
+        applyOrientationLayout(resources.configuration.orientation)
         restoreSavedSession(savedInstanceState)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyOrientationLayout(newConfig.orientation)
+    }
+
+    private fun applyOrientationLayout(orientation: Int) {
+        val isLandscape = orientation == Configuration.ORIENTATION_LANDSCAPE
+        if (isLandscape) {
+            binding.topBar.visibility = View.GONE
+            binding.infoCard.visibility = View.GONE
+            binding.modeTabs.visibility = View.GONE
+            binding.rvChannels.visibility = View.GONE
+            binding.playerContainer.layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        } else {
+            binding.topBar.visibility = View.VISIBLE
+            binding.infoCard.visibility = View.VISIBLE
+            binding.modeTabs.visibility = View.VISIBLE
+            binding.rvChannels.visibility = View.VISIBLE
+            val heightPx = (220 * resources.displayMetrics.density).toInt()
+            binding.playerContainer.layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                heightPx
+            )
+        }
     }
 
     private fun restoreSavedSession(savedInstanceState: Bundle?) {
