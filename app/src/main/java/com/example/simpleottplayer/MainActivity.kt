@@ -22,7 +22,9 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
     private var player: ExoPlayer? = null
+    private lateinit var dvrRecorder: DvrRecorder
     private val favorites = mutableSetOf<String>()
+    private var currentChannel: ChannelItem? = null
 
     private val channels = mutableListOf(
         ChannelItem(
@@ -42,6 +44,7 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        dvrRecorder = DvrRecorder(this)
         initPlayer()
         setupChannelList()
 
@@ -55,6 +58,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun playChannel(channel: ChannelItem) {
+        currentChannel = channel
         binding.tvCurrentChannel.text = "${channel.name} (${channel.group})"
         val mediaItem = MediaItem.fromUri(channel.streamUrl)
         player?.apply {
@@ -89,6 +93,7 @@ class MainActivity : AppCompatActivity() {
                     if (fetched.isNotEmpty()) {
                         channels.clear()
                         channels.addAll(fetched)
+                        syncFavoritesState()
                         binding.rvChannels.adapter?.notifyDataSetChanged()
                         playChannel(channels.first())
                     } else {
@@ -98,6 +103,80 @@ class MainActivity : AppCompatActivity() {
                 .onFailure { err ->
                     binding.tvCurrentChannel.text = "Xtream bağlantı hatası: ${err.message}"
                 }
+        }
+    }
+
+    fun toggleCurrentChannelRecording() {
+        if (dvrRecorder.isCurrentlyRecording()) {
+            dvrRecorder.stopRecording()
+            binding.tvCurrentChannel.text = "Kayıt durduruldu: ${dvrRecorder.activeFilePath.orEmpty()}"
+            return
+        }
+
+        val active = currentChannel
+        if (active == null) {
+            binding.tvCurrentChannel.text = "Kaydedilecek aktif kanal seçili değil."
+            return
+        }
+
+        dvrRecorder.startRecording(
+            streamUrl = active.streamUrl,
+            channelName = active.name,
+            onStarted = { file ->
+                runOnUiThread {
+                    binding.tvCurrentChannel.text = "Kayıt başladı: ${file.name}"
+                }
+            },
+            onError = { message ->
+                runOnUiThread {
+                    binding.tvCurrentChannel.text = message
+                }
+            },
+            onStopped = { file ->
+                runOnUiThread {
+                    if (file != null) {
+                        binding.tvCurrentChannel.text = "Kayıt tamamlandı: ${file.name}"
+                    }
+                }
+            }
+        )
+    }
+
+    fun backupChannelsAndFavorites() {
+        BackupManager.exportBackup(this, channels, favorites)
+            .onSuccess { file ->
+                binding.tvCurrentChannel.text = "Yedek alındı: ${file.name}"
+            }
+            .onFailure { err ->
+                binding.tvCurrentChannel.text = "Yedekleme hatası: ${err.message}"
+            }
+    }
+
+    fun restoreChannelsAndFavorites() {
+        BackupManager.importBackup(this)
+            .onSuccess { restored ->
+                favorites.clear()
+                favorites.addAll(restored.favorites)
+                if (restored.channels.isNotEmpty()) {
+                    channels.clear()
+                    channels.addAll(restored.channels)
+                }
+                syncFavoritesState()
+                binding.rvChannels.adapter?.notifyDataSetChanged()
+                channels.firstOrNull()?.let { playChannel(it) }
+                binding.tvCurrentChannel.text = "Yedek geri yüklendi (${channels.size} kanal)."
+            }
+            .onFailure { err ->
+                binding.tvCurrentChannel.text = "Geri yükleme hatası: ${err.message}"
+            }
+    }
+
+    private fun syncFavoritesState() {
+        channels.forEach { ch ->
+            ch.isFavorite = ch.isFavorite || favorites.contains(ch.streamUrl)
+            if (ch.isFavorite) {
+                favorites.add(ch.streamUrl)
+            }
         }
     }
 
@@ -130,6 +209,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        dvrRecorder.stopRecording()
         player?.release()
         player = null
     }
