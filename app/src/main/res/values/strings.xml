@@ -1,8 +1,0 @@
-<resources>
-    <string name="app_name">JOE IPTV Türkiye</string>
-    <string name="search_hint">Kanal ara (örn. TRT, A Haber, Spor)...</string>
-    <string name="tab_all">Tümü</string>
-    <string name="tab_tr">Ulusal &amp; Yerel</string>
-    <string name="tab_onetv">OneTV</string>
-    <string name="tab_gem">GEM</string>
-</resources>
