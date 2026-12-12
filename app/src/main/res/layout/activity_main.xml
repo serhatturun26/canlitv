@@ -33,29 +33,15 @@
             android:id="@+id/btnAddPlaylist"
             android:layout_width="wrap_content"
             android:layout_height="36dp"
-            android:layout_marginEnd="8dp"
             android:background="@drawable/bg_tab_active"
             android:focusable="true"
-            android:paddingStart="12dp"
-            android:paddingEnd="12dp"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
             android:text="+ Liste"
             android:textAllCaps="false"
             android:textColor="#FFFFFF"
             android:textSize="12sp"
             android:textStyle="bold" />
-
-        <Button
-            android:id="@+id/btnMoreMenu"
-            android:layout_width="wrap_content"
-            android:layout_height="36dp"
-            android:background="@drawable/bg_tab_idle"
-            android:focusable="true"
-            android:paddingStart="12dp"
-            android:paddingEnd="12dp"
-            android:text="Menü"
-            android:textAllCaps="false"
-            android:textColor="#C9D1D9"
-            android:textSize="12sp" />
     </LinearLayout>
 
     <!-- Video Oynatıcı Alanı -->
@@ -77,7 +63,7 @@
             android:visibility="gone" />
     </FrameLayout>
 
-    <!-- Aktif Yayın ve EPG Kartı -->
+    <!-- Aktif Yayın Bilgi Kartı -->
     <LinearLayout
         android:id="@+id/infoCard"
         android:layout_width="match_parent"
@@ -99,20 +85,9 @@
             android:textColor="#FFFFFF"
             android:textSize="15sp"
             android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/tvEpgInfo"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:ellipsize="end"
-            android:maxLines="2"
-            android:text="EPG: Yayın rehberi yüklenmedi"
-            android:textColor="#8B949E"
-            android:textSize="12sp" />
     </LinearLayout>
 
-    <!-- Ana Bölüm Sekmeleri -->
+    <!-- Ana Bölüm Sekmeleri: Canlı TV / Filmler / Diziler / Kategori -->
     <LinearLayout
         android:id="@+id/modeTabs"
         android:layout_width="match_parent"
@@ -120,12 +95,13 @@
         android:layout_marginStart="10dp"
         android:layout_marginTop="8dp"
         android:layout_marginEnd="10dp"
+        android:layout_marginBottom="8dp"
         android:orientation="horizontal">
 
         <Button
             android:id="@+id/btnTabLive"
             android:layout_width="0dp"
-            android:layout_height="38dp"
+            android:layout_height="40dp"
             android:layout_marginEnd="6dp"
             android:layout_weight="1"
             android:background="@drawable/bg_tab_active"
@@ -139,7 +115,7 @@
         <Button
             android:id="@+id/btnTabVod"
             android:layout_width="0dp"
-            android:layout_height="38dp"
+            android:layout_height="40dp"
             android:layout_marginEnd="6dp"
             android:layout_weight="1"
             android:background="@drawable/bg_tab_idle"
@@ -152,7 +128,7 @@
         <Button
             android:id="@+id/btnTabSeries"
             android:layout_width="0dp"
-            android:layout_height="38dp"
+            android:layout_height="40dp"
             android:layout_marginEnd="6dp"
             android:layout_weight="1"
             android:background="@drawable/bg_tab_idle"
@@ -163,90 +139,17 @@
             android:textSize="12sp" />
 
         <Button
-            android:id="@+id/btnTabFav"
+            android:id="@+id/btnCategory"
             android:layout_width="0dp"
-            android:layout_height="38dp"
+            android:layout_height="40dp"
             android:layout_weight="1"
             android:background="@drawable/bg_tab_idle"
             android:focusable="true"
-            android:text="Favoriler"
+            android:text="Kategori"
             android:textAllCaps="false"
-            android:textColor="#8B949E"
+            android:textColor="#C9D1D9"
             android:textSize="12sp" />
     </LinearLayout>
-
-    <!-- Alt Hızlı Araç Satırı -->
-    <HorizontalScrollView
-        android:id="@+id/subToolbar"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:paddingStart="10dp"
-        android:paddingEnd="10dp"
-        android:paddingBottom="6dp"
-        android:scrollbars="none">
-
-        <LinearLayout
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <Button
-                android:id="@+id/btnCategory"
-                android:layout_width="wrap_content"
-                android:layout_height="34dp"
-                android:layout_marginEnd="8dp"
-                android:background="@drawable/bg_tab_idle"
-                android:focusable="true"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
-                android:text="Kategori"
-                android:textAllCaps="false"
-                android:textColor="#C9D1D9"
-                android:textSize="12sp" />
-
-            <Button
-                android:id="@+id/btnFilter"
-                android:layout_width="wrap_content"
-                android:layout_height="34dp"
-                android:layout_marginEnd="8dp"
-                android:background="@drawable/bg_tab_idle"
-                android:focusable="true"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
-                android:text="Ara"
-                android:textAllCaps="false"
-                android:textColor="#C9D1D9"
-                android:textSize="12sp" />
-
-            <Button
-                android:id="@+id/btnSwitchPlayer"
-                android:layout_width="wrap_content"
-                android:layout_height="34dp"
-                android:layout_marginEnd="8dp"
-                android:background="@drawable/bg_tab_idle"
-                android:focusable="true"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
-                android:text="Player: Exo"
-                android:textAllCaps="false"
-                android:textColor="#58A6FF"
-                android:textSize="12sp" />
-
-            <Button
-                android:id="@+id/btnFullscreen"
-                android:layout_width="wrap_content"
-                android:layout_height="34dp"
-                android:background="@drawable/bg_tab_idle"
-                android:focusable="true"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
-                android:text="Tam Ekran"
-                android:textAllCaps="false"
-                android:textColor="#C9D1D9"
-                android:textSize="12sp" />
-        </LinearLayout>
-    </HorizontalScrollView>
 
     <!-- İçerik Listesi -->
     <androidx.recyclerview.widget.RecyclerView
