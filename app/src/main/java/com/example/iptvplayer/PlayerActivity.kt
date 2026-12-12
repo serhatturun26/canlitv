@@ -410,6 +410,7 @@ class PlayerActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
             dividerHeight = 2
+            choiceMode = ListView.CHOICE_MODE_SINGLE
             setOnItemClickListener { _, _, position, _ ->
                 if (position in channelUrls.indices) {
                     switchChannel(position)
@@ -547,14 +548,36 @@ class PlayerActivity : AppCompatActivity() {
         activeIndex = index
         playStream(channelNames[index], channelUrls[index])
         bindEpgList()
+        if (isTvOverlayVisible) {
+            epgListView.setSelection(activeIndex)
+        }
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
+                KeyEvent.KEYCODE_CHANNEL_UP,
+                KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                    if (isLiveContent && channelUrls.isNotEmpty()) {
+                        switchChannel((activeIndex + 1) % channelUrls.size)
+                        return true
+                    }
+                }
+                KeyEvent.KEYCODE_CHANNEL_DOWN,
+                KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                    if (isLiveContent && channelUrls.isNotEmpty()) {
+                        switchChannel((activeIndex - 1 + channelUrls.size) % channelUrls.size)
+                        return true
+                    }
+                }
                 KeyEvent.KEYCODE_DPAD_CENTER,
                 KeyEvent.KEYCODE_ENTER,
-                KeyEvent.KEYCODE_NUMPAD_ENTER,
+                KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                    if (isLiveContent && !isTvOverlayVisible) {
+                        showTvOverlay()
+                        return true
+                    }
+                }
                 KeyEvent.KEYCODE_DPAD_LEFT,
                 KeyEvent.KEYCODE_DPAD_RIGHT -> {
                     if (isLiveContent && !isTvOverlayVisible) {
