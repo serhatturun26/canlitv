@@ -79,7 +79,34 @@
                     android:layout_height="40dp"
                     android:layout_marginEnd="6dp"
                     android:focusable="true"
-                    android:text="Xtream"
+                    android:text="Xtream Giriş"
+                    android:textSize="12sp" />
+
+                <Button
+                    android:id="@+id/btnTabLive"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginEnd="6dp"
+                    android:focusable="true"
+                    android:text="Canlı TV"
+                    android:textSize="12sp" />
+
+                <Button
+                    android:id="@+id/btnTabVod"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginEnd="6dp"
+                    android:focusable="true"
+                    android:text="Filmler"
+                    android:textSize="12sp" />
+
+                <Button
+                    android:id="@+id/btnTabSeries"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginEnd="6dp"
+                    android:focusable="true"
+                    android:text="Diziler"
                     android:textSize="12sp" />
 
                 <Button
@@ -88,7 +115,7 @@
                     android:layout_height="40dp"
                     android:layout_marginEnd="6dp"
                     android:focusable="true"
-                    android:text="Tür / Ara"
+                    android:text="Ara / Fav"
                     android:textSize="12sp" />
 
                 <Button
