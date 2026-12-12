@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -44,11 +46,13 @@ data class UiTile(
 class MainActivity : AppCompatActivity() {
 
     private lateinit var recycler: RecyclerView
+    private lateinit var etSearch: EditText
     private var currentTab = "live"
     private var host = ""
     private var user = ""
     private var pass = ""
-    private var activeChannelPairs: List<Pair<String, String>> = emptyList()
+    private var allTiles: List<UiTile> = emptyList()
+    private var currentPosterMode = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -70,6 +74,28 @@ class MainActivity : AppCompatActivity() {
 
             recycler = findViewById(R.id.recyclerGrid)
             recycler.layoutManager = GridLayoutManager(this, 4)
+
+            val rootLayout = recycler.parent as? ViewGroup
+            etSearch = EditText(this).apply {
+                hint = "Ara..."
+                setTextColor(Color.WHITE)
+                setHintTextColor(Color.parseColor("#9FA3C7"))
+                setBackgroundColor(Color.parseColor("#2B2D4E"))
+                setPadding(24, 14, 24, 14)
+                singleLine = true
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = 16 }
+                addTextChangedListener(object : TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                        applyFilter(s?.toString().orEmpty())
+                    }
+                    override fun afterTextChanged(s: Editable?) = Unit
+                })
+            }
+            rootLayout?.addView(etSearch, (rootLayout.childCount - 1).coerceAtLeast(0))
 
             val btnLive = findViewById<Button>(R.id.btnTabLive)
             val btnVod = findViewById<Button>(R.id.btnTabVod)
@@ -102,6 +128,24 @@ class MainActivity : AppCompatActivity() {
                 .setPositiveButton("Tamam", null)
                 .show()
         }
+    }
+
+    private fun setGridData(tiles: List<UiTile>, posterGrid: Boolean) {
+        allTiles = tiles
+        currentPosterMode = posterGrid
+        applyFilter(etSearch.text?.toString().orEmpty())
+    }
+
+    private fun applyFilter(query: String) {
+        val trimmed = query.trim().lowercase()
+        val filtered = if (trimmed.isEmpty()) {
+            allTiles
+        } else {
+            allTiles.filter { tile ->
+                tile.title.startsWith("⬅") || tile.title.lowercase().contains(trimmed)
+            }
+        }
+        recycler.adapter = TileAdapter(filtered, isPosterGrid = currentPosterMode)
     }
 
     private fun showExitConfirmDialog() {
@@ -180,13 +224,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadCategories() {
+        etSearch.setText("")
         if (host.isBlank() || user.isBlank() || pass.isBlank()) {
             val sampleChannels = listOf(
                 "HLS Test Yayını 1" to "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8",
                 "HLS Test Yayını 2" to "https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8"
             )
-            activeChannelPairs = sampleChannels
-
             val tiles = mutableListOf<UiTile>()
             tiles.add(UiTile("Xtream / M3U8 Ayarla", "AYAR") { showConfigDialog() })
             sampleChannels.forEach { (name, url) ->
@@ -196,7 +239,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 )
             }
-            recycler.adapter = TileAdapter(tiles, isPosterGrid = false)
+            setGridData(tiles, posterGrid = false)
             return
         }
 
@@ -214,7 +257,7 @@ class MainActivity : AppCompatActivity() {
                 val tiles = cats.map { cat ->
                     UiTile(cat.category_name, "›") { loadStreams(cat.category_id) }
                 }
-                recycler.adapter = TileAdapter(tiles, isPosterGrid = false)
+                setGridData(tiles, posterGrid = false)
             } catch (e: Exception) {
                 Toast.makeText(this@MainActivity, "Bağlantı hatası: ${e.message}", Toast.LENGTH_LONG).show()
             }
@@ -222,6 +265,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadStreams(categoryId: String) {
+        etSearch.setText("")
         val action = when (currentTab) {
             "vod" -> "get_vod_streams"
             "series" -> "get_series"
@@ -236,30 +280,84 @@ class MainActivity : AppCompatActivity() {
                 val pairs = mutableListOf<Pair<String, String>>()
                 val streamTiles = streams.mapNotNull { item ->
                     val id = item.stream_id ?: item.series_id ?: return@mapNotNull null
-                    val url = if (currentTab == "vod") {
-                        XtreamClient.vodUrl(host, user, pass, id, item.container_extension ?: "mp4")
-                    } else {
-                        XtreamClient.liveM3u8Url(host, user, pass, id)
-                    }
-                    pairs.add(item.name to url)
                     val poster = XtreamClient.resolveImageUrl(host, item.stream_icon)
-                    val tag = if (currentTab == "live") "M3U8" else (item.container_extension ?: "VOD").uppercase()
-                    UiTile(item.name, tag, poster, url) {
-                        if (currentTab == "vod") {
-                            showMovieDetailDialog(item, poster, url, pairs)
+                    if (currentTab == "series") {
+                        UiTile(item.name, "DİZİ", poster, null) {
+                            openSeriesEpisodes(item, id)
+                        }
+                    } else {
+                        val url = if (currentTab == "vod") {
+                            XtreamClient.vodUrl(host, user, pass, id, item.container_extension ?: "mp4")
                         } else {
-                            openPlayer(item.name, url, pairs, currentTab)
+                            XtreamClient.liveM3u8Url(host, user, pass, id)
+                        }
+                        pairs.add(item.name to url)
+                        val tag = if (currentTab == "live") "M3U8" else (item.container_extension ?: "VOD").uppercase()
+                        UiTile(item.name, tag, poster, url) {
+                            if (currentTab == "vod") {
+                                showMovieDetailDialog(item, poster, url, pairs)
+                            } else {
+                                openPlayer(item.name, url, pairs, currentTab)
+                            }
                         }
                     }
                 }
-                activeChannelPairs = pairs
                 val backTile = UiTile("⬅ Kategoriler", "") { loadCategories() }
-                recycler.adapter = TileAdapter(
-                    listOf(backTile) + streamTiles,
-                    isPosterGrid = currentTab != "live"
-                )
+                setGridData(listOf(backTile) + streamTiles, posterGrid = currentTab != "live")
             } catch (e: Exception) {
                 Toast.makeText(this@MainActivity, "Yayın listesi alınamadı: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun openSeriesEpisodes(seriesItem: StreamItem, seriesId: Int) {
+        lifecycleScope.launch {
+            try {
+                val info = withContext(Dispatchers.IO) {
+                    XtreamClient.create(host).getSeriesInfo(user = user, pass = pass, seriesId = seriesId)
+                }
+                val episodesMap = info.episodes.orEmpty()
+                val episodeEntries = mutableListOf<Triple<String, String, String>>()
+
+                episodesMap.keys.sortedBy { it.toIntOrNull() ?: Int.MAX_VALUE }.forEach { seasonKey ->
+                    val epList = episodesMap[seasonKey].orEmpty()
+                    epList.forEachIndexed { idx, ep ->
+                        val epId = ep.id?.trim().orEmpty()
+                        if (epId.isNotEmpty()) {
+                            val sNum = ep.season ?: seasonKey.toIntOrNull() ?: 1
+                            val eNum = ep.episode_num ?: (idx + 1)
+                            val epTitle = buildString {
+                                append("S${"%02d".format(sNum)}E${"%02d".format(eNum)}")
+                                if (!ep.title.isNullOrBlank()) append(" - ${ep.title.trim()}")
+                            }
+                            val epUrl = XtreamClient.seriesEpisodeUrl(
+                                host,
+                                user,
+                                pass,
+                                epId,
+                                ep.container_extension ?: "mp4"
+                            )
+                            episodeEntries.add(Triple(epTitle, epUrl, "S$sNum"))
+                        }
+                    }
+                }
+
+                if (episodeEntries.isEmpty()) {
+                    Toast.makeText(this@MainActivity, "${seriesItem.name}: Bölüm bulunamadı", Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+
+                val channelPairs = episodeEntries.map { it.first to it.second }
+                val poster = XtreamClient.resolveImageUrl(host, seriesItem.stream_icon)
+                val backTile = UiTile("⬅ Dizilere Dön", "") { loadCategories() }
+                val epTiles = episodeEntries.map { (epTitle, epUrl, seasonBadge) ->
+                    UiTile(epTitle, seasonBadge, poster, epUrl) {
+                        openPlayer(epTitle, epUrl, channelPairs, "series")
+                    }
+                }
+                setGridData(listOf(backTile) + epTiles, posterGrid = true)
+            } catch (e: Exception) {
+                Toast.makeText(this@MainActivity, "Bölümler alınamadı: ${e.message}", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -335,6 +433,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadDirectM3u(url: String) {
+        etSearch.setText("")
         if (url.contains(".m3u8") && !url.contains("type=m3u")) {
             val singleList = listOf("M3U8 Yayın" to url)
             openPlayer("M3U8 Yayın", url, singleList, "live")
@@ -346,14 +445,13 @@ class MainActivity : AppCompatActivity() {
                     val content = URL(url).readText()
                     XtreamClient.parseM3u(content)
                 }
-                activeChannelPairs = parsed
                 val backTile = UiTile("⬅ Ana Ekran", "") { loadCategories() }
                 val tiles = parsed.map { (title, streamUrl) ->
                     UiTile(title, "M3U8", null, streamUrl) {
                         openPlayer(title, streamUrl, parsed, "live")
                     }
                 }
-                recycler.adapter = TileAdapter(listOf(backTile) + tiles, isPosterGrid = false)
+                setGridData(listOf(backTile) + tiles, posterGrid = false)
             } catch (e: Exception) {
                 openPlayer("M3U8 Yayın", url, listOf("M3U8 Yayın" to url), "live")
             }
