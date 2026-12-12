@@ -1,6 +1,7 @@
 package com.example.simpleottplayer
 
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.View
@@ -17,6 +18,8 @@ import com.example.simpleottplayer.databinding.ActivityMainBinding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
 import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -29,12 +32,18 @@ data class ChannelItem(
     var isFavorite: Boolean = false
 )
 
+data class EpisodeOption(
+    val title: String,
+    val streamUrl: String
+)
+
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
     private var exoPlayer: ExoPlayer? = null
     private var vlcManager: VlcPlayerManager? = null
     private var useVlc = false
+    private var isFullscreen = false
 
     private lateinit var dvrRecorder: DvrRecorder
     private val favorites = mutableSetOf<String>()
@@ -54,7 +63,8 @@ class MainActivity : AppCompatActivity() {
         )
     )
 
-    private val channels = mutableListOf<ChannelItem>()
+    private val allChannels = mutableListOf<ChannelItem>()
+    private val visibleChannels = mutableListOf<ChannelItem>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -86,12 +96,8 @@ class MainActivity : AppCompatActivity() {
         if (backupResult.isSuccess) {
             val restored = backupResult.getOrThrow()
             if (restored.channels.isNotEmpty()) {
-                channels.clear()
-                channels.addAll(restored.channels)
-                favorites.addAll(restored.favorites)
-                syncFavoritesState()
-                binding.rvChannels.adapter?.notifyDataSetChanged()
-                val target = channels.firstOrNull { it.streamUrl == savedStreamUrl } ?: channels.first()
+                replaceAllChannels(restored.channels, restored.favorites)
+                val target = allChannels.firstOrNull { it.streamUrl == savedStreamUrl } ?: allChannels.first()
                 playChannel(target, persistSelection = false)
             }
         } else {
@@ -100,12 +106,8 @@ class MainActivity : AppCompatActivity() {
             val xtreamUser = prefs.getString("xtream_user", null)
             val xtreamPass = prefs.getString("xtream_pass", null)
 
-            channels.clear()
-            channels.addAll(defaultChannels.map { it.copy() })
-            syncFavoritesState()
-            binding.rvChannels.adapter?.notifyDataSetChanged()
-
-            val initial = channels.firstOrNull { it.streamUrl == savedStreamUrl } ?: channels.firstOrNull()
+            replaceAllChannels(defaultChannels.map { it.copy() }, favorites)
+            val initial = allChannels.firstOrNull { it.streamUrl == savedStreamUrl } ?: allChannels.firstOrNull()
             initial?.let { playChannel(it, persistSelection = false) }
 
             if (!xtreamHost.isNullOrBlank() && !xtreamUser.isNullOrBlank()) {
@@ -126,6 +128,29 @@ class MainActivity : AppCompatActivity() {
         if (!lastEpgUrl.isNullOrBlank()) {
             loadEpgFromUrl(lastEpgUrl, savePrefs = false)
         }
+    }
+
+    private fun replaceAllChannels(newList: List<ChannelItem>, extraFavorites: Set<String> = emptySet()) {
+        favorites.addAll(extraFavorites)
+        allChannels.clear()
+        allChannels.addAll(newList)
+        syncFavoritesState()
+        applyFilter(query = "", onlyFavorites = false)
+    }
+
+    private fun applyFilter(query: String, onlyFavorites: Boolean) {
+        val q = query.trim().lowercase(Locale.getDefault())
+        visibleChannels.clear()
+        visibleChannels.addAll(
+            allChannels.filter { ch ->
+                val matchesFav = !onlyFavorites || ch.isFavorite || favorites.contains(ch.streamUrl)
+                val matchesQuery = q.isEmpty() ||
+                    ch.name.lowercase(Locale.getDefault()).contains(q) ||
+                    ch.group.lowercase(Locale.getDefault()).contains(q)
+                matchesFav && matchesQuery
+            }
+        )
+        binding.rvChannels.adapter?.notifyDataSetChanged()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -155,9 +180,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupButtons() {
         binding.btnLoadM3u.setOnClickListener { showM3uDialog() }
-        binding.btnLoadXtream.setOnClickListener { showXtreamDialog() }
+        binding.btnLoadXtream.setOnClickListener { showXtreamDialog(mode = "live") }
+        binding.btnLoadVod.setOnClickListener { showXtreamDialog(mode = "vod") }
+        binding.btnLoadSeries.setOnClickListener { showXtreamDialog(mode = "series") }
+        binding.btnFilter.setOnClickListener { showFilterDialog() }
         binding.btnLoadEpg.setOnClickListener { showEpgDialog() }
         binding.btnRemind.setOnClickListener { scheduleNextProgramReminder() }
+        binding.btnFullscreen.setOnClickListener { toggleFullscreen() }
 
         binding.btnSwitchPlayer.setOnClickListener {
             useVlc = !useVlc
@@ -171,6 +200,49 @@ class MainActivity : AppCompatActivity() {
         binding.btnDvr.setOnClickListener { toggleCurrentChannelRecording() }
         binding.btnBackup.setOnClickListener { backupChannelsAndFavorites() }
         binding.btnRestore.setOnClickListener { restoreChannelsAndFavorites() }
+    }
+
+    private fun toggleFullscreen() {
+        isFullscreen = !isFullscreen
+        if (isFullscreen) {
+            binding.topInfoPanel.visibility = View.GONE
+            binding.rvChannels.visibility = View.GONE
+            binding.playerContainer.layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            binding.btnFullscreen.text = "Küçült"
+        } else {
+            binding.topInfoPanel.visibility = View.VISIBLE
+            binding.rvChannels.visibility = View.VISIBLE
+            val heightPx = (220 * resources.displayMetrics.density).toInt()
+            binding.playerContainer.layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                heightPx
+            )
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            binding.btnFullscreen.text = "Tam Ekran"
+        }
+    }
+
+    private fun showFilterDialog() {
+        val input = EditText(this).apply {
+            hint = "Kanal / Film / Dizi adı ara (boş = tümü)"
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Liste Arama ve Favoriler")
+            .setView(input)
+            .setPositiveButton("Ara") { _, _ ->
+                applyFilter(query = input.text.toString(), onlyFavorites = false)
+            }
+            .setNeutralButton("Sadece Favoriler") { _, _ ->
+                applyFilter(query = input.text.toString(), onlyFavorites = true)
+            }
+            .setNegativeButton("Tümü") { _, _ ->
+                applyFilter(query = "", onlyFavorites = false)
+            }
+            .show()
     }
 
     private fun showEpgDialog() {
@@ -270,7 +342,6 @@ class MainActivity : AppCompatActivity() {
         val targetProgram = programs.firstOrNull { it.startTimeMillis > now }
 
         if (targetProgram == null) {
-            // EPG yoksa 1 dakika sonrasına hızlı test hatırlatıcısı kurar
             val fallbackTime = now + 60_000L
             ReminderReceiver.scheduleReminder(
                 context = this,
@@ -312,7 +383,7 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun showXtreamDialog() {
+    private fun showXtreamDialog(mode: String) {
         val prefs = getSharedPreferences("ott_session_prefs", Context.MODE_PRIVATE)
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -335,8 +406,14 @@ class MainActivity : AppCompatActivity() {
         container.addView(userInput)
         container.addView(passInput)
 
+        val title = when (mode) {
+            "vod" -> "Xtream VOD (Filmler)"
+            "series" -> "Xtream Diziler"
+            else -> "Xtream Canlı Kanallar"
+        }
+
         AlertDialog.Builder(this)
-            .setTitle("Xtream Codes Giriş")
+            .setTitle(title)
             .setView(container)
             .setPositiveButton("Bağlan") { _, _ ->
                 val config = XtreamConfig(
@@ -345,7 +422,11 @@ class MainActivity : AppCompatActivity() {
                     password = passInput.text.toString().trim()
                 )
                 if (config.hostUrl.isNotEmpty() && config.username.isNotEmpty()) {
-                    loadXtreamLiveChannels(config)
+                    when (mode) {
+                        "vod" -> loadXtreamVod(config)
+                        "series" -> loadXtreamSeries(config)
+                        else -> loadXtreamLiveChannels(config)
+                    }
                 }
             }
             .setNegativeButton("İptal", null)
@@ -367,208 +448,12 @@ class MainActivity : AppCompatActivity() {
                 val rawText = withContext(Dispatchers.IO) { URL(m3uUrl).readText() }
                 val parsed = withContext(Dispatchers.Default) { M3uParser.parse(rawText) }
                 if (parsed.isNotEmpty()) {
-                    channels.clear()
-                    channels.addAll(parsed)
-                    syncFavoritesState()
-                    BackupManager.exportBackup(this@MainActivity, channels, favorites)
-                    binding.rvChannels.adapter?.notifyDataSetChanged()
-                    val target = channels.firstOrNull { it.streamUrl == preferredStreamUrl } ?: channels.first()
+                    replaceAllChannels(parsed)
+                    BackupManager.exportBackup(this@MainActivity, allChannels, favorites)
+                    val target = allChannels.firstOrNull { it.streamUrl == preferredStreamUrl } ?: allChannels.first()
                     playChannel(target)
                 } else {
                     binding.tvCurrentChannel.text = "M3U listesinde kanal bulunamadı."
                 }
             } catch (e: Exception) {
-                binding.tvCurrentChannel.text = "M3U yükleme hatası: ${e.message}"
-            }
-        }
-    }
-
-    private fun playChannel(channel: ChannelItem, persistSelection: Boolean = true) {
-        currentChannel = channel
-        binding.tvCurrentChannel.text = "${channel.name} (${channel.group})"
-        updateEpgDisplay(channel)
-        if (persistSelection) {
-            persistSessionState()
-        }
-
-        if (useVlc) {
-            exoPlayer?.pause()
-            vlcManager?.play(channel.streamUrl)
-        } else {
-            vlcManager?.pause()
-            val mediaItem = MediaItem.fromUri(channel.streamUrl)
-            exoPlayer?.apply {
-                setMediaItem(mediaItem)
-                prepare()
-                playWhenReady = true
-            }
-        }
-    }
-
-    private fun setupChannelList() {
-        binding.rvChannels.isFocusable = true
-        binding.rvChannels.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
-        binding.rvChannels.layoutManager = LinearLayoutManager(this)
-        binding.rvChannels.adapter = ChannelAdapter(
-            items = channels,
-            onClick = { channel -> playChannel(channel) },
-            onFavoriteToggle = { channel ->
-                channel.isFavorite = !channel.isFavorite
-                if (channel.isFavorite) {
-                    favorites.add(channel.streamUrl)
-                } else {
-                    favorites.remove(channel.streamUrl)
-                }
-                persistSessionState()
-                BackupManager.exportBackup(this, channels, favorites)
-            }
-        )
-    }
-
-    fun loadXtreamLiveChannels(config: XtreamConfig, preferredStreamUrl: String? = null) {
-        getSharedPreferences("ott_session_prefs", Context.MODE_PRIVATE)
-            .edit()
-            .putString("xtream_host", config.hostUrl)
-            .putString("xtream_user", config.username)
-            .putString("xtream_pass", config.password)
-            .remove("last_m3u_url")
-            .apply()
-
-        binding.tvCurrentChannel.text = "Xtream kanalları çekiliyor..."
-        lifecycleScope.launch {
-            XtreamClient.fetchLiveChannels(config)
-                .onSuccess { fetched ->
-                    if (fetched.isNotEmpty()) {
-                        channels.clear()
-                        channels.addAll(fetched)
-                        syncFavoritesState()
-                        BackupManager.exportBackup(this@MainActivity, channels, favorites)
-                        binding.rvChannels.adapter?.notifyDataSetChanged()
-                        val target = channels.firstOrNull { it.streamUrl == preferredStreamUrl } ?: channels.first()
-                        playChannel(target)
-                    } else {
-                        binding.tvCurrentChannel.text = "Xtream kanal listesi boş geldi."
-                    }
-                }
-                .onFailure { err ->
-                    binding.tvCurrentChannel.text = "Xtream bağlantı hatası: ${err.message}"
-                }
-        }
-    }
-
-    fun toggleCurrentChannelRecording() {
-        if (dvrRecorder.isCurrentlyRecording()) {
-            dvrRecorder.stopRecording()
-            binding.btnDvr.text = "DVR Kayıt"
-            binding.tvCurrentChannel.text = "Kayıt durduruldu: ${dvrRecorder.activeFilePath.orEmpty()}"
-            return
-        }
-
-        val active = currentChannel
-        if (active == null) {
-            binding.tvCurrentChannel.text = "Kaydedilecek aktif kanal seçili değil."
-            return
-        }
-
-        dvrRecorder.startRecording(
-            streamUrl = active.streamUrl,
-            channelName = active.name,
-            onStarted = { file ->
-                runOnUiThread {
-                    binding.btnDvr.text = "Kaydı Durdur"
-                    binding.tvCurrentChannel.text = "Kayıt başladı: ${file.name}"
-                }
-            },
-            onError = { message ->
-                runOnUiThread {
-                    binding.btnDvr.text = "DVR Kayıt"
-                    binding.tvCurrentChannel.text = message
-                }
-            },
-            onStopped = { file ->
-                runOnUiThread {
-                    binding.btnDvr.text = "DVR Kayıt"
-                    if (file != null) {
-                        binding.tvCurrentChannel.text = "Kayıt tamamlandı: ${file.name}"
-                    }
-                }
-            }
-        )
-    }
-
-    fun backupChannelsAndFavorites() {
-        BackupManager.exportBackup(this, channels, favorites)
-            .onSuccess { file ->
-                binding.tvCurrentChannel.text = "Yedek alındı: ${file.name}"
-            }
-            .onFailure { err ->
-                binding.tvCurrentChannel.text = "Yedekleme hatası: ${err.message}"
-            }
-    }
-
-    fun restoreChannelsAndFavorites() {
-        BackupManager.importBackup(this)
-            .onSuccess { restored ->
-                favorites.clear()
-                favorites.addAll(restored.favorites)
-                if (restored.channels.isNotEmpty()) {
-                    channels.clear()
-                    channels.addAll(restored.channels)
-                }
-                syncFavoritesState()
-                binding.rvChannels.adapter?.notifyDataSetChanged()
-                channels.firstOrNull()?.let { playChannel(it) }
-                binding.tvCurrentChannel.text = "Yedek geri yüklendi (${channels.size} kanal)."
-            }
-            .onFailure { err ->
-                binding.tvCurrentChannel.text = "Geri yükleme hatası: ${err.message}"
-            }
-    }
-
-    private fun syncFavoritesState() {
-        channels.forEach { ch ->
-            ch.isFavorite = ch.isFavorite || favorites.contains(ch.streamUrl)
-            if (ch.isFavorite) {
-                favorites.add(ch.streamUrl)
-            }
-        }
-    }
-
-    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        return when (keyCode) {
-            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                exoPlayer?.let { exo ->
-                    if (exo.isPlaying) exo.pause() else exo.play()
-                }
-                true
-            }
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                if (binding.rvChannels.hasFocus()) {
-                    super.onKeyDown(keyCode, event)
-                } else {
-                    exoPlayer?.let { exo ->
-                        if (exo.isPlaying) exo.pause() else exo.play()
-                    }
-                    true
-                }
-            }
-            else -> super.onKeyDown(keyCode, event)
-        }
-    }
-
-    override fun onStop() {
-        super.onStop()
-        persistSessionState()
-        exoPlayer?.pause()
-        vlcManager?.pause()
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        dvrRecorder.stopRecording()
-        exoPlayer?.release()
-        exoPlayer = null
-        vlcManager?.release()
-        vlcManager = null
-    }
-}
+                binding.
