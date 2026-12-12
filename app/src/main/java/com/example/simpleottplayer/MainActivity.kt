@@ -22,6 +22,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -56,6 +57,7 @@ class MainActivity : AppCompatActivity() {
     private var epgByChannel: Map<String, List<EpgProgram>> = emptyMap()
 
     private var activeTab = SectionTab.LIVE
+    private var activeCategory: String? = null
     private var activeQuery = ""
 
     private val defaultChannels = listOf(
@@ -136,31 +138,135 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun switchTab(tab: SectionTab) {
+    private fun getTabSourceList(tab: SectionTab): List<ChannelItem> = when (tab) {
+        SectionTab.LIVE -> liveChannels
+        SectionTab.VOD -> vodItems
+        SectionTab.SERIES -> seriesItems
+        SectionTab.FAV -> (liveChannels + vodItems + seriesItems).filter {
+            it.isFavorite || favorites.contains(it.streamUrl)
+        }
+    }
+
+    private fun switchTab(tab: SectionTab, resetCategory: Boolean = true) {
         activeTab = tab
+        if (resetCategory) {
+            activeCategory = null
+        }
         refreshVisibleList()
     }
 
     private fun refreshVisibleList() {
         val q = activeQuery.trim().lowercase(Locale.getDefault())
-        val sourceList: List<ChannelItem> = when (activeTab) {
-            SectionTab.LIVE -> liveChannels
-            SectionTab.VOD -> vodItems
-            SectionTab.SERIES -> seriesItems
-            SectionTab.FAV -> (liveChannels + vodItems + seriesItems).filter {
-                it.isFavorite || favorites.contains(it.streamUrl)
-            }
-        }
+        val sourceList = getTabSourceList(activeTab)
 
         visibleChannels.clear()
         visibleChannels.addAll(
             sourceList.filter { ch ->
-                q.isEmpty() ||
+                val matchesCat = activeCategory == null || ch.group == activeCategory
+                val matchesQuery = q.isEmpty() ||
                     ch.name.lowercase(Locale.getDefault()).contains(q) ||
                     ch.group.lowercase(Locale.getDefault()).contains(q)
+                matchesCat && matchesQuery
             }
         )
         binding.rvChannels.adapter?.notifyDataSetChanged()
+    }
+
+    private fun showCategoryDialog() {
+        val groups = getTabSourceList(activeTab)
+            .map { it.group }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .sorted()
+
+        if (groups.isEmpty()) {
+            binding.tvCurrentChannel.text = "Bu bölümde kategori bulunamadı."
+            return
+        }
+
+        val items = arrayOf("Tüm Kategoriler") + groups.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Kategori Seç")
+            .setItems(items) { _, which ->
+                activeCategory = if (which == 0) null else groups[which - 1]
+                refreshVisibleList()
+            }
+            .setNegativeButton("İptal", null)
+            .show()
+    }
+
+    private fun showCatchupDialog() {
+        val active = currentChannel
+        if (active == null) {
+            binding.tvEpgInfo.text = "Catchup için önce bir kanal seç."
+            return
+        }
+
+        val now = System.currentTimeMillis()
+        val pastPrograms = findProgramsForChannel(active)
+            .filter { it.startTimeMillis in 1L until now }
+            .sortedByDescending { it.startTimeMillis }
+            .take(25)
+
+        if (pastPrograms.isEmpty()) {
+            binding.tvEpgInfo.text = "Catchup: Geçmiş EPG programı bulunamadı"
+            return
+        }
+
+        val fmt = SimpleDateFormat("dd.MM HH:mm", Locale.getDefault())
+        val labels = pastPrograms.map { "${fmt.format(Date(it.startTimeMillis))} - ${it.title}" }.toTypedArray()
+
+        AlertDialog.Builder(this)
+            .setTitle("Geçmiş Yayınlar (Catchup)")
+            .setItems(labels) { _, which ->
+                val prog = pastPrograms[which]
+                val durationMinutes = ((prog.stopTimeMillis - prog.startTimeMillis) / 60_000L)
+                    .coerceAtLeast(1L)
+                val catchupUrl = buildCatchupStreamUrl(
+                    baseStreamUrl = active.streamUrl,
+                    startMillis = prog.startTimeMillis,
+                    durationMinutes = durationMinutes
+                )
+                playChannel(
+                    ChannelItem(
+                        name = "${active.name} [Catchup: ${prog.title}]",
+                        streamUrl = catchupUrl,
+                        group = active.group,
+                        isFavorite = active.isFavorite
+                    )
+                )
+            }
+            .setNegativeButton("Kapat", null)
+            .show()
+    }
+
+    private fun buildCatchupStreamUrl(
+        baseStreamUrl: String,
+        startMillis: Long,
+        durationMinutes: Long
+    ): String {
+        val prefs = getSharedPreferences("ott_session_prefs", Context.MODE_PRIVATE)
+        val host = prefs.getString("xtream_host", null)?.trim()?.removeSuffix("/")
+        val user = prefs.getString("xtream_user", null)?.trim()
+        val pass = prefs.getString("xtream_pass", null)?.trim()
+
+        val startSec = startMillis / 1000L
+        val utcFmt = SimpleDateFormat("yyyy-MM-dd:HH-mm", Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("UTC")
+        }
+        val formattedUtc = URLEncoder.encode(utcFmt.format(Date(startMillis)), "UTF-8")
+
+        if (!host.isNullOrBlank() && !user.isNullOrBlank() && !pass.isNullOrBlank() &&
+            baseStreamUrl.startsWith("$host/live/")
+        ) {
+            val streamFile = baseStreamUrl.substringAfterLast("/")
+            val streamId = streamFile.substringBeforeLast(".", streamFile)
+            val ext = if (streamFile.contains(".")) streamFile.substringAfterLast(".") else "ts"
+            return "$host/timeshift/$user/$pass/$durationMinutes/$formattedUtc/$streamId.$ext"
+        }
+
+        val sep = if (baseStreamUrl.contains("?")) "&" else "?"
+        return "${baseStreamUrl}${sep}utc=$startSec&duration=$durationMinutes"
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -194,8 +300,10 @@ class MainActivity : AppCompatActivity() {
         binding.btnTabLive.setOnClickListener { switchTab(SectionTab.LIVE) }
         binding.btnTabVod.setOnClickListener { switchTab(SectionTab.VOD) }
         binding.btnTabSeries.setOnClickListener { switchTab(SectionTab.SERIES) }
+        binding.btnCategory.setOnClickListener { showCategoryDialog() }
         binding.btnFilter.setOnClickListener { showSearchDialog() }
         binding.btnLoadEpg.setOnClickListener { showEpgDialog() }
+        binding.btnCatchup.setOnClickListener { showCatchupDialog() }
         binding.btnRemind.setOnClickListener { scheduleNextProgramReminder() }
         binding.btnFullscreen.setOnClickListener { toggleFullscreen() }
 
