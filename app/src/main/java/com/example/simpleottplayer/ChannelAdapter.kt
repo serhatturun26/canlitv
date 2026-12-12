@@ -1,9 +1,10 @@
 package com.example.simpleottplayer
 
 import android.view.LayoutInflater
+import android.view.View
 import android.view.ViewGroup
+import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
-import com.example.simpleottplayer.databinding.ItemChannelBinding
 
 class ChannelAdapter(
     private val items: List<ChannelItem>,
@@ -11,37 +12,30 @@ class ChannelAdapter(
     private val onFavoriteToggle: (ChannelItem) -> Unit
 ) : RecyclerView.Adapter<ChannelAdapter.ChannelViewHolder>() {
 
-    inner class ChannelViewHolder(val binding: ItemChannelBinding) :
-        RecyclerView.ViewHolder(binding.root)
+    class ChannelViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
+        val tvIndex: TextView = itemView.findViewById(R.id.tvIndex)
+        val tvChannelName: TextView = itemView.findViewById(R.id.tvChannelName)
+        val tvChannelGroup: TextView = itemView.findViewById(R.id.tvChannelGroup)
+        val tvFavStar: TextView = itemView.findViewById(R.id.tvFavStar)
+    }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ChannelViewHolder {
-        val binding = ItemChannelBinding.inflate(
-            LayoutInflater.from(parent.context),
-            parent,
-            false
-        )
-        return ChannelViewHolder(binding)
+        val view = LayoutInflater.from(parent.context)
+            .inflate(R.layout.item_channel, parent, false)
+        return ChannelViewHolder(view)
     }
 
     override fun onBindViewHolder(holder: ChannelViewHolder, position: Int) {
         val item = items[position]
-        holder.binding.tvChannelName.text = item.name
-        holder.binding.tvChannelGroup.text = item.group
+        holder.tvIndex.text = "${position + 1}"
+        holder.tvChannelName.text = item.name
+        holder.tvChannelGroup.text = item.group.ifBlank { "Genel" }
+        holder.tvFavStar.text = if (item.isFavorite) "★" else "☆"
 
-        val starIcon = if (item.isFavorite) {
-            android.R.drawable.btn_star_big_on
-        } else {
-            android.R.drawable.btn_star_big_off
-        }
-        holder.binding.btnFavorite.setImageResource(starIcon)
-
-        holder.itemView.setOnClickListener {
-            onClick(item)
-        }
-
-        holder.binding.btnFavorite.setOnClickListener {
+        holder.itemView.setOnClickListener { onClick(item) }
+        holder.tvFavStar.setOnClickListener {
             onFavoriteToggle(item)
-            notifyItemChanged(position)
+            holder.tvFavStar.text = if (item.isFavorite) "★" else "☆"
         }
     }
 
