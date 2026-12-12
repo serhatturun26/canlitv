@@ -151,6 +151,14 @@ class MainActivity : AppCompatActivity() {
         binding.btnCategory.setBackgroundResource(if (catSelected) R.drawable.bg_tab_active else R.drawable.bg_tab_idle)
         binding.btnCategory.setTextColor(if (catSelected) Color.WHITE else Color.parseColor("#C9D1D9"))
         binding.btnCategory.text = activeCategory?.let { "Kat: $it" } ?: "Kategori"
+
+        val tabLabel = when (activeTab) {
+            SectionTab.LIVE -> "Canlı TV (${liveChannels.size})"
+            SectionTab.VOD -> "Filmler (${vodItems.size})"
+            SectionTab.SERIES -> "Diziler (${seriesItems.size})"
+        }
+        val catLabel = activeCategory ?: "Tümü"
+        binding.tvActiveSection.text = "Bölüm: $tabLabel  |  Kategori: $catLabel"
     }
 
     private fun getTabSourceList(tab: SectionTab): List<ChannelItem> = when (tab) {
