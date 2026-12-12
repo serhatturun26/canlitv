@@ -6,6 +6,7 @@
     android:orientation="vertical">
 
     <FrameLayout
+        android:id="@+id/playerContainer"
         android:layout_width="match_parent"
         android:layout_height="220dp">
 
@@ -21,115 +22,158 @@
             android:visibility="gone" />
     </FrameLayout>
 
-    <TextView
-        android:id="@+id/tvCurrentChannel"
+    <LinearLayout
+        android:id="@+id/topInfoPanel"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:paddingStart="12dp"
-        android:paddingTop="8dp"
-        android:paddingEnd="12dp"
-        android:paddingBottom="4dp"
-        android:textColor="#FFFFFF"
-        android:textSize="16sp"
-        android:textStyle="bold" />
+        android:orientation="vertical">
 
-    <TextView
-        android:id="@+id/tvEpgInfo"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:paddingStart="12dp"
-        android:paddingEnd="12dp"
-        android:paddingBottom="8dp"
-        android:text="EPG: Yayın rehberi yüklenmedi"
-        android:textColor="#BBBBBB"
-        android:textSize="12sp" />
-
-    <HorizontalScrollView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:paddingStart="8dp"
-        android:paddingEnd="8dp"
-        android:paddingBottom="8dp"
-        android:scrollbars="none">
-
-        <LinearLayout
-            android:layout_width="wrap_content"
+        <TextView
+            android:id="@+id/tvCurrentChannel"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="horizontal">
+            android:paddingStart="12dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="4dp"
+            android:textColor="#FFFFFF"
+            android:textSize="16sp"
+            android:textStyle="bold" />
 
-            <Button
-                android:id="@+id/btnLoadM3u"
-                android:layout_width="wrap_content"
-                android:layout_height="40dp"
-                android:layout_marginEnd="6dp"
-                android:focusable="true"
-                android:text="M3U Aç"
-                android:textSize="12sp" />
+        <TextView
+            android:id="@+id/tvEpgInfo"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="8dp"
+            android:text="EPG: Yayın rehberi yüklenmedi"
+            android:textColor="#BBBBBB"
+            android:textSize="12sp" />
 
-            <Button
-                android:id="@+id/btnLoadXtream"
-                android:layout_width="wrap_content"
-                android:layout_height="40dp"
-                android:layout_marginEnd="6dp"
-                android:focusable="true"
-                android:text="Xtream"
-                android:textSize="12sp" />
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:paddingBottom="8dp"
+            android:scrollbars="none">
 
-            <Button
-                android:id="@+id/btnLoadEpg"
+            <LinearLayout
                 android:layout_width="wrap_content"
-                android:layout_height="40dp"
-                android:layout_marginEnd="6dp"
-                android:focusable="true"
-                android:text="EPG"
-                android:textSize="12sp" />
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
 
-            <Button
-                android:id="@+id/btnRemind"
-                android:layout_width="wrap_content"
-                android:layout_height="40dp"
-                android:layout_marginEnd="6dp"
-                android:focusable="true"
-                android:text="Hatırlat"
-                android:textSize="12sp" />
+                <Button
+                    android:id="@+id/btnLoadM3u"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginEnd="6dp"
+                    android:focusable="true"
+                    android:text="M3U Aç"
+                    android:textSize="12sp" />
 
-            <Button
-                android:id="@+id/btnSwitchPlayer"
-                android:layout_width="wrap_content"
-                android:layout_height="40dp"
-                android:layout_marginEnd="6dp"
-                android:focusable="true"
-                android:text="Player: Exo"
-                android:textSize="12sp" />
+                <Button
+                    android:id="@+id/btnLoadXtream"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginEnd="6dp"
+                    android:focusable="true"
+                    android:text="Xtream"
+                    android:textSize="12sp" />
 
-            <Button
-                android:id="@+id/btnDvr"
-                android:layout_width="wrap_content"
-                android:layout_height="40dp"
-                android:layout_marginEnd="6dp"
-                android:focusable="true"
-                android:text="DVR Kayıt"
-                android:textSize="12sp" />
+                <Button
+                    android:id="@+id/btnLoadVod"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginEnd="6dp"
+                    android:focusable="true"
+                    android:text="VOD"
+                    android:textSize="12sp" />
 
-            <Button
-                android:id="@+id/btnBackup"
-                android:layout_width="wrap_content"
-                android:layout_height="40dp"
-                android:layout_marginEnd="6dp"
-                android:focusable="true"
-                android:text="Yedekle"
-                android:textSize="12sp" />
+                <Button
+                    android:id="@+id/btnLoadSeries"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginEnd="6dp"
+                    android:focusable="true"
+                    android:text="Diziler"
+                    android:textSize="12sp" />
 
-            <Button
-                android:id="@+id/btnRestore"
-                android:layout_width="wrap_content"
-                android:layout_height="40dp"
-                android:layout_marginEnd="6dp"
-                android:focusable="true"
-                android:text="Geri Yükle"
-                android:textSize="12sp" />
-        </LinearLayout>
-    </HorizontalScrollView>
+                <Button
+                    android:id="@+id/btnFilter"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginEnd="6dp"
+                    android:focusable="true"
+                    android:text="Filtre"
+                    android:textSize="12sp" />
+
+                <Button
+                    android:id="@+id/btnLoadEpg"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginEnd="6dp"
+                    android:focusable="true"
+                    android:text="EPG"
+                    android:textSize="12sp" />
+
+                <Button
+                    android:id="@+id/btnRemind"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginEnd="6dp"
+                    android:focusable="true"
+                    android:text="Hatırlat"
+                    android:textSize="12sp" />
+
+                <Button
+                    android:id="@+id/btnSwitchPlayer"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginEnd="6dp"
+                    android:focusable="true"
+                    android:text="Player: Exo"
+                    android:textSize="12sp" />
+
+                <Button
+                    android:id="@+id/btnFullscreen"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginEnd="6dp"
+                    android:focusable="true"
+                    android:text="Tam Ekran"
+                    android:textSize="12sp" />
+
+                <Button
+                    android:id="@+id/btnDvr"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginEnd="6dp"
+                    android:focusable="true"
+                    android:text="DVR Kayıt"
+                    android:textSize="12sp" />
+
+                <Button
+                    android:id="@+id/btnBackup"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginEnd="6dp"
+                    android:focusable="true"
+                    android:text="Yedekle"
+                    android:textSize="12sp" />
+
+                <Button
+                    android:id="@+id/btnRestore"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginEnd="6dp"
+                    android:focusable="true"
+                    android:text="Geri Yükle"
+                    android:textSize="12sp" />
+            </LinearLayout>
+        </HorizontalScrollView>
+    </LinearLayout>
 
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/rvChannels"
