@@ -1,6 +1,7 @@
 package com.example.iptvplayer.network
 
 import android.net.Uri
+import com.google.gson.annotations.SerializedName
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.GET
@@ -15,7 +16,15 @@ data class StreamItem(
     val name: String,
     val stream_id: Int? = null,
     val series_id: Int? = null,
-    val container_extension: String? = null
+    val container_extension: String? = null,
+    @SerializedName(value = "stream_icon", alternate = ["cover", "movie_image"])
+    val stream_icon: String? = null,
+    @SerializedName(value = "plot", alternate = ["description", "overview"])
+    val plot: String? = null,
+    @SerializedName(value = "rating", alternate = ["rating_5based"])
+    val rating: String? = null,
+    @SerializedName(value = "releasedate", alternate = ["releaseDate", "year"])
+    val release_date: String? = null
 )
 
 interface XtreamService {
@@ -55,6 +64,19 @@ object XtreamClient {
         val portPart = if (uri.port != -1) ":${uri.port}" else ""
 
         return "$scheme://$host$portPart"
+    }
+
+    fun resolveImageUrl(host: String, rawIcon: String?): String? {
+        val icon = rawIcon?.trim().orEmpty()
+        if (icon.isEmpty()) return null
+        if (icon.startsWith("http://", ignoreCase = true) ||
+            icon.startsWith("https://", ignoreCase = true)
+        ) {
+            return icon
+        }
+        val cleanHost = normalizeHost(host)
+        if (cleanHost.isEmpty()) return null
+        return "$cleanHost/${icon.trimStart('/')}"
     }
 
     fun create(baseUrl: String): XtreamService {
