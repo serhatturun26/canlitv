@@ -2,10 +2,13 @@ package com.example.simpleottplayer
 
 import android.content.Context
 import android.content.pm.ActivityInfo
+import android.graphics.Color
+import android.graphics.Typeface
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import androidx.appcompat.app.AlertDialog
@@ -142,6 +145,22 @@ class MainActivity : AppCompatActivity() {
         binding.btnSwitchPlayer.text = if (useVlc) "Player: VLC" else "Player: Exo"
     }
 
+    private fun updateTabVisuals() {
+        val tabs = listOf(
+            SectionTab.LIVE to binding.btnTabLive,
+            SectionTab.VOD to binding.btnTabVod,
+            SectionTab.SERIES to binding.btnTabSeries,
+            SectionTab.FAV to binding.btnTabFav
+        )
+        tabs.forEach { (tab, btn) ->
+            val selected = (tab == activeTab)
+            btn.setBackgroundResource(if (selected) R.drawable.bg_tab_active else R.drawable.bg_tab_idle)
+            btn.setTextColor(if (selected) Color.WHITE else Color.parseColor("#8B949E"))
+            btn.setTypeface(null, if (selected) Typeface.BOLD else Typeface.NORMAL)
+        }
+        binding.btnCategory.text = activeCategory?.let { "Kat: $it" } ?: "Kategori"
+    }
+
     private fun getTabSourceList(tab: SectionTab): List<ChannelItem> = when (tab) {
         SectionTab.LIVE -> liveChannels
         SectionTab.VOD -> vodItems
@@ -156,6 +175,7 @@ class MainActivity : AppCompatActivity() {
         if (resetCategory) {
             activeCategory = null
         }
+        updateTabVisuals()
         refreshVisibleList()
     }
 
@@ -230,6 +250,7 @@ class MainActivity : AppCompatActivity() {
             .setTitle("Kategori Seç")
             .setItems(items) { _, which ->
                 activeCategory = if (which == 0) null else groups[which - 1]
+                updateTabVisuals()
                 refreshVisibleList()
             }
             .setNegativeButton("İptal", null)
@@ -376,7 +397,7 @@ class MainActivity : AppCompatActivity() {
             binding.modeTabs.visibility = View.VISIBLE
             binding.subToolbar.visibility = View.VISIBLE
             binding.rvChannels.visibility = View.VISIBLE
-            val heightPx = (215 * resources.displayMetrics.density).toInt()
+            val heightPx = (220 * resources.displayMetrics.density).toInt()
             binding.playerContainer.layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 heightPx
