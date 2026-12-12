@@ -40,6 +40,10 @@ data class EpisodeOption(
 
 class MainActivity : AppCompatActivity() {
 
+    private enum class SectionTab {
+        LIVE, VOD, SERIES, FAV
+    }
+
     private lateinit var binding: ActivityMainBinding
     private var exoPlayer: ExoPlayer? = null
     private var vlcManager: VlcPlayerManager? = null
@@ -51,7 +55,7 @@ class MainActivity : AppCompatActivity() {
     private var currentChannel: ChannelItem? = null
     private var epgByChannel: Map<String, List<EpgProgram>> = emptyMap()
 
-    private var activeTypeFilter = "ALL" // ALL, LIVE, VOD, SERIES, FAV
+    private var activeTab = SectionTab.LIVE
     private var activeQuery = ""
 
     private val defaultChannels = listOf(
@@ -63,11 +67,13 @@ class MainActivity : AppCompatActivity() {
         ChannelItem(
             name = "Sample HLS Stream 2",
             streamUrl = "https://demo.unified-streaming.com/k8s/features/stable/video/tears-of-steel/tears-of-steel.ism/.m3u8",
-            group = "Film (VOD)"
+            group = "Canlı TV"
         )
     )
 
-    private val allChannels = mutableListOf<ChannelItem>()
+    private val liveChannels = mutableListOf<ChannelItem>()
+    private val vodItems = mutableListOf<ChannelItem>()
+    private val seriesItems = mutableListOf<ChannelItem>()
     private val visibleChannels = mutableListOf<ChannelItem>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -96,36 +102,32 @@ class MainActivity : AppCompatActivity() {
         val savedStreamUrl = savedInstanceState?.getString("current_stream_url")
             ?: prefs.getString("current_stream_url", null)
 
-        val backupResult = BackupManager.importBackup(this)
-        if (backupResult.isSuccess) {
-            val restored = backupResult.getOrThrow()
-            if (restored.channels.isNotEmpty()) {
-                replaceAllChannels(restored.channels, restored.favorites)
-                val target = allChannels.firstOrNull { it.streamUrl == savedStreamUrl } ?: allChannels.first()
-                playChannel(target, persistSelection = false)
-            }
-        } else {
-            val lastM3uUrl = prefs.getString("last_m3u_url", null)
-            val xtreamHost = prefs.getString("xtream_host", null)
-            val xtreamUser = prefs.getString("xtream_user", null)
-            val xtreamPass = prefs.getString("xtream_pass", null)
+        liveChannels.clear()
+        liveChannels.addAll(defaultChannels.map { it.copy() })
+        vodItems.clear()
+        seriesItems.clear()
+        syncFavoritesState()
+        switchTab(SectionTab.LIVE)
 
-            replaceAllChannels(defaultChannels.map { it.copy() }, favorites)
-            val initial = allChannels.firstOrNull { it.streamUrl == savedStreamUrl } ?: allChannels.firstOrNull()
-            initial?.let { playChannel(it, persistSelection = false) }
+        val initial = liveChannels.firstOrNull { it.streamUrl == savedStreamUrl } ?: liveChannels.firstOrNull()
+        initial?.let { playChannel(it, persistSelection = false) }
 
-            if (!xtreamHost.isNullOrBlank() && !xtreamUser.isNullOrBlank()) {
-                loadXtreamAllContent(
-                    XtreamConfig(
-                        hostUrl = xtreamHost,
-                        username = xtreamUser,
-                        password = xtreamPass.orEmpty()
-                    ),
-                    preferredStreamUrl = savedStreamUrl
-                )
-            } else if (!lastM3uUrl.isNullOrBlank()) {
-                loadM3uFromUrl(lastM3uUrl, preferredStreamUrl = savedStreamUrl)
-            }
+        val xtreamHost = prefs.getString("xtream_host", null)
+        val xtreamUser = prefs.getString("xtream_user", null)
+        val xtreamPass = prefs.getString("xtream_pass", null)
+        val lastM3uUrl = prefs.getString("last_m3u_url", null)
+
+        if (!xtreamHost.isNullOrBlank() && !xtreamUser.isNullOrBlank()) {
+            loadXtreamAllContent(
+                XtreamConfig(
+                    hostUrl = xtreamHost,
+                    username = xtreamUser,
+                    password = xtreamPass.orEmpty()
+                ),
+                preferredStreamUrl = savedStreamUrl
+            )
+        } else if (!lastM3uUrl.isNullOrBlank()) {
+            loadM3uFromUrl(lastM3uUrl, preferredStreamUrl = savedStreamUrl)
         }
 
         val lastEpgUrl = prefs.getString("last_epg_url", null)
@@ -134,42 +136,28 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun replaceAllChannels(newList: List<ChannelItem>, extraFavorites: Set<String> = emptySet()) {
-        favorites.addAll(extraFavorites)
-        allChannels.clear()
-        allChannels.addAll(newList)
-        syncFavoritesState()
-        applyFilter(query = activeQuery, typeFilter = activeTypeFilter)
+    private fun switchTab(tab: SectionTab) {
+        activeTab = tab
+        refreshVisibleList()
     }
 
-    private fun matchesTypeFilter(channel: ChannelItem, typeFilter: String): Boolean {
-        val g = channel.group.lowercase(Locale.getDefault())
-        val isSeries = channel.streamUrl.contains("action=get_series_info") || g.startsWith("dizi") || g.contains("series")
-        val isVod = !isSeries && (g.startsWith("vod") || g.startsWith("film") || g.contains("movie"))
-        val isLive = !isSeries && !isVod
-
-        return when (typeFilter) {
-            "LIVE" -> isLive
-            "VOD" -> isVod
-            "SERIES" -> isSeries
-            "FAV" -> channel.isFavorite || favorites.contains(channel.streamUrl)
-            else -> true
+    private fun refreshVisibleList() {
+        val q = activeQuery.trim().lowercase(Locale.getDefault())
+        val sourceList: List<ChannelItem> = when (activeTab) {
+            SectionTab.LIVE -> liveChannels
+            SectionTab.VOD -> vodItems
+            SectionTab.SERIES -> seriesItems
+            SectionTab.FAV -> (liveChannels + vodItems + seriesItems).filter {
+                it.isFavorite || favorites.contains(it.streamUrl)
+            }
         }
-    }
-
-    private fun applyFilter(query: String, typeFilter: String) {
-        activeQuery = query.trim()
-        activeTypeFilter = typeFilter
-        val q = activeQuery.lowercase(Locale.getDefault())
 
         visibleChannels.clear()
         visibleChannels.addAll(
-            allChannels.filter { ch ->
-                val matchesType = matchesTypeFilter(ch, typeFilter)
-                val matchesQuery = q.isEmpty() ||
+            sourceList.filter { ch ->
+                q.isEmpty() ||
                     ch.name.lowercase(Locale.getDefault()).contains(q) ||
                     ch.group.lowercase(Locale.getDefault()).contains(q)
-                matchesType && matchesQuery
             }
         )
         binding.rvChannels.adapter?.notifyDataSetChanged()
@@ -203,7 +191,10 @@ class MainActivity : AppCompatActivity() {
     private fun setupButtons() {
         binding.btnLoadM3u.setOnClickListener { showM3uDialog() }
         binding.btnLoadXtream.setOnClickListener { showXtreamDialog() }
-        binding.btnFilter.setOnClickListener { showFilterDialog() }
+        binding.btnTabLive.setOnClickListener { switchTab(SectionTab.LIVE) }
+        binding.btnTabVod.setOnClickListener { switchTab(SectionTab.VOD) }
+        binding.btnTabSeries.setOnClickListener { switchTab(SectionTab.SERIES) }
+        binding.btnFilter.setOnClickListener { showSearchDialog() }
         binding.btnLoadEpg.setOnClickListener { showEpgDialog() }
         binding.btnRemind.setOnClickListener { scheduleNextProgramReminder() }
         binding.btnFullscreen.setOnClickListener { toggleFullscreen() }
@@ -246,34 +237,27 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun showFilterDialog() {
+    private fun showSearchDialog() {
         val searchInput = EditText(this).apply {
-            hint = "İsimle ara (boş bırakılabilir)"
+            hint = "Aktif bölümde ara (boş = tümü)"
             setText(activeQuery)
         }
 
-        val options = arrayOf(
-            "Tümü (Canlı + Film + Dizi)",
-            "Sadece Canlı TV",
-            "Sadece Filmler (VOD)",
-            "Sadece Diziler",
-            "Sadece Favoriler"
-        )
-
         AlertDialog.Builder(this)
-            .setTitle("Tür ve Arama Filtresi")
+            .setTitle("Arama ve Favoriler")
             .setView(searchInput)
-            .setItems(options) { _, which ->
-                val chosenType = when (which) {
-                    1 -> "LIVE"
-                    2 -> "VOD"
-                    3 -> "SERIES"
-                    4 -> "FAV"
-                    else -> "ALL"
-                }
-                applyFilter(query = searchInput.text.toString(), typeFilter = chosenType)
+            .setPositiveButton("Ara") { _, _ ->
+                activeQuery = searchInput.text.toString()
+                refreshVisibleList()
             }
-            .setNegativeButton("İptal", null)
+            .setNeutralButton("Favoriler") { _, _ ->
+                activeQuery = searchInput.text.toString()
+                switchTab(SectionTab.FAV)
+            }
+            .setNegativeButton("Temizle") { _, _ ->
+                activeQuery = ""
+                refreshVisibleList()
+            }
             .show()
     }
 
@@ -439,9 +423,9 @@ class MainActivity : AppCompatActivity() {
         container.addView(passInput)
 
         AlertDialog.Builder(this)
-            .setTitle("Xtream Giriş (Canlı TV + Film + Dizi)")
+            .setTitle("Xtream Giriş")
             .setView(container)
-            .setPositiveButton("Bağlan ve Tümünü Getir") { _, _ ->
+            .setPositiveButton("Bağlan") { _, _ ->
                 val config = XtreamConfig(
                     hostUrl = hostInput.text.toString().trim(),
                     username = userInput.text.toString().trim(),
@@ -470,9 +454,14 @@ class MainActivity : AppCompatActivity() {
                 val rawText = withContext(Dispatchers.IO) { URL(m3uUrl).readText() }
                 val parsed = withContext(Dispatchers.Default) { M3uParser.parse(rawText) }
                 if (parsed.isNotEmpty()) {
-                    replaceAllChannels(parsed)
-                    BackupManager.exportBackup(this@MainActivity, allChannels, favorites)
-                    val target = allChannels.firstOrNull { it.streamUrl == preferredStreamUrl } ?: allChannels.first()
+                    liveChannels.clear()
+                    liveChannels.addAll(parsed)
+                    vodItems.clear()
+                    seriesItems.clear()
+                    syncFavoritesState()
+                    BackupManager.exportBackup(this@MainActivity, liveChannels, favorites)
+                    switchTab(SectionTab.LIVE)
+                    val target = liveChannels.firstOrNull { it.streamUrl == preferredStreamUrl } ?: liveChannels.first()
                     playChannel(target)
                 } else {
                     binding.tvCurrentChannel.text = "M3U listesinde kanal bulunamadı."
@@ -485,7 +474,7 @@ class MainActivity : AppCompatActivity() {
 
     fun loadXtreamAllContent(config: XtreamConfig, preferredStreamUrl: String? = null) {
         saveXtreamPrefs(config)
-        binding.tvCurrentChannel.text = "Xtream: Canlı TV, Filmler ve Diziler yükleniyor..."
+        binding.tvCurrentChannel.text = "Xtream verileri çekiliyor..."
         lifecycleScope.launch {
             try {
                 val liveDeferred = async { XtreamClient.fetchLiveChannels(config) }
@@ -496,23 +485,24 @@ class MainActivity : AppCompatActivity() {
                 val vodList = vodDeferred.await().getOrDefault(emptyList())
                 val seriesList = seriesDeferred.await().getOrDefault(emptyList())
 
-                val combined = buildList {
-                    addAll(liveList.map { it.copy(group = "Canlı TV (${it.group})") })
-                    addAll(vodList.map { it.copy(group = "Film (${it.group})") })
-                    addAll(seriesList.map { it.copy(group = "Dizi (${it.group})") })
-                }
+                liveChannels.clear()
+                liveChannels.addAll(liveList)
 
-                if (combined.isNotEmpty()) {
-                    replaceAllChannels(combined)
-                    BackupManager.exportBackup(this@MainActivity, allChannels, favorites)
-                    val firstPlayable = allChannels.firstOrNull { it.streamUrl == preferredStreamUrl }
-                        ?: allChannels.firstOrNull { !it.streamUrl.contains("action=get_series_info") }
-                    firstPlayable?.let { playChannel(it) }
-                    binding.tvCurrentChannel.text =
-                        "Yüklendi: ${liveList.size} Canlı, ${vodList.size} Film, ${seriesList.size} Dizi"
-                } else {
-                    binding.tvCurrentChannel.text = "Xtream hesabında içerik bulunamadı."
-                }
+                vodItems.clear()
+                vodItems.addAll(vodList)
+
+                seriesItems.clear()
+                seriesItems.addAll(seriesList)
+
+                syncFavoritesState()
+                BackupManager.exportBackup(this@MainActivity, liveChannels + vodItems + seriesItems, favorites)
+                switchTab(SectionTab.LIVE)
+
+                val targetLive = liveChannels.firstOrNull { it.streamUrl == preferredStreamUrl } ?: liveChannels.firstOrNull()
+                targetLive?.let { playChannel(it) }
+
+                binding.tvCurrentChannel.text =
+                    "Canlı: ${liveChannels.size} | Filmler: ${vodItems.size} | Diziler: ${seriesItems.size}"
             } catch (e: Exception) {
                 binding.tvCurrentChannel.text = "Xtream bağlantı hatası: ${e.message}"
             }
@@ -625,7 +615,7 @@ class MainActivity : AppCompatActivity() {
                     favorites.remove(channel.streamUrl)
                 }
                 persistSessionState()
-                BackupManager.exportBackup(this, allChannels, favorites)
+                BackupManager.exportBackup(this, liveChannels + vodItems + seriesItems, favorites)
             }
         )
     }
@@ -681,7 +671,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun backupChannelsAndFavorites() {
-        BackupManager.exportBackup(this, allChannels, favorites)
+        BackupManager.exportBackup(this, liveChannels + vodItems + seriesItems, favorites)
             .onSuccess { file ->
                 binding.tvCurrentChannel.text = "Yedek alındı: ${file.name}"
             }
@@ -696,10 +686,26 @@ class MainActivity : AppCompatActivity() {
                 favorites.clear()
                 favorites.addAll(restored.favorites)
                 if (restored.channels.isNotEmpty()) {
-                    replaceAllChannels(restored.channels, restored.favorites)
+                    liveChannels.clear()
+                    vodItems.clear()
+                    seriesItems.clear()
+
+                    restored.channels.forEach { ch ->
+                        val g = ch.group.lowercase(Locale.getDefault())
+                        when {
+                            ch.streamUrl.contains("action=get_series_info") || g.contains("dizi") || g.contains("series") ->
+                                seriesItems.add(ch)
+                            g.startsWith("vod") || g.contains("film") || g.contains("movie") ->
+                                vodItems.add(ch)
+                            else ->
+                                liveChannels.add(ch)
+                        }
+                    }
                 }
+                syncFavoritesState()
+                switchTab(SectionTab.LIVE)
                 visibleChannels.firstOrNull()?.let { playChannel(it) }
-                binding.tvCurrentChannel.text = "Yedek geri yüklendi (${allChannels.size} öğe)."
+                binding.tvCurrentChannel.text = "Yedek geri yüklendi."
             }
             .onFailure { err ->
                 binding.tvCurrentChannel.text = "Geri yükleme hatası: ${err.message}"
@@ -707,7 +713,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun syncFavoritesState() {
-        allChannels.forEach { ch ->
+        (liveChannels + vodItems + seriesItems).forEach { ch ->
             ch.isFavorite = ch.isFavorite || favorites.contains(ch.streamUrl)
             if (ch.isFavorite) {
                 favorites.add(ch.streamUrl)
