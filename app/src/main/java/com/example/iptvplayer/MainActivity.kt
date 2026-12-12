@@ -10,11 +10,13 @@ import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ListView
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -33,7 +35,18 @@ import com.example.iptvplayer.network.XtreamClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import java.net.URL
+
+data class SavedPlaylist(
+    val name: String,
+    val type: String, // "xtream" | "m3u"
+    val host: String,
+    val user: String,
+    val pass: String,
+    val m3uUrl: String
+)
 
 data class UiTile(
     val title: String,
@@ -47,10 +60,16 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var recycler: RecyclerView
     private lateinit var etSearch: EditText
+    private lateinit var btnPlaylistPicker: Button
+
     private var currentTab = "live"
     private var host = ""
     private var user = ""
     private var pass = ""
+    private var directM3uUrl = ""
+    private var savedPlaylists = mutableListOf<SavedPlaylist>()
+    private var activePlaylistName = "Varsayılan"
+
     private var allTiles: List<UiTile> = emptyList()
     private var currentPosterMode = false
 
@@ -66,28 +85,46 @@ class MainActivity : AppCompatActivity() {
 
         try {
             setContentView(R.layout.activity_main)
-
-            val prefs = getSharedPreferences("iptv_prefs", MODE_PRIVATE)
-            host = prefs.getString("host", "") ?: ""
-            user = prefs.getString("user", "") ?: ""
-            pass = prefs.getString("pass", "") ?: ""
+            loadSavedState()
 
             recycler = findViewById(R.id.recyclerGrid)
             recycler.layoutManager = GridLayoutManager(this, 4)
 
             val rootLayout = recycler.parent as? ViewGroup
-            etSearch = EditText(this).apply {
-                hint = "Ara..."
-                setTextColor(Color.WHITE)
-                setHintTextColor(Color.parseColor("#9FA3C7"))
-                setBackgroundColor(Color.parseColor("#2B2D4E"))
-                setPadding(24, 14, 24, 14)
-                maxLines = 1
-                setHorizontallyScrolling(true)
+            val topActionRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = 16 }
+                ).apply { bottomMargin = 14 }
+            }
+
+            btnPlaylistPicker = Button(this).apply {
+                text = "☰ Liste: $activePlaylistName"
+                setTextColor(Color.WHITE)
+                setBackgroundColor(Color.parseColor("#141414"))
+                textSize = 12f
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { rightMargin = 10 }
+                setOnClickListener { showPlaylistManagerDialog() }
+            }
+
+            etSearch = EditText(this).apply {
+                hint = "Hızlı ara..."
+                setTextColor(Color.WHITE)
+                setHintTextColor(Color.parseColor("#A3A3A3"))
+                setBackgroundColor(Color.parseColor("#141414"))
+                setPadding(22, 12, 22, 12)
+                maxLines = 1
+                setHorizontallyScrolling(true)
+                layoutParams = LinearLayout.LayoutParams(
+                    0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    1f
+                )
                 addTextChangedListener(object : TextWatcher {
                     override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
                     override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
@@ -96,7 +133,10 @@ class MainActivity : AppCompatActivity() {
                     override fun afterTextChanged(s: Editable?) = Unit
                 })
             }
-            rootLayout?.addView(etSearch, (rootLayout.childCount - 1).coerceAtLeast(0))
+
+            topActionRow.addView(btnPlaylistPicker)
+            topActionRow.addView(etSearch)
+            rootLayout?.addView(topActionRow, (rootLayout.childCount - 1).coerceAtLeast(0))
 
             val btnLive = findViewById<Button>(R.id.btnTabLive)
             val btnVod = findViewById<Button>(R.id.btnTabVod)
@@ -106,10 +146,10 @@ class MainActivity : AppCompatActivity() {
                 currentTab = active
                 listOf(btnLive to "live", btnVod to "vod", btnSeries to "series").forEach { (btn, key) ->
                     if (key == active) {
-                        btn.setBackgroundColor(Color.parseColor("#E8D8B5"))
-                        btn.setTextColor(Color.parseColor("#1A1B36"))
+                        btn.setBackgroundColor(Color.WHITE)
+                        btn.setTextColor(Color.BLACK)
                     } else {
-                        btn.setBackgroundColor(Color.parseColor("#393B63"))
+                        btn.setBackgroundColor(Color.parseColor("#141414"))
                         btn.setTextColor(Color.WHITE)
                     }
                 }
@@ -129,6 +169,127 @@ class MainActivity : AppCompatActivity() {
                 .setPositiveButton("Tamam", null)
                 .show()
         }
+    }
+
+    private fun loadSavedState() {
+        val prefs = getSharedPreferences("iptv_prefs", MODE_PRIVATE)
+        host = prefs.getString("host", "") ?: ""
+        user = prefs.getString("user", "") ?: ""
+        pass = prefs.getString("pass", "") ?: ""
+        directM3uUrl = prefs.getString("m3u_url", "") ?: ""
+        activePlaylistName = prefs.getString("active_playlist", "Varsayılan") ?: "Varsayılan"
+
+        savedPlaylists.clear()
+        val rawJson = prefs.getString("playlists_json", "[]") ?: "[]"
+        try {
+            val arr = JSONArray(rawJson)
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                savedPlaylists.add(
+                    SavedPlaylist(
+                        name = obj.optString("name", "Liste ${i + 1}"),
+                        type = obj.optString("type", "xtream"),
+                        host = obj.optString("host", ""),
+                        user = obj.optString("user", ""),
+                        pass = obj.optString("pass", ""),
+                        m3uUrl = obj.optString("m3uUrl", "")
+                    )
+                )
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun persistSavedState() {
+        val arr = JSONArray()
+        savedPlaylists.forEach { item ->
+            arr.put(
+                JSONObject().apply {
+                    put("name", item.name)
+                    put("type", item.type)
+                    put("host", item.host)
+                    put("user", item.user)
+                    put("pass", item.pass)
+                    put("m3uUrl", item.m3uUrl)
+                }
+            )
+        }
+        getSharedPreferences("iptv_prefs", MODE_PRIVATE).edit()
+            .putString("host", host)
+            .putString("user", user)
+            .putString("pass", pass)
+            .putString("m3u_url", directM3uUrl)
+            .putString("active_playlist", activePlaylistName)
+            .putString("playlists_json", arr.toString())
+            .apply()
+        btnPlaylistPicker.text = "☰ Liste: $activePlaylistName"
+    }
+
+    private fun upsertPlaylist(entry: SavedPlaylist) {
+        savedPlaylists.removeAll { it.name.equals(entry.name, ignoreCase = true) }
+        savedPlaylists.add(0, entry)
+        activePlaylistName = entry.name
+        host = entry.host
+        user = entry.user
+        pass = entry.pass
+        directM3uUrl = entry.m3uUrl
+        persistSavedState()
+    }
+
+    private fun showPlaylistManagerDialog() {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24, 16, 24, 12)
+        }
+
+        val btnNew = Button(this).apply {
+            text = "+ Yeni Xtream / M3U8 Ekle"
+            setTextColor(Color.BLACK)
+            setBackgroundColor(Color.WHITE)
+            setOnClickListener {
+                showConfigDialog()
+            }
+        }
+        box.addView(btnNew)
+
+        val labels = savedPlaylists.map { p ->
+            val modeTag = if (p.type == "m3u") "M3U8" else "XTREAM"
+            val activeMark = if (p.name == activePlaylistName) " ✓" else ""
+            "${p.name} [$modeTag]$activeMark"
+        }
+
+        val lv = ListView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                420
+            ).apply { topMargin = 12 }
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_list_item_1, labels)
+        }
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Hiremco Portal / Çalma Listeleri")
+            .setView(box)
+            .setNegativeButton("Kapat", null)
+            .create()
+
+        lv.setOnItemClickListener { _, _, position, _ ->
+            val selected = savedPlaylists.getOrNull(position) ?: return@setOnItemClickListener
+            activePlaylistName = selected.name
+            host = selected.host
+            user = selected.user
+            pass = selected.pass
+            directM3uUrl = selected.m3uUrl
+            persistSavedState()
+            dialog.dismiss()
+            if (selected.type == "m3u" && selected.m3uUrl.isNotBlank()) {
+                loadDirectM3u(selected.m3uUrl)
+            } else {
+                loadCategories()
+            }
+        }
+
+        box.addView(lv)
+        dialog.show()
     }
 
     private fun setGridData(tiles: List<UiTile>, posterGrid: Boolean) {
@@ -175,12 +336,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showConfigDialog() {
-        val prefs = getSharedPreferences("iptv_prefs", MODE_PRIVATE)
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(40, 24, 40, 12)
         }
 
+        val etName = EditText(this).apply {
+            hint = "Liste Adı (Örn: Ana Portal)"
+            setText(activePlaylistName)
+        }
         val etHost = EditText(this).apply {
             hint = "Xtream URL (http://sunucu:8080)"
             setText(host)
@@ -195,8 +359,10 @@ class MainActivity : AppCompatActivity() {
         }
         val etM3u = EditText(this).apply {
             hint = "Doğrudan .m3u / .m3u8 linki"
+            setText(directM3uUrl)
         }
 
+        box.addView(etName)
         box.addView(etHost)
         box.addView(etUser)
         box.addView(etPass)
@@ -206,19 +372,38 @@ class MainActivity : AppCompatActivity() {
             .setTitle("Xtream veya M3U8 Bağlantısı")
             .setView(box)
             .setPositiveButton("Xtream Kaydet") { _, _ ->
-                host = etHost.text.toString().trim()
-                user = etUser.text.toString().trim()
-                pass = etPass.text.toString().trim()
-                prefs.edit()
-                    .putString("host", host)
-                    .putString("user", user)
-                    .putString("pass", pass)
-                    .apply()
+                val pName = etName.text.toString().trim().ifEmpty { "Xtream Portal" }
+                val pHost = etHost.text.toString().trim()
+                val pUser = etUser.text.toString().trim()
+                val pPass = etPass.text.toString().trim()
+                upsertPlaylist(
+                    SavedPlaylist(
+                        name = pName,
+                        type = "xtream",
+                        host = pHost,
+                        user = pUser,
+                        pass = pPass,
+                        m3uUrl = directM3uUrl
+                    )
+                )
                 loadCategories()
             }
             .setNeutralButton("M3U8 Aç") { _, _ ->
                 val url = etM3u.text.toString().trim()
-                if (url.isNotEmpty()) loadDirectM3u(url)
+                if (url.isNotEmpty()) {
+                    val pName = etName.text.toString().trim().ifEmpty { "M3U8 Liste" }
+                    upsertPlaylist(
+                        SavedPlaylist(
+                            name = pName,
+                            type = "m3u",
+                            host = host,
+                            user = user,
+                            pass = pass,
+                            m3uUrl = url
+                        )
+                    )
+                    loadDirectM3u(url)
+                }
             }
             .setNegativeButton("İptal", null)
             .show()
@@ -228,14 +413,14 @@ class MainActivity : AppCompatActivity() {
         etSearch.setText("")
         if (host.isBlank() || user.isBlank() || pass.isBlank()) {
             val sampleChannels = listOf(
-                "HLS Test Yayını 1" to "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8",
-                "HLS Test Yayını 2" to "https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8"
+                "001  HLS Test Yayını 1" to "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8",
+                "002  HLS Test Yayını 2" to "https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8"
             )
             val tiles = mutableListOf<UiTile>()
             tiles.add(UiTile("Xtream / M3U8 Ayarla", "AYAR") { showConfigDialog() })
-            sampleChannels.forEach { (name, url) ->
+            sampleChannels.forEachIndexed { idx, (name, url) ->
                 tiles.add(
-                    UiTile(name, "M3U8", null, url) {
+                    UiTile(name, "#${"%03d".format(idx + 1)}", null, url) {
                         openPlayer(name, url, sampleChannels, currentTab)
                     }
                 )
@@ -255,8 +440,8 @@ class MainActivity : AppCompatActivity() {
                 val cats = withContext(Dispatchers.IO) {
                     XtreamClient.create(host).getCategories(user, pass, action)
                 }
-                val tiles = cats.map { cat ->
-                    UiTile(cat.category_name, "›") { loadStreams(cat.category_id) }
+                val tiles = cats.mapIndexed { idx, cat ->
+                    UiTile(cat.category_name, "#${"%03d".format(idx + 1)}") { loadStreams(cat.category_id) }
                 }
                 setGridData(tiles, posterGrid = false)
             } catch (e: Exception) {
@@ -279,6 +464,7 @@ class MainActivity : AppCompatActivity() {
                     XtreamClient.create(host).getStreams(user, pass, action, categoryId)
                 }
                 val pairs = mutableListOf<Pair<String, String>>()
+                var chCounter = 1
                 val streamTiles = streams.mapNotNull { item ->
                     val id = item.stream_id ?: item.series_id ?: return@mapNotNull null
                     val poster = XtreamClient.resolveImageUrl(host, item.stream_icon)
@@ -292,13 +478,18 @@ class MainActivity : AppCompatActivity() {
                         } else {
                             XtreamClient.liveM3u8Url(host, user, pass, id)
                         }
-                        pairs.add(item.name to url)
+                        val numberedTitle = if (currentTab == "live") {
+                            "${"%03d".format(chCounter++)}  ${item.name}"
+                        } else {
+                            item.name
+                        }
+                        pairs.add(numberedTitle to url)
                         val tag = if (currentTab == "live") "M3U8" else (item.container_extension ?: "VOD").uppercase()
-                        UiTile(item.name, tag, poster, url) {
+                        UiTile(numberedTitle, tag, poster, url) {
                             if (currentTab == "vod") {
-                                showMovieDetailDialog(item, poster, url, pairs)
+                                showMovieDetailDialog(item, numberedTitle, poster, url, pairs)
                             } else {
-                                openPlayer(item.name, url, pairs, currentTab)
+                                openPlayer(numberedTitle, url, pairs, currentTab)
                             }
                         }
                     }
@@ -369,6 +560,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showMovieDetailDialog(
         item: StreamItem,
+        displayTitle: String,
         posterUrl: String?,
         url: String,
         channels: List<Pair<String, String>>
@@ -383,7 +575,7 @@ class MainActivity : AppCompatActivity() {
         val posterView = ImageView(this).apply {
             layoutParams = LinearLayout.LayoutParams(220, 320).apply { rightMargin = 20 }
             scaleType = ImageView.ScaleType.CENTER_CROP
-            setBackgroundColor(Color.parseColor("#282A4A"))
+            setBackgroundColor(Color.parseColor("#141414"))
         }
 
         val infoCol = LinearLayout(this).apply {
@@ -398,7 +590,7 @@ class MainActivity : AppCompatActivity() {
 
         val tvMeta = TextView(this).apply {
             text = metaText
-            setTextColor(Color.parseColor("#E8D8B5"))
+            setTextColor(Color.WHITE)
             textSize = 13f
             setPadding(0, 0, 0, 10)
         }
@@ -409,7 +601,7 @@ class MainActivity : AppCompatActivity() {
 
         val tvPlot = TextView(this).apply {
             text = plotText
-            setTextColor(Color.WHITE)
+            setTextColor(Color.parseColor("#E5E5E5"))
             textSize = 14f
         }
 
@@ -428,10 +620,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         AlertDialog.Builder(this)
-            .setTitle(item.name)
+            .setTitle(displayTitle)
             .setView(scroll)
             .setPositiveButton("▶ İzle") { _, _ ->
-                openPlayer(item.name, url, channels, "vod")
+                openPlayer(displayTitle, url, channels, "vod")
             }
             .setNegativeButton("Kapat", null)
             .show()
@@ -440,8 +632,8 @@ class MainActivity : AppCompatActivity() {
     private fun loadDirectM3u(url: String) {
         etSearch.setText("")
         if (url.contains(".m3u8") && !url.contains("type=m3u")) {
-            val singleList = listOf("M3U8 Yayın" to url)
-            openPlayer("M3U8 Yayın", url, singleList, "live")
+            val singleList = listOf("001  M3U8 Yayın" to url)
+            openPlayer("001  M3U8 Yayın", url, singleList, "live")
             return
         }
         lifecycleScope.launch {
@@ -450,15 +642,18 @@ class MainActivity : AppCompatActivity() {
                     val content = URL(url).readText()
                     XtreamClient.parseM3u(content)
                 }
+                val numbered = parsed.mapIndexed { idx, (title, streamUrl) ->
+                    "${"%03d".format(idx + 1)}  $title" to streamUrl
+                }
                 val backTile = UiTile("⬅ Ana Ekran", "") { loadCategories() }
-                val tiles = parsed.map { (title, streamUrl) ->
-                    UiTile(title, "M3U8", null, streamUrl) {
-                        openPlayer(title, streamUrl, parsed, "live")
+                val tiles = numbered.mapIndexed { idx, (title, streamUrl) ->
+                    UiTile(title, "#${"%03d".format(idx + 1)}", null, streamUrl) {
+                        openPlayer(title, streamUrl, numbered, "live")
                     }
                 }
                 setGridData(listOf(backTile) + tiles, posterGrid = false)
             } catch (e: Exception) {
-                openPlayer("M3U8 Yayın", url, listOf("M3U8 Yayın" to url), "live")
+                openPlayer("001  M3U8 Yayın", url, listOf("001  M3U8 Yayın" to url), "live")
             }
         }
     }
@@ -539,7 +734,7 @@ class MainActivity : AppCompatActivity() {
                     )
                 }
                 if (isPosterGrid) {
-                    setBackgroundColor(Color.parseColor("#CC181931"))
+                    setBackgroundColor(Color.parseColor("#E6000000"))
                 }
             }
 
@@ -551,7 +746,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             val badge = TextView(parent.context).apply {
-                setTextColor(Color.parseColor("#E8D8B5"))
+                setTextColor(Color.WHITE)
                 textSize = 11f
             }
 
@@ -568,6 +763,17 @@ class MainActivity : AppCompatActivity() {
             holder.tvTitle.text = item.title
             holder.tvBadge.text = item.badge
             holder.container.setOnClickListener { item.onClick() }
+            holder.container.setOnFocusChangeListener { _, hasFocus ->
+                if (hasFocus) {
+                    holder.tvTitle.setTextColor(Color.BLACK)
+                    holder.tvBadge.setTextColor(Color.BLACK)
+                    if (isPosterGrid) holder.footerBar.setBackgroundColor(Color.WHITE)
+                } else {
+                    holder.tvTitle.setTextColor(Color.WHITE)
+                    holder.tvBadge.setTextColor(Color.WHITE)
+                    if (isPosterGrid) holder.footerBar.setBackgroundColor(Color.parseColor("#E6000000"))
+                }
+            }
 
             if (isPosterGrid && !item.posterUrl.isNullOrBlank()) {
                 holder.posterView.setImageBitmap(null)
