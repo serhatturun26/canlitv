@@ -18,7 +18,11 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.example.simpleottplayer.databinding.ActivityMainBinding
 import kotlinx.coroutines.Dispatchers
@@ -153,8 +157,7 @@ class MainActivity : AppCompatActivity() {
     private fun restoreSavedSession(savedInstanceState: Bundle?) {
         val prefs = getSharedPreferences("ott_session_prefs", Context.MODE_PRIVATE)
         useVlc = prefs.getBoolean("use_vlc", false)
-        binding.playerView.visibility = if (useVlc) View.GONE else View.VISIBLE
-        binding.vlcVideoLayout.visibility = if (useVlc) View.VISIBLE else View.GONE
+        syncPlayerVisibility()
 
         val savedFavs = prefs.getStringSet("favorites", emptySet()).orEmpty()
         favorites.clear()
@@ -181,7 +184,14 @@ class MainActivity : AppCompatActivity() {
             )
         } else if (!lastM3uUrl.isNullOrBlank()) {
             loadM3uFromUrl(lastM3uUrl, preferredStreamUrl = savedStreamUrl)
+        } else {
+            binding.tvCurrentChannel.text = "Yayın seçilmedi — '+ Liste' ile M3U veya Xtream ekleyin"
         }
+    }
+
+    private fun syncPlayerVisibility() {
+        binding.playerView.visibility = if (useVlc) View.GONE else View.VISIBLE
+        binding.vlcVideoLayout.visibility = if (useVlc) View.VISIBLE else View.GONE
     }
 
     private fun updateTabVisuals() {
@@ -277,8 +287,7 @@ class MainActivity : AppCompatActivity() {
                     1 -> showCategoryDialog()
                     2 -> {
                         useVlc = !useVlc
-                        binding.playerView.visibility = if (useVlc) View.GONE else View.VISIBLE
-                        binding.vlcVideoLayout.visibility = if (useVlc) View.VISIBLE else View.GONE
+                        syncPlayerVisibility()
                         persistSessionState()
                         currentChannel?.let { playChannel(it, persistSelection = false) }
                     }
@@ -339,10 +348,49 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun initPlayers() {
-        exoPlayer = ExoPlayer.Builder(this).build().also { exo ->
-            binding.playerView.player = exo
-            binding.playerView.keepScreenOn = true
-        }
+        val httpFactory = DefaultHttpDataSource.Factory()
+            .setUserAgent("IPTVProPlayer/1.0 (Android TV)")
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(12_000)
+            .setReadTimeoutMs(15_000)
+
+        exoPlayer = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+            .build()
+            .also { exo ->
+                binding.playerView.player = exo
+                binding.playerView.keepScreenOn = true
+                exo.addListener(object : Player.Listener {
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        when (playbackState) {
+                            Player.STATE_BUFFERING -> {
+                                currentChannel?.let {
+                                    binding.tvCurrentChannel.text = "Bağlanıyor: ${it.name}..."
+                                }
+                            }
+                            Player.STATE_READY -> {
+                                currentChannel?.let {
+                                    val prefix = if (currentVisibleIndex >= 0) "#${currentVisibleIndex + 1} " else ""
+                                    binding.tvCurrentChannel.text = "$prefix${it.name} (${it.group})"
+                                }
+                            }
+                            Player.STATE_ENDED -> {
+                                currentChannel?.let {
+                                    binding.tvCurrentChannel.text = "Yayın sona erdi: ${it.name}"
+                                }
+                            }
+                            Player.STATE_IDLE -> Unit
+                        }
+                    }
+
+                    override fun onPlayerError(error: PlaybackException) {
+                        val ch = currentChannel
+                        val namePart = ch?.name ?: "Yayın"
+                        binding.tvCurrentChannel.text =
+                            "Oynatma hatası ($namePart): ${error.errorCodeName} — VLC ile denemek için Menü tuşuna basın"
+                    }
+                })
+            }
 
         vlcManager = VlcPlayerManager(this).also { vlc ->
             vlc.attachView(binding.vlcVideoLayout)
@@ -478,8 +526,10 @@ class MainActivity : AppCompatActivity() {
                 val targetLive = liveChannels.firstOrNull { it.streamUrl == preferredStreamUrl } ?: liveChannels.firstOrNull()
                 targetLive?.let { playChannel(it) }
 
-                binding.tvCurrentChannel.text =
-                    "Canlı: ${liveChannels.size} | Filmler: ${vodItems.size} | Diziler: ${seriesItems.size}"
+                if (targetLive == null) {
+                    binding.tvCurrentChannel.text =
+                        "Canlı: ${liveChannels.size} | Filmler: ${vodItems.size} | Diziler: ${seriesItems.size}"
+                }
             } catch (e: Exception) {
                 binding.tvCurrentChannel.text = "Xtream bağlantı hatası: ${e.message}"
             }
@@ -487,29 +537,37 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun playChannel(channel: ChannelItem, persistSelection: Boolean = true) {
+        if (channel.streamUrl.isBlank()) {
+            binding.tvCurrentChannel.text = "Geçersiz akış URL'si: ${channel.name}"
+            return
+        }
+
         if (channel.streamUrl.contains("action=get_series_info")) {
             openSeriesEpisodes(channel)
             return
         }
 
         keepScreenAwake(true)
+        syncPlayerVisibility()
         currentChannel = channel
         val idx = visibleChannels.indexOfFirst { it.streamUrl == channel.streamUrl }
         if (idx >= 0) currentVisibleIndex = idx
 
         val prefix = if (currentVisibleIndex >= 0) "#${currentVisibleIndex + 1} " else ""
-        binding.tvCurrentChannel.text = "$prefix${channel.name} (${channel.group})"
+        binding.tvCurrentChannel.text = "Bağlanıyor: $prefix${channel.name} (${channel.group})"
         if (persistSelection) {
             persistSessionState()
         }
 
         if (useVlc) {
-            exoPlayer?.pause()
+            exoPlayer?.stop()
             vlcManager?.play(channel.streamUrl)
         } else {
             vlcManager?.pause()
             val mediaItem = MediaItem.fromUri(channel.streamUrl)
             exoPlayer?.apply {
+                stop()
+                clearMediaItems()
                 setMediaItem(mediaItem)
                 prepare()
                 playWhenReady = true
