@@ -1,13 +1,16 @@
 package com.example.iptvplayer
 
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -33,6 +36,7 @@ import java.net.URL
 data class UiTile(
     val title: String,
     val badge: String,
+    val posterUrl: String? = null,
     val streamUrl: String? = null,
     val onClick: () -> Unit
 )
@@ -187,12 +191,12 @@ class MainActivity : AppCompatActivity() {
             tiles.add(UiTile("Xtream / M3U8 Ayarla", "AYAR") { showConfigDialog() })
             sampleChannels.forEach { (name, url) ->
                 tiles.add(
-                    UiTile(name, "M3U8", url) {
+                    UiTile(name, "M3U8", null, url) {
                         openPlayer(name, url, sampleChannels, currentTab)
                     }
                 )
             }
-            recycler.adapter = TileAdapter(tiles)
+            recycler.adapter = TileAdapter(tiles, isPosterGrid = false)
             return
         }
 
@@ -210,7 +214,7 @@ class MainActivity : AppCompatActivity() {
                 val tiles = cats.map { cat ->
                     UiTile(cat.category_name, "›") { loadStreams(cat.category_id) }
                 }
-                recycler.adapter = TileAdapter(tiles)
+                recycler.adapter = TileAdapter(tiles, isPosterGrid = false)
             } catch (e: Exception) {
                 Toast.makeText(this@MainActivity, "Bağlantı hatası: ${e.message}", Toast.LENGTH_LONG).show()
             }
@@ -238,10 +242,11 @@ class MainActivity : AppCompatActivity() {
                         XtreamClient.liveM3u8Url(host, user, pass, id)
                     }
                     pairs.add(item.name to url)
+                    val poster = XtreamClient.resolveImageUrl(host, item.stream_icon)
                     val tag = if (currentTab == "live") "M3U8" else (item.container_extension ?: "VOD").uppercase()
-                    UiTile(item.name, tag, url) {
+                    UiTile(item.name, tag, poster, url) {
                         if (currentTab == "vod") {
-                            showMovieDetailDialog(item, url, pairs)
+                            showMovieDetailDialog(item, poster, url, pairs)
                         } else {
                             openPlayer(item.name, url, pairs, currentTab)
                         }
@@ -249,7 +254,10 @@ class MainActivity : AppCompatActivity() {
                 }
                 activeChannelPairs = pairs
                 val backTile = UiTile("⬅ Kategoriler", "") { loadCategories() }
-                recycler.adapter = TileAdapter(listOf(backTile) + streamTiles)
+                recycler.adapter = TileAdapter(
+                    listOf(backTile) + streamTiles,
+                    isPosterGrid = currentTab != "live"
+                )
             } catch (e: Exception) {
                 Toast.makeText(this@MainActivity, "Yayın listesi alınamadı: ${e.message}", Toast.LENGTH_LONG).show()
             }
@@ -258,6 +266,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showMovieDetailDialog(
         item: StreamItem,
+        posterUrl: String?,
         url: String,
         channels: List<Pair<String, String>>
     ) {
@@ -308,16 +317,9 @@ class MainActivity : AppCompatActivity() {
         container.addView(infoCol)
         scroll.addView(container)
 
-        val posterUrl = XtreamClient.resolveImageUrl(host, item.stream_icon)
         if (!posterUrl.isNullOrBlank()) {
             lifecycleScope.launch {
-                val bmp = withContext(Dispatchers.IO) {
-                    try {
-                        URL(posterUrl).openStream().use { BitmapFactory.decodeStream(it) }
-                    } catch (_: Exception) {
-                        null
-                    }
-                }
+                val bmp = fetchBitmap(posterUrl)
                 if (bmp != null) posterView.setImageBitmap(bmp)
             }
         }
@@ -347,11 +349,11 @@ class MainActivity : AppCompatActivity() {
                 activeChannelPairs = parsed
                 val backTile = UiTile("⬅ Ana Ekran", "") { loadCategories() }
                 val tiles = parsed.map { (title, streamUrl) ->
-                    UiTile(title, "M3U8", streamUrl) {
+                    UiTile(title, "M3U8", null, streamUrl) {
                         openPlayer(title, streamUrl, parsed, "live")
                     }
                 }
-                recycler.adapter = TileAdapter(listOf(backTile) + tiles)
+                recycler.adapter = TileAdapter(listOf(backTile) + tiles, isPosterGrid = false)
             } catch (e: Exception) {
                 openPlayer("M3U8 Yayın", url, listOf("M3U8 Yayın" to url), "live")
             }
@@ -373,44 +375,110 @@ class MainActivity : AppCompatActivity() {
         startActivity(intent)
     }
 
-    private class TileAdapter(private val items: List<UiTile>) :
-        RecyclerView.Adapter<TileAdapter.VH>() {
+    private suspend fun fetchBitmap(imageUrl: String): Bitmap? {
+        return withContext(Dispatchers.IO) {
+            try {
+                URL(imageUrl).openStream().use { BitmapFactory.decodeStream(it) }
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
 
-        class VH(val view: LinearLayout, val tvTitle: TextView, val tvBadge: TextView) :
-            RecyclerView.ViewHolder(view)
+    private class TileAdapter(
+        private val items: List<UiTile>,
+        private val isPosterGrid: Boolean
+    ) : RecyclerView.Adapter<TileAdapter.VH>() {
+
+        class VH(
+            val container: FrameLayout,
+            val posterView: ImageView,
+            val footerBar: LinearLayout,
+            val tvTitle: TextView,
+            val tvBadge: TextView
+        ) : RecyclerView.ViewHolder(container)
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
-            val row = LinearLayout(parent.context).apply {
+            val heightPx = if (isPosterGrid) 320 else 150
+            val container = FrameLayout(parent.context).apply {
                 layoutParams = RecyclerView.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
-                    150
+                    heightPx
                 ).apply { setMargins(8, 8, 8, 8) }
-                orientation = LinearLayout.HORIZONTAL
-                setPadding(24, 12, 24, 12)
                 setBackgroundResource(R.drawable.card_selector)
                 isFocusable = true
                 isFocusableInTouchMode = true
             }
+
+            val posterView = ImageView(parent.context).apply {
+                layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                visibility = if (isPosterGrid) View.VISIBLE else View.GONE
+            }
+
+            val footerBar = LinearLayout(parent.context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(16, 10, 16, 10)
+                layoutParams = if (isPosterGrid) {
+                    FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.WRAP_CONTENT,
+                        Gravity.BOTTOM
+                    )
+                } else {
+                    FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT
+                    )
+                }
+                if (isPosterGrid) {
+                    setBackgroundColor(Color.parseColor("#CC181931"))
+                }
+            }
+
             val title = TextView(parent.context).apply {
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 setTextColor(Color.WHITE)
-                textSize = 14f
+                textSize = if (isPosterGrid) 12f else 14f
                 maxLines = 2
             }
+
             val badge = TextView(parent.context).apply {
-                setTextColor(Color.parseColor("#B8BAD6"))
-                textSize = 12f
+                setTextColor(Color.parseColor("#E8D8B5"))
+                textSize = 11f
             }
-            row.addView(title)
-            row.addView(badge)
-            return VH(row, title, badge)
+
+            footerBar.addView(title)
+            footerBar.addView(badge)
+            container.addView(posterView)
+            container.addView(footerBar)
+
+            return VH(container, posterView, footerBar, title, badge)
         }
 
         override fun onBindViewHolder(holder: VH, position: Int) {
             val item = items[position]
             holder.tvTitle.text = item.title
             holder.tvBadge.text = item.badge
-            holder.view.setOnClickListener { item.onClick() }
+            holder.container.setOnClickListener { item.onClick() }
+
+            if (isPosterGrid && !item.posterUrl.isNullOrBlank()) {
+                holder.posterView.setImageBitmap(null)
+                holder.posterView.tag = item.posterUrl
+                val act = holder.container.context as? MainActivity
+                act?.lifecycleScope?.launch {
+                    val bmp = act.fetchBitmap(item.posterUrl)
+                    if (bmp != null && holder.posterView.tag == item.posterUrl) {
+                        holder.posterView.setImageBitmap(bmp)
+                    }
+                }
+            } else {
+                holder.posterView.setImageBitmap(null)
+            }
         }
 
         override fun getItemCount(): Int = items.size
