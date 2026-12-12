@@ -5,6 +5,8 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
@@ -52,6 +54,7 @@ class MainActivity : AppCompatActivity() {
 
     private val favorites = mutableSetOf<String>()
     private var currentChannel: ChannelItem? = null
+    private var currentVisibleIndex: Int = -1
 
     private var activeTab = SectionTab.LIVE
     private var activeCategory: String? = null
@@ -60,6 +63,22 @@ class MainActivity : AppCompatActivity() {
     private val vodItems = mutableListOf<ChannelItem>()
     private val seriesItems = mutableListOf<ChannelItem>()
     private val visibleChannels = mutableListOf<ChannelItem>()
+
+    private val numberInputHandler = Handler(Looper.getMainLooper())
+    private val numberInputBuffer = StringBuilder()
+    private val submitNumberRunnable = Runnable {
+        val typed = numberInputBuffer.toString()
+        numberInputBuffer.clear()
+        val channelNumber = typed.toIntOrNull() ?: return@Runnable
+        val targetIndex = channelNumber - 1
+        if (targetIndex in visibleChannels.indices) {
+            currentVisibleIndex = targetIndex
+            binding.rvChannels.scrollToPosition(targetIndex)
+            playChannel(visibleChannels[targetIndex])
+        } else {
+            binding.tvCurrentChannel.text = "Kanal #$channelNumber bulunamadı"
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -215,6 +234,9 @@ class MainActivity : AppCompatActivity() {
                 activeCategory == null || ch.group == activeCategory
             }
         )
+        currentVisibleIndex = currentChannel?.let { cur ->
+            visibleChannels.indexOfFirst { it.streamUrl == cur.streamUrl }
+        } ?: -1
         binding.rvChannels.adapter?.notifyDataSetChanged()
     }
 
@@ -424,7 +446,11 @@ class MainActivity : AppCompatActivity() {
 
         keepScreenAwake(true)
         currentChannel = channel
-        binding.tvCurrentChannel.text = "${channel.name} (${channel.group})"
+        val idx = visibleChannels.indexOfFirst { it.streamUrl == channel.streamUrl }
+        if (idx >= 0) currentVisibleIndex = idx
+
+        val prefix = if (currentVisibleIndex >= 0) "#${currentVisibleIndex + 1} " else ""
+        binding.tvCurrentChannel.text = "$prefix${channel.name} (${channel.group})"
         if (persistSelection) {
             persistSessionState()
         }
@@ -441,6 +467,44 @@ class MainActivity : AppCompatActivity() {
                 playWhenReady = true
             }
         }
+    }
+
+    private fun stepChannel(delta: Int) {
+        if (visibleChannels.isEmpty()) return
+        val baseIndex = if (currentVisibleIndex in visibleChannels.indices) currentVisibleIndex else 0
+        val nextIndex = (baseIndex + delta + visibleChannels.size) % visibleChannels.size
+        currentVisibleIndex = nextIndex
+        binding.rvChannels.scrollToPosition(nextIndex)
+        playChannel(visibleChannels[nextIndex])
+    }
+
+    private fun togglePlayPause() {
+        if (useVlc) {
+            vlcManager?.pause()
+        } else {
+            exoPlayer?.let { exo ->
+                if (exo.isPlaying) exo.pause() else exo.play()
+            }
+        }
+    }
+
+    private fun seekByMillis(deltaMs: Long) {
+        if (useVlc) return
+        exoPlayer?.let { exo ->
+            val target = (exo.currentPosition + deltaMs).coerceAtLeast(0L)
+            exo.seekTo(target)
+        }
+    }
+
+    private fun appendDigitKey(digit: Int) {
+        if (visibleChannels.isEmpty()) return
+        if (numberInputBuffer.length >= 4) {
+            numberInputBuffer.clear()
+        }
+        numberInputBuffer.append(digit)
+        binding.tvCurrentChannel.text = "Kanal Numarası: $numberInputBuffer"
+        numberInputHandler.removeCallbacks(submitNumberRunnable)
+        numberInputHandler.postDelayed(submitNumberRunnable, 1100L)
     }
 
     private fun openSeriesEpisodes(seriesItem: ChannelItem) {
@@ -546,20 +610,62 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (keyCode in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9) {
+            appendDigitKey(keyCode - KeyEvent.KEYCODE_0)
+            return true
+        }
+        if (keyCode in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9) {
+            appendDigitKey(keyCode - KeyEvent.KEYCODE_NUMPAD_0)
+            return true
+        }
+
         return when (keyCode) {
-            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                exoPlayer?.let { exo ->
-                    if (exo.isPlaying) exo.pause() else exo.play()
+            KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                stepChannel(1)
+                true
+            }
+            KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                stepChannel(-1)
+                true
+            }
+            KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                if (!binding.rvChannels.hasFocus() && currentFocus !is android.widget.Button) {
+                    stepChannel(1)
+                    true
+                } else {
+                    super.onKeyDown(keyCode, event)
                 }
+            }
+            KeyEvent.KEYCODE_DPAD_LEFT -> {
+                if (!binding.rvChannels.hasFocus() && currentFocus !is android.widget.Button) {
+                    stepChannel(-1)
+                    true
+                } else {
+                    super.onKeyDown(keyCode, event)
+                }
+            }
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                togglePlayPause()
+                true
+            }
+            KeyEvent.KEYCODE_MEDIA_STOP -> {
+                exoPlayer?.stop()
+                vlcManager?.pause()
+                true
+            }
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+                seekByMillis(10_000L)
+                true
+            }
+            KeyEvent.KEYCODE_MEDIA_REWIND -> {
+                seekByMillis(-10_000L)
                 true
             }
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                if (binding.rvChannels.hasFocus()) {
+                if (binding.rvChannels.hasFocus() || currentFocus is android.widget.Button) {
                     super.onKeyDown(keyCode, event)
                 } else {
-                    exoPlayer?.let { exo ->
-                        if (exo.isPlaying) exo.pause() else exo.play()
-                    }
+                    togglePlayPause()
                     true
                 }
             }
@@ -569,6 +675,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        numberInputHandler.removeCallbacks(submitNumberRunnable)
         persistSessionState()
         exoPlayer?.pause()
         vlcManager?.pause()
@@ -576,6 +683,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        numberInputHandler.removeCallbacks(submitNumberRunnable)
         keepScreenAwake(false)
         exoPlayer?.release()
         exoPlayer = null
