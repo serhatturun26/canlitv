@@ -251,6 +251,54 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun showRemoteQuickMenuDialog() {
+        val playerLabel = if (useVlc) "Player Değiştir (Şu an: VLC -> Exo)" else "Player Değiştir (Şu an: Exo -> VLC)"
+        val active = currentChannel
+        val favLabel = if (active == null) {
+            "Favori İşlemi (Yayın seçili değil)"
+        } else if (active.isFavorite || favorites.contains(active.streamUrl)) {
+            "Favorilerden Çıkar (${active.name})"
+        } else {
+            "Favorilere Ekle (${active.name})"
+        }
+
+        val options = arrayOf(
+            "Liste Ekle (M3U / Xtream)",
+            "Kategori Seç",
+            playerLabel,
+            favLabel
+        )
+
+        AlertDialog.Builder(this)
+            .setTitle("Kumanda Hızlı Menü")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> showAddPlaylistDialog()
+                    1 -> showCategoryDialog()
+                    2 -> {
+                        useVlc = !useVlc
+                        binding.playerView.visibility = if (useVlc) View.GONE else View.VISIBLE
+                        binding.vlcVideoLayout.visibility = if (useVlc) View.VISIBLE else View.GONE
+                        persistSessionState()
+                        currentChannel?.let { playChannel(it, persistSelection = false) }
+                    }
+                    3 -> {
+                        val target = currentChannel ?: return@setItems
+                        target.isFavorite = !target.isFavorite
+                        if (target.isFavorite) {
+                            favorites.add(target.streamUrl)
+                        } else {
+                            favorites.remove(target.streamUrl)
+                        }
+                        persistSessionState()
+                        binding.rvChannels.adapter?.notifyDataSetChanged()
+                    }
+                }
+            }
+            .setNegativeButton("Kapat", null)
+            .show()
+    }
+
     private fun showCategoryDialog() {
         val groups = getTabSourceList(activeTab)
             .map { it.group }
@@ -620,6 +668,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         return when (keyCode) {
+            KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_INFO, KeyEvent.KEYCODE_GUIDE, KeyEvent.KEYCODE_SETTINGS -> {
+                showRemoteQuickMenuDialog()
+                true
+            }
             KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_MEDIA_NEXT -> {
                 stepChannel(1)
                 true
