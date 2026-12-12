@@ -2,26 +2,30 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#0D1117"
+    android:background="#0B0F17"
     android:orientation="vertical">
 
-    <!-- Üst Başlık / Kaynak Yönetimi Barı -->
+    <!-- Üst Başlık Barı -->
     <LinearLayout
         android:id="@+id/topBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="#161B22"
+        android:background="#111622"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:padding="10dp">
+        android:paddingStart="12dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="10dp">
 
         <TextView
             android:id="@+id/tvAppTitle"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:letterSpacing="0.04"
             android:text="IPTV PRO STREAM PLAYER"
-            android:textColor="#FFFFFF"
+            android:textColor="#F0F6FC"
             android:textSize="15sp"
             android:textStyle="bold" />
 
@@ -29,21 +33,28 @@
             android:id="@+id/btnAddPlaylist"
             android:layout_width="wrap_content"
             android:layout_height="36dp"
-            android:layout_marginEnd="6dp"
-            android:backgroundTint="#238636"
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/bg_tab_active"
             android:focusable="true"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
             android:text="+ Liste"
+            android:textAllCaps="false"
             android:textColor="#FFFFFF"
-            android:textSize="12sp" />
+            android:textSize="12sp"
+            android:textStyle="bold" />
 
         <Button
             android:id="@+id/btnMoreMenu"
             android:layout_width="wrap_content"
             android:layout_height="36dp"
-            android:backgroundTint="#30363D"
+            android:background="@drawable/bg_tab_idle"
             android:focusable="true"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
             android:text="Menü"
-            android:textColor="#FFFFFF"
+            android:textAllCaps="false"
+            android:textColor="#C9D1D9"
             android:textSize="12sp" />
     </LinearLayout>
 
@@ -51,7 +62,7 @@
     <FrameLayout
         android:id="@+id/playerContainer"
         android:layout_width="match_parent"
-        android:layout_height="215dp"
+        android:layout_height="220dp"
         android:background="#000000">
 
         <androidx.media3.ui.PlayerView
@@ -66,19 +77,24 @@
             android:visibility="gone" />
     </FrameLayout>
 
-    <!-- Aktif Yayın ve EPG Bilgi Kartı -->
+    <!-- Aktif Yayın ve EPG Kartı -->
     <LinearLayout
         android:id="@+id/infoCard"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="#161B22"
+        android:layout_marginStart="10dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginEnd="10dp"
+        android:background="@drawable/bg_card_surface"
         android:orientation="vertical"
-        android:padding="10dp">
+        android:padding="12dp">
 
         <TextView
             android:id="@+id/tvCurrentChannel"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
             android:text="Yayın seçilmedi"
             android:textColor="#FFFFFF"
             android:textSize="15sp"
@@ -88,71 +104,85 @@
             android:id="@+id/tvEpgInfo"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
+            android:layout_marginTop="4dp"
+            android:ellipsize="end"
+            android:maxLines="2"
             android:text="EPG: Yayın rehberi yüklenmedi"
             android:textColor="#8B949E"
             android:textSize="12sp" />
     </LinearLayout>
 
-    <!-- Ana Mod Sekmeleri (Canlı TV / Filmler / Diziler / Favoriler) -->
+    <!-- Ana Bölüm Sekmeleri -->
     <LinearLayout
         android:id="@+id/modeTabs"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="#0D1117"
-        android:orientation="horizontal"
-        android:paddingStart="8dp"
-        android:paddingTop="8dp"
-        android:paddingEnd="8dp"
-        android:paddingBottom="4dp">
+        android:layout_marginStart="10dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginEnd="10dp"
+        android:orientation="horizontal">
 
         <Button
             android:id="@+id/btnTabLive"
             android:layout_width="0dp"
-            android:layout_height="40dp"
-            android:layout_marginEnd="4dp"
+            android:layout_height="38dp"
+            android:layout_marginEnd="6dp"
             android:layout_weight="1"
+            android:background="@drawable/bg_tab_active"
             android:focusable="true"
             android:text="Canlı TV"
-            android:textSize="11sp" />
+            android:textAllCaps="false"
+            android:textColor="#FFFFFF"
+            android:textSize="12sp"
+            android:textStyle="bold" />
 
         <Button
             android:id="@+id/btnTabVod"
             android:layout_width="0dp"
-            android:layout_height="40dp"
-            android:layout_marginEnd="4dp"
+            android:layout_height="38dp"
+            android:layout_marginEnd="6dp"
             android:layout_weight="1"
+            android:background="@drawable/bg_tab_idle"
             android:focusable="true"
             android:text="Filmler"
-            android:textSize="11sp" />
+            android:textAllCaps="false"
+            android:textColor="#8B949E"
+            android:textSize="12sp" />
 
         <Button
             android:id="@+id/btnTabSeries"
             android:layout_width="0dp"
-            android:layout_height="40dp"
-            android:layout_marginEnd="4dp"
+            android:layout_height="38dp"
+            android:layout_marginEnd="6dp"
             android:layout_weight="1"
+            android:background="@drawable/bg_tab_idle"
             android:focusable="true"
             android:text="Diziler"
-            android:textSize="11sp" />
+            android:textAllCaps="false"
+            android:textColor="#8B949E"
+            android:textSize="12sp" />
 
         <Button
             android:id="@+id/btnTabFav"
             android:layout_width="0dp"
-            android:layout_height="40dp"
+            android:layout_height="38dp"
             android:layout_weight="1"
+            android:background="@drawable/bg_tab_idle"
             android:focusable="true"
             android:text="Favoriler"
-            android:textSize="11sp" />
+            android:textAllCaps="false"
+            android:textColor="#8B949E"
+            android:textSize="12sp" />
     </LinearLayout>
 
-    <!-- Alt Hızlı Araç Satırı (Kategori, Ara, Tam Ekran, Player) -->
+    <!-- Alt Hızlı Araç Satırı -->
     <HorizontalScrollView
         android:id="@+id/subToolbar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:paddingStart="8dp"
-        android:paddingEnd="8dp"
+        android:layout_marginTop="8dp"
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp"
         android:paddingBottom="6dp"
         android:scrollbars="none">
 
@@ -164,36 +194,56 @@
             <Button
                 android:id="@+id/btnCategory"
                 android:layout_width="wrap_content"
-                android:layout_height="36dp"
-                android:layout_marginEnd="6dp"
+                android:layout_height="34dp"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/bg_tab_idle"
                 android:focusable="true"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
                 android:text="Kategori"
+                android:textAllCaps="false"
+                android:textColor="#C9D1D9"
                 android:textSize="12sp" />
 
             <Button
                 android:id="@+id/btnFilter"
                 android:layout_width="wrap_content"
-                android:layout_height="36dp"
-                android:layout_marginEnd="6dp"
+                android:layout_height="34dp"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/bg_tab_idle"
                 android:focusable="true"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
                 android:text="Ara"
+                android:textAllCaps="false"
+                android:textColor="#C9D1D9"
                 android:textSize="12sp" />
 
             <Button
                 android:id="@+id/btnSwitchPlayer"
                 android:layout_width="wrap_content"
-                android:layout_height="36dp"
-                android:layout_marginEnd="6dp"
+                android:layout_height="34dp"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/bg_tab_idle"
                 android:focusable="true"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
                 android:text="Player: Exo"
+                android:textAllCaps="false"
+                android:textColor="#58A6FF"
                 android:textSize="12sp" />
 
             <Button
                 android:id="@+id/btnFullscreen"
                 android:layout_width="wrap_content"
-                android:layout_height="36dp"
+                android:layout_height="34dp"
+                android:background="@drawable/bg_tab_idle"
                 android:focusable="true"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
                 android:text="Tam Ekran"
+                android:textAllCaps="false"
+                android:textColor="#C9D1D9"
                 android:textSize="12sp" />
         </LinearLayout>
     </HorizontalScrollView>
@@ -203,6 +253,9 @@
         android:id="@+id/rvChannels"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1" />
+        android:layout_weight="1"
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp"
+        android:paddingBottom="10dp" />
 
 </LinearLayout>
