@@ -63,7 +63,7 @@
             android:visibility="gone" />
     </FrameLayout>
 
-    <!-- Aktif Yayın Bilgi Kartı -->
+    <!-- Aktif Bölüm, Kategori ve Yayın Bilgi Kartı -->
     <LinearLayout
         android:id="@+id/infoCard"
         android:layout_width="match_parent"
@@ -76,9 +76,19 @@
         android:padding="12dp">
 
         <TextView
+            android:id="@+id/tvActiveSection"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Bölüm: Canlı TV  |  Kategori: Tümü"
+            android:textColor="#58A6FF"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <TextView
             android:id="@+id/tvCurrentChannel"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
             android:ellipsize="end"
             android:maxLines="1"
             android:text="Yayın seçilmedi"
