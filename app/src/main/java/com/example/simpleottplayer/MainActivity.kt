@@ -2,14 +2,21 @@ package com.example.simpleottplayer
 
 import android.os.Bundle
 import android.view.KeyEvent
+import android.view.View
 import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.LinearLayout
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.example.simpleottplayer.databinding.ActivityMainBinding
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.net.URL
 
 data class ChannelItem(
     val name: String,
@@ -21,7 +28,10 @@ data class ChannelItem(
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
-    private var player: ExoPlayer? = null
+    private var exoPlayer: ExoPlayer? = null
+    private var vlcManager: VlcPlayerManager? = null
+    private var useVlc = false
+
     private lateinit var dvrRecorder: DvrRecorder
     private val favorites = mutableSetOf<String>()
     private var currentChannel: ChannelItem? = null
@@ -45,26 +55,124 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         dvrRecorder = DvrRecorder(this)
-        initPlayer()
+        initPlayers()
+        setupButtons()
         setupChannelList()
 
         channels.firstOrNull()?.let { playChannel(it) }
     }
 
-    private fun initPlayer() {
-        player = ExoPlayer.Builder(this).build().also { exoPlayer ->
-            binding.playerView.player = exoPlayer
+    private fun initPlayers() {
+        exoPlayer = ExoPlayer.Builder(this).build().also { exo ->
+            binding.playerView.player = exo
+        }
+
+        vlcManager = VlcPlayerManager(this).also { vlc ->
+            vlc.attachView(binding.vlcVideoLayout)
+        }
+    }
+
+    private fun setupButtons() {
+        binding.btnLoadM3u.setOnClickListener { showM3uDialog() }
+        binding.btnLoadXtream.setOnClickListener { showXtreamDialog() }
+
+        binding.btnSwitchPlayer.setOnClickListener {
+            useVlc = !useVlc
+            binding.btnSwitchPlayer.text = if (useVlc) "Player: VLC" else "Player: Exo"
+            binding.playerView.visibility = if (useVlc) View.GONE else View.VISIBLE
+            binding.vlcVideoLayout.visibility = if (useVlc) View.VISIBLE else View.GONE
+            currentChannel?.let { playChannel(it) }
+        }
+
+        binding.btnDvr.setOnClickListener { toggleCurrentChannelRecording() }
+        binding.btnBackup.setOnClickListener { backupChannelsAndFavorites() }
+        binding.btnRestore.setOnClickListener { restoreChannelsAndFavorites() }
+    }
+
+    private fun showM3uDialog() {
+        val input = EditText(this).apply {
+            hint = "https://ornek-adres.com/liste.m3u8"
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle("M3U / M3U8 URL Yükle")
+            .setView(input)
+            .setPositiveButton("Yükle") { _, _ ->
+                val url = input.text.toString().trim()
+                if (url.isNotEmpty()) {
+                    loadM3uFromUrl(url)
+                }
+            }
+            .setNegativeButton("İptal", null)
+            .show()
+    }
+
+    private fun showXtreamDialog() {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(40, 20, 40, 10)
+        }
+        val hostInput = EditText(this).apply { hint = "Host (örn: http://panel:8080)" }
+        val userInput = EditText(this).apply { hint = "Kullanıcı Adı" }
+        val passInput = EditText(this).apply { hint = "Şifre" }
+
+        container.addView(hostInput)
+        container.addView(userInput)
+        container.addView(passInput)
+
+        AlertDialog.Builder(this)
+            .setTitle("Xtream Codes Giriş")
+            .setView(container)
+            .setPositiveButton("Bağlan") { _, _ ->
+                val config = XtreamConfig(
+                    hostUrl = hostInput.text.toString().trim(),
+                    username = userInput.text.toString().trim(),
+                    password = passInput.text.toString().trim()
+                )
+                if (config.hostUrl.isNotEmpty() && config.username.isNotEmpty()) {
+                    loadXtreamLiveChannels(config)
+                }
+            }
+            .setNegativeButton("İptal", null)
+            .show()
+    }
+
+    private fun loadM3uFromUrl(m3uUrl: String) {
+        binding.tvCurrentChannel.text = "M3U listesi yükleniyor..."
+        lifecycleScope.launch {
+            try {
+                val rawText = withContext(Dispatchers.IO) { URL(m3uUrl).readText() }
+                val parsed = withContext(Dispatchers.Default) { M3uParser.parse(rawText) }
+                if (parsed.isNotEmpty()) {
+                    channels.clear()
+                    channels.addAll(parsed)
+                    syncFavoritesState()
+                    binding.rvChannels.adapter?.notifyDataSetChanged()
+                    playChannel(channels.first())
+                } else {
+                    binding.tvCurrentChannel.text = "M3U listesinde kanal bulunamadı."
+                }
+            } catch (e: Exception) {
+                binding.tvCurrentChannel.text = "M3U yükleme hatası: ${e.message}"
+            }
         }
     }
 
     private fun playChannel(channel: ChannelItem) {
         currentChannel = channel
         binding.tvCurrentChannel.text = "${channel.name} (${channel.group})"
-        val mediaItem = MediaItem.fromUri(channel.streamUrl)
-        player?.apply {
-            setMediaItem(mediaItem)
-            prepare()
-            playWhenReady = true
+
+        if (useVlc) {
+            exoPlayer?.pause()
+            vlcManager?.play(channel.streamUrl)
+        } else {
+            vlcManager?.pause()
+            val mediaItem = MediaItem.fromUri(channel.streamUrl)
+            exoPlayer?.apply {
+                setMediaItem(mediaItem)
+                prepare()
+                playWhenReady = true
+            }
         }
     }
 
@@ -87,6 +195,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun loadXtreamLiveChannels(config: XtreamConfig) {
+        binding.tvCurrentChannel.text = "Xtream kanalları çekiliyor..."
         lifecycleScope.launch {
             XtreamClient.fetchLiveChannels(config)
                 .onSuccess { fetched ->
@@ -109,6 +218,7 @@ class MainActivity : AppCompatActivity() {
     fun toggleCurrentChannelRecording() {
         if (dvrRecorder.isCurrentlyRecording()) {
             dvrRecorder.stopRecording()
+            binding.btnDvr.text = "DVR Kayıt"
             binding.tvCurrentChannel.text = "Kayıt durduruldu: ${dvrRecorder.activeFilePath.orEmpty()}"
             return
         }
@@ -124,16 +234,19 @@ class MainActivity : AppCompatActivity() {
             channelName = active.name,
             onStarted = { file ->
                 runOnUiThread {
+                    binding.btnDvr.text = "Kaydı Durdur"
                     binding.tvCurrentChannel.text = "Kayıt başladı: ${file.name}"
                 }
             },
             onError = { message ->
                 runOnUiThread {
+                    binding.btnDvr.text = "DVR Kayıt"
                     binding.tvCurrentChannel.text = message
                 }
             },
             onStopped = { file ->
                 runOnUiThread {
+                    binding.btnDvr.text = "DVR Kayıt"
                     if (file != null) {
                         binding.tvCurrentChannel.text = "Kayıt tamamlandı: ${file.name}"
                     }
@@ -183,7 +296,7 @@ class MainActivity : AppCompatActivity() {
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         return when (keyCode) {
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                player?.let { exo ->
+                exoPlayer?.let { exo ->
                     if (exo.isPlaying) exo.pause() else exo.play()
                 }
                 true
@@ -192,7 +305,7 @@ class MainActivity : AppCompatActivity() {
                 if (binding.rvChannels.hasFocus()) {
                     super.onKeyDown(keyCode, event)
                 } else {
-                    player?.let { exo ->
+                    exoPlayer?.let { exo ->
                         if (exo.isPlaying) exo.pause() else exo.play()
                     }
                     true
@@ -204,13 +317,16 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
-        player?.pause()
+        exoPlayer?.pause()
+        vlcManager?.pause()
     }
 
     override fun onDestroy() {
         super.onDestroy()
         dvrRecorder.stopRecording()
-        player?.release()
-        player = null
+        exoPlayer?.release()
+        exoPlayer = null
+        vlcManager?.release()
+        vlcManager = null
     }
 }
