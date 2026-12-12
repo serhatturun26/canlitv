@@ -82,7 +82,8 @@ class MainActivity : AppCompatActivity() {
                 setHintTextColor(Color.parseColor("#9FA3C7"))
                 setBackgroundColor(Color.parseColor("#2B2D4E"))
                 setPadding(24, 14, 24, 14)
-                singleLine = true
+                maxLines = 1
+                setHorizontallyScrolling(true)
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
@@ -314,7 +315,11 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 val info = withContext(Dispatchers.IO) {
-                    XtreamClient.create(host).getSeriesInfo(user = user, pass = pass, seriesId = seriesId)
+                    XtreamClient.create(host).getSeriesInfo(
+                        username = user,
+                        password = pass,
+                        seriesId = seriesId
+                    )
                 }
                 val episodesMap = info.episodes.orEmpty()
                 val episodeEntries = mutableListOf<Triple<String, String, String>>()
