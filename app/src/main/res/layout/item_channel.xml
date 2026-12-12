@@ -2,11 +2,21 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="?attr/selectableItemBackground"
+    android:layout_marginBottom="6dp"
+    android:background="@drawable/bg_card_surface"
     android:focusable="true"
     android:gravity="center_vertical"
     android:orientation="horizontal"
     android:padding="12dp">
+
+    <TextView
+        android:id="@+id/tvIndex"
+        android:layout_width="36dp"
+        android:layout_height="wrap_content"
+        android:text="1"
+        android:textColor="#8B949E"
+        android:textSize="13sp"
+        android:textStyle="bold" />
 
     <LinearLayout
         android:layout_width="0dp"
@@ -16,26 +26,39 @@
 
         <TextView
             android:id="@+id/tvChannelName"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:textColor="#FFFFFF"
-            android:textSize="15sp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="Kanal / İçerik Adı"
+            android:textColor="#F0F6FC"
+            android:textSize="14sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/tvChannelGroup"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:textColor="#AAAAAA"
-            android:textSize="12sp" />
+            android:layout_marginTop="4dp"
+            android:background="@drawable/bg_tab_idle"
+            android:paddingStart="8dp"
+            android:paddingTop="2dp"
+            android:paddingEnd="8dp"
+            android:paddingBottom="2dp"
+            android:text="Kategori"
+            android:textColor="#58A6FF"
+            android:textSize="11sp"
+            android:textStyle="bold" />
     </LinearLayout>
 
-    <ImageButton
-        android:id="@+id/btnFavorite"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
-        android:background="?attr/selectableItemBackgroundBorderless"
-        android:contentDescription="Favori"
-        android:src="@android:drawable/btn_star_big_off" />
+    <TextView
+        android:id="@+id/tvFavStar"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:paddingStart="10dp"
+        android:paddingEnd="4dp"
+        android:text="☆"
+        android:textColor="#E3B341"
+        android:textSize="18sp" />
 
 </LinearLayout>
