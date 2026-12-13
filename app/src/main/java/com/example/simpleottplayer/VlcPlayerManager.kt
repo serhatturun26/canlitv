@@ -9,36 +9,74 @@ import org.videolan.libvlc.util.VLCVideoLayout
 
 class VlcPlayerManager(context: Context) {
 
-    private val libVlc = LibVLC(
-        context,
-        arrayListOf("--no-drop-late-frames", "--no-skip-frames", "--rtsp-tcp")
-    )
-    private val mediaPlayer = MediaPlayer(libVlc)
+    private val libVLC: LibVLC
+    private val mediaPlayer: MediaPlayer
+
+    init {
+        val options = arrayListOf(
+            "--no-drop-late-frames",
+            "--no-skip-frames",
+            "--rtsp-tcp",
+            "--network-caching=2500",
+            "--live-caching=2500",
+            "--file-caching=2500",
+            "--clock-jitter=0",
+            "--clock-synchro=0",
+            "--avcodec-hw=any",
+            "--avcodec-fast",
+            "--audio-time-stretch",
+            "--aout=opensles,android_audiotrack"
+        )
+        libVLC = LibVLC(context.applicationContext, options)
+        mediaPlayer = MediaPlayer(libVLC)
+    }
 
     fun attachView(videoLayout: VLCVideoLayout) {
         mediaPlayer.attachViews(videoLayout, null, false, false)
     }
 
     fun play(url: String) {
-        val media = Media(libVlc, Uri.parse(url)).apply {
-            setHWDecoderEnabled(true, false)
-            addOption(":network-caching=1500")
+        try {
+            mediaPlayer.stop()
+            val media = Media(libVLC, Uri.parse(url)).apply {
+                setHWDecoderEnabled(true, false)
+                addOption(":network-caching=2500")
+                addOption(":live-caching=2500")
+                addOption(":clock-jitter=0")
+                addOption(":clock-synchro=0")
+            }
+            mediaPlayer.media = media
+            media.release()
+            mediaPlayer.play()
+        } catch (_: Throwable) {
         }
-        mediaPlayer.media = media
-        media.release()
-        mediaPlayer.play()
     }
 
     fun pause() {
-        if (mediaPlayer.isPlaying) {
-            mediaPlayer.pause()
+        try {
+            if (mediaPlayer.isPlaying) {
+                mediaPlayer.pause()
+            } else {
+                mediaPlayer.play()
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun stop() {
+        try {
+            mediaPlayer.stop()
+        } catch (_: Throwable) {
         }
     }
 
     fun release() {
-        mediaPlayer.stop()
-        mediaPlayer.detachViews()
-        mediaPlayer.release()
-        libVlc.release()
+        try {
+            mediaPlayer.stop()
+            mediaPlayer.detachViews()
+            mediaPlayer.release()
+            libVLC.release()
+        } catch (_: Throwable) {
+        }
     }
 }
