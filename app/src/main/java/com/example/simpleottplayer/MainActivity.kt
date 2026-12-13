@@ -731,13 +731,24 @@ class MainActivity : AppCompatActivity() {
             btn.setTextColor(if (selected) Color.WHITE else Color.parseColor("#8B949E"))
             btn.setTypeface(null, if (selected) Typeface.BOLD else Typeface.NORMAL)
         }
-        binding.btnCategory.text = activeCategory?.let { "Kat: $it" } ?: if (onlyFavorites) "Favoriler" else "Kategoriler"
+        binding.btnCategory.text = when {
+            searchQuery.isNotBlank() -> "Ara: $searchQuery"
+            onlyFavorites -> "Favoriler"
+            activeCategory != null -> "Kat: $activeCategory"
+            else -> "Kategoriler"
+        }
         val tabLabel = when (activeTab) {
             SectionTab.LIVE -> "Canlı TV (${liveChannels.size})"
             SectionTab.VOD -> "Filmler (${vodItems.size})"
             SectionTab.SERIES -> "Diziler (${seriesItems.size})"
         }
-        binding.tvActiveSection.text = "Bölüm: $tabLabel  |  Filtre: ${activeCategory ?: if (onlyFavorites) "Favoriler" else "Tüm Kategoriler"}"
+        val filterSummary = buildList {
+            if (onlyFavorites) add("Favoriler")
+            if (activeCategory != null) add(activeCategory)
+            if (searchQuery.isNotBlank()) add("\"$searchQuery\"")
+        }.ifEmpty { listOf("Tüm Kategoriler") }.joinToString(" • ")
+
+        binding.tvActiveSection.text = "Bölüm: $tabLabel  |  Filtre: $filterSummary"
     }
 
     private fun getTabSourceList(tab: SectionTab): List<ChannelItem> = when (tab) {
@@ -767,10 +778,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshVisibleList() {
         val sourceList = getTabSourceList(activeTab)
+        val q = searchQuery.trim()
         val filtered = sourceList.filter { ch ->
             val catMatch = activeCategory == null || ch.group == activeCategory
             val favMatch = !onlyFavorites || ch.isFavorite || favorites.contains(ch.streamUrl)
-            catMatch && favMatch
+            val queryMatch = q.isEmpty() ||
+                ch.name.contains(q, ignoreCase = true) ||
+                ch.group.contains(q, ignoreCase = true)
+            catMatch && favMatch && queryMatch
         }
         visibleChannels.clear()
         visibleChannels.addAll(filtered)
@@ -796,6 +811,36 @@ class MainActivity : AppCompatActivity() {
         bottomStripAdapter?.setActiveStreamUrl(currentChannel?.streamUrl)
         bottomStripAdapter?.notifyDataSetChanged()
         updateBottomChannelStripVisibilityAndSelection()
+    }
+
+    private fun showSearchDialog() {
+        val input = EditText(this).apply {
+            hint = "Kanal, film veya dizi adı yazın..."
+            setText(searchQuery)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("İçerik Ara")
+            .setView(input)
+            .setPositiveButton("Ara") { _, _ ->
+                searchQuery = input.text.toString().trim()
+                updateTabVisuals()
+                refreshVisibleList()
+                binding.rvChannels.scrollToPosition(0)
+                binding.tvCurrentChannel.text = if (searchQuery.isBlank()) {
+                    "Arama temizlendi"
+                } else {
+                    "\"$searchQuery\" için ${visibleChannels.size} sonuç"
+                }
+            }
+            .setNeutralButton("Temizle") { _, _ ->
+                searchQuery = ""
+                updateTabVisuals()
+                refreshVisibleList()
+                binding.rvChannels.scrollToPosition(0)
+                binding.tvCurrentChannel.text = "Arama temizlendi"
+            }
+            .setNegativeButton("İptal", null)
+            .show()
     }
 
     private fun showCategoryDialog() {
@@ -937,6 +982,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnQrPair.setOnClickListener { showQrPairingDialog() }
         binding.btnLoadM3u.setOnClickListener { showM3uDialog() }
         binding.btnLoadXtream.setOnClickListener { showXtreamDialog() }
+        binding.root.findViewById<View>(R.id.btnSearch)?.setOnClickListener { showSearchDialog() }
         binding.btnTabLive.setOnClickListener { switchTab(SectionTab.LIVE) }
         binding.btnTabVod.setOnClickListener { switchTab(SectionTab.VOD) }
         binding.btnTabSeries.setOnClickListener { switchTab(SectionTab.SERIES) }
