@@ -4,17 +4,26 @@
     android:layout_height="wrap_content"
     android:layout_marginBottom="6dp"
     android:background="@drawable/bg_focus_item"
-    android:clickable="true"
     android:focusable="true"
     android:focusableInTouchMode="false"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:padding="12dp">
+    android:padding="8dp">
+
+    <ImageView
+        android:id="@+id/ivPoster"
+        android:layout_width="52dp"
+        android:layout_height="74dp"
+        android:layout_marginEnd="10dp"
+        android:background="#161B22"
+        android:contentDescription="Poster"
+        android:scaleType="centerCrop" />
 
     <TextView
-        android:id="@+id/tvIndex"
+        android:id="@+id/tvChannelNumber"
         android:layout_width="36dp"
         android:layout_height="wrap_content"
+        android:gravity="center"
         android:text="1"
         android:textColor="#8B949E"
         android:textSize="13sp"
@@ -23,6 +32,8 @@
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
+        android:layout_marginStart="6dp"
+        android:layout_marginEnd="8dp"
         android:layout_weight="1"
         android:orientation="vertical">
 
@@ -31,39 +42,31 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:ellipsize="end"
-            android:maxLines="1"
-            android:text="Kanal / İçerik Adı"
-            android:textColor="#F0F6FC"
+            android:maxLines="2"
+            android:text="Kanal / Film Adı"
+            android:textColor="#E6EDF3"
             android:textSize="14sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/tvChannelGroup"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:background="@drawable/bg_tab_idle"
-            android:paddingStart="8dp"
-            android:paddingTop="2dp"
-            android:paddingEnd="8dp"
-            android:paddingBottom="2dp"
+            android:ellipsize="end"
+            android:maxLines="1"
             android:text="Kategori"
-            android:textColor="#58A6FF"
-            android:textSize="11sp"
-            android:textStyle="bold" />
+            android:textColor="#79C0FF"
+            android:textSize="12sp" />
     </LinearLayout>
 
-    <TextView
-        android:id="@+id/tvFavStar"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:clickable="true"
-        android:focusable="true"
-        android:focusableInTouchMode="false"
-        android:paddingStart="10dp"
-        android:paddingEnd="4dp"
-        android:text="☆"
-        android:textColor="#E3B341"
-        android:textSize="18sp" />
+    <ImageButton
+        android:id="@+id/btnFavorite"
+        android:layout_width="36dp"
+        android:layout_height="36dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="Favori"
+        android:focusable="false"
+        android:src="@android:drawable/btn_star_big_off" />
 
 </LinearLayout>
