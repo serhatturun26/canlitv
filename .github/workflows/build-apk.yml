@@ -1,8 +1,10 @@
-name: Build Debug APK
+name: Build Android APK
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:
@@ -10,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout code
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
       - name: Set up JDK 17
@@ -18,16 +20,30 @@ jobs:
         with:
           java-version: '17'
           distribution: 'temurin'
-          cache: gradle
 
-      - name: Set up Gradle
+      - name: Setup Gradle & Cache
         uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
 
-      - name: Build Debug APK
-        run: gradle :app:assembleDebug --no-daemon --stacktrace
+      - name: Make gradlew executable
+        run: chmod +x ./gradlew
 
-      - name: Upload APK artifact
+      - name: Build Debug APK (with Retry for 429)
+        run: |
+          for i in 1 2 3; do
+            echo "Build denemesi $i..."
+            ./gradlew :app:assembleDebug --no-daemon --max-workers=2 --stacktrace && break
+            if [ $i -eq 3 ]; then
+              echo "Build 3 denemede de basarisiz oldu."
+              exit 1
+            fi
+            echo "Maven 429 veya gecici ag hatasi, 20 saniye beklenip tekrar deneniyor..."
+            sleep 20
+          done
+
+      - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
           name: app-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/debug/*.apk
