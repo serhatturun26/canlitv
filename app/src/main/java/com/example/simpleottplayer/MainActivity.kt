@@ -16,8 +16,10 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
+import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -50,6 +52,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
+import java.util.UUID
 
 data class ChannelItem(
     val name: String,
@@ -106,10 +109,14 @@ class MainActivity : AppCompatActivity() {
     private var currentVideoCodec = ""
 
     private val favorites = mutableSetOf<String>()
+    private val watchedEpisodes = mutableSetOf<String>()
     private var currentChannel: ChannelItem? = null
     private var previousChannel: ChannelItem? = null
     private var currentVisibleIndex: Int = -1
     private var isPlayerOpen = false
+
+    private val pairToken: String = UUID.randomUUID().toString().take(8)
+    private var localPlaylistServer: LocalPlaylistServer? = null
 
     private var reconnectAttempts = 0
     private val maxExoReconnectAttempts = 2
@@ -212,15 +219,16 @@ class MainActivity : AppCompatActivity() {
             setupChannelList()
             setupBackNavigation()
             initPlayers()
+            startLocalPairingServer()
             setPlayerVisible(false)
             switchTab(SectionTab.LIVE)
-            binding.tvCurrentChannel.text = "Uygulama hazır — M3U8 veya Xtream ekleyin"
+            binding.tvCurrentChannel.text = "Uygulama hazır — M3U8, Xtream veya QR Eşle kullanın"
 
             restoreSavedSession()
             focusMenuArea()
         } catch (e: Throwable) {
             setContentView(
-                android.widget.TextView(this).apply {
+                TextView(this).apply {
                     setBackgroundColor(Color.BLACK)
                     setTextColor(Color.WHITE)
                     setPadding(32, 32, 32, 32)
@@ -229,6 +237,102 @@ class MainActivity : AppCompatActivity() {
                 }
             )
         }
+    }
+
+    private fun startLocalPairingServer() {
+        localPlaylistServer?.stop()
+        localPlaylistServer = LocalPlaylistServer(
+            port = 8787,
+            token = pairToken,
+            onPayloadReceived = { payload ->
+                runOnUiThread {
+                    handleIncomingRemotePayload(payload)
+                }
+            }
+        ).also { it.start() }
+    }
+
+    private fun handleIncomingRemotePayload(payload: IncomingPlaylistPayload) {
+        when (payload) {
+            is IncomingPlaylistPayload.M3uUrl -> {
+                binding.tvCurrentChannel.text = "Telefondan M3U8 alındı, yükleniyor..."
+                loadM3uFromUrl(payload.url, autoPlayFirst = false)
+            }
+            is IncomingPlaylistPayload.M3uRaw -> {
+                binding.tvCurrentChannel.text = "Telefondan M3U listesi alındı, işleniyor..."
+                lifecycleScope.launch {
+                    val parsed = withContext(Dispatchers.Default) { M3uParser.parse(payload.content) }
+                    if (parsed.isNotEmpty()) {
+                        liveChannels.clear()
+                        liveChannels.addAll(parsed)
+                        vodItems.clear()
+                        seriesItems.clear()
+                        syncFavoritesState()
+                        switchTab(SectionTab.LIVE)
+                        binding.tvCurrentChannel.text = "QR/Telefon ile ${liveChannels.size} kanal yüklendi"
+                    } else {
+                        binding.tvCurrentChannel.text = "Gelen M3U metninde kanal bulunamadı."
+                    }
+                }
+            }
+            is IncomingPlaylistPayload.Xtream -> {
+                binding.tvCurrentChannel.text = "Telefondan Xtream bilgisi alındı, bağlanılıyor..."
+                loadXtreamAllContent(
+                    XtreamConfig(
+                        hostUrl = payload.host,
+                        username = payload.username,
+                        password = payload.password
+                    ),
+                    autoPlayFirst = false
+                )
+            }
+        }
+    }
+
+    private fun showQrPairingDialog() {
+        val server = localPlaylistServer ?: LocalPlaylistServer(
+            port = 8787,
+            token = pairToken,
+            onPayloadReceived = { payload -> runOnUiThread { handleIncomingRemotePayload(payload) } }
+        ).also {
+            it.start()
+            localPlaylistServer = it
+        }
+
+        val pairUrl = server.getDevicePairUrl()
+        if (pairUrl == null) {
+            binding.tvCurrentChannel.text = "Yerel Wi-Fi/Modem IP adresi bulunamadı. Aynı modeme bağlı olun."
+            return
+        }
+
+        val qrBitmap = QrCodeGenerator.createBitmap(pairUrl, 520)
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(36, 24, 36, 16)
+            gravity = android.view.Gravity.CENTER_HORIZONTAL
+        }
+
+        val ivQr = ImageView(this).apply {
+            setImageBitmap(qrBitmap)
+            layoutParams = LinearLayout.LayoutParams(420, 420)
+        }
+
+        val tvInfo = TextView(this).apply {
+            setPadding(0, 16, 0, 0)
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            text = "1. Telefonunuz aynı modeme/Wi-Fi'ye bağlı olsun.\n" +
+                "2. QR kodu okutun veya tarayıcıdan şu adresi açın:\n$pairUrl"
+        }
+
+        container.addView(ivQr)
+        container.addView(tvInfo)
+
+        AlertDialog.Builder(this)
+            .setTitle("QR ile Telefondan Liste Gönder")
+            .setView(container)
+            .setPositiveButton("Kapat", null)
+            .show()
     }
 
     private fun setupWindowInsets() {
@@ -766,7 +870,7 @@ class MainActivity : AppCompatActivity() {
             if (visibleChannels.isNotEmpty()) {
                 binding.rvChannels.requestFocus()
             } else {
-                binding.btnLoadXtream.requestFocus()
+                binding.btnQrPair.requestFocus()
             }
         }
     }
@@ -847,6 +951,10 @@ class MainActivity : AppCompatActivity() {
             val savedFavs = prefs.getStringSet("favorites", emptySet()).orEmpty()
             favorites.clear()
             favorites.addAll(savedFavs)
+
+            val savedWatched = prefs.getStringSet("watched_episodes", emptySet()).orEmpty()
+            watchedEpisodes.clear()
+            watchedEpisodes.addAll(savedWatched)
 
             val xtreamHost = prefs.getString("xtream_host", null)
             val xtreamUser = prefs.getString("xtream_user", null)
@@ -977,11 +1085,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showAddPlaylistDialog() {
-        val options = arrayOf("M3U / M3U8 URL Ekle", "Xtream Codes Giriş")
+        val options = arrayOf("QR Kod ile Telefondan Gönder", "M3U / M3U8 URL Ekle", "Xtream Codes Giriş")
         AlertDialog.Builder(this)
             .setTitle("Liste Ekle")
             .setItems(options) { _, which ->
-                if (which == 0) showM3uDialog() else showXtreamDialog()
+                when (which) {
+                    0 -> showQrPairingDialog()
+                    1 -> showM3uDialog()
+                    else -> showXtreamDialog()
+                }
             }
             .setNegativeButton("İptal", null)
             .show()
@@ -1002,6 +1114,7 @@ class MainActivity : AppCompatActivity() {
 
         val options = arrayOf(
             fullscreenLabel,
+            "QR Kod ile Telefondan Liste Gönder",
             "Player Ayarları (Ses / Altyazı / Tampon / Motor)",
             prevLabel,
             "İçerik Ara",
@@ -1025,19 +1138,20 @@ class MainActivity : AppCompatActivity() {
                             binding.tvCurrentChannel.text = "Önce bir kanal veya yayın başlatın."
                         }
                     }
-                    1 -> showPlayerSettingsDialog()
-                    2 -> {
+                    1 -> showQrPairingDialog()
+                    2 -> showPlayerSettingsDialog()
+                    3 -> {
                         previousChannel?.let { playChannel(it) }
                     }
-                    3 -> showSearchDialog()
-                    4 -> {
+                    4 -> showSearchDialog()
+                    5 -> {
                         onlyFavorites = !onlyFavorites
                         updateTabVisuals()
                         refreshVisibleList()
                     }
-                    5 -> showCategoryDialog()
-                    6 -> showAddPlaylistDialog()
-                    7 -> {
+                    6 -> showCategoryDialog()
+                    7 -> showAddPlaylistDialog()
+                    8 -> {
                         val target = currentChannel ?: return@setItems
                         target.isFavorite = !target.isFavorite
                         if (target.isFavorite) {
@@ -1104,8 +1218,15 @@ class MainActivity : AppCompatActivity() {
             .putBoolean("high_buffer_mode", highBufferMode)
             .putInt("resize_mode_index", resizeModeIndex)
             .putStringSet("favorites", favorites.toSet())
+            .putStringSet("watched_episodes", watchedEpisodes.toSet())
             .putString("current_stream_url", currentChannel?.streamUrl)
             .apply()
+    }
+
+    private fun markEpisodeWatched(episodeUrl: String, watched: Boolean = true) {
+        if (episodeUrl.isBlank()) return
+        if (watched) watchedEpisodes.add(episodeUrl) else watchedEpisodes.remove(episodeUrl)
+        persistSessionState()
     }
 
     private fun initExoPlayerOnly() {
@@ -1187,10 +1308,11 @@ class MainActivity : AppCompatActivity() {
                                     updateOsdControlsState()
                                     updateOsdStreamStats()
                                     updateTimelineUi()
-                                    currentChannel?.let {
+                                    currentChannel?.let { ch ->
+                                        markEpisodeWatched(ch.streamUrl, true)
                                         val prefix = if (currentVisibleIndex >= 0) "#${currentVisibleIndex + 1} " else ""
                                         val modeSuffix = if (useVlc) " [VLC]" else ""
-                                        binding.tvCurrentChannel.text = "$prefix${it.name} (${it.group})$modeSuffix"
+                                        binding.tvCurrentChannel.text = "$prefix${ch.name} (${ch.group})$modeSuffix"
                                     }
                                 }
                                 Player.STATE_ENDED -> {
@@ -1229,9 +1351,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupButtons() {
+        binding.btnQrPair.setOnClickListener { showQrPairingDialog() }
         binding.btnLoadM3u.setOnClickListener { showM3uDialog() }
         binding.btnLoadXtream.setOnClickListener { showXtreamDialog() }
-        binding.btnAddPlaylist.setOnClickListener { showAddPlaylistDialog() }
         binding.btnTabLive.setOnClickListener { switchTab(SectionTab.LIVE) }
         binding.btnTabVod.setOnClickListener { switchTab(SectionTab.VOD) }
         binding.btnTabSeries.setOnClickListener { switchTab(SectionTab.SERIES) }
@@ -1462,6 +1584,8 @@ class MainActivity : AppCompatActivity() {
             previousChannel = currentChannel
         }
 
+        markEpisodeWatched(channel.streamUrl, true)
+
         currentVideoWidth = 0
         currentVideoHeight = 0
         currentVideoFps = 0f
@@ -1588,8 +1712,10 @@ class MainActivity : AppCompatActivity() {
 
                 val seasonNumbers = groupedBySeason.keys.toList()
                 val seasonLabels = seasonNumbers.map { sNum ->
-                    val count = groupedBySeason[sNum]?.size ?: 0
-                    if (sNum == 9999) "Diğer Bölümler ($count)" else "$sNum. Sezon ($count Bölüm)"
+                    val list = groupedBySeason[sNum].orEmpty()
+                    val watchedCount = list.count { watchedEpisodes.contains(it.streamUrl) }
+                    val base = if (sNum == 9999) "Diğer Bölümler (${list.size})" else "$sNum. Sezon (${list.size} Bölüm)"
+                    "$base  [$watchedCount/${list.size} İzlenen]"
                 }.toTypedArray()
 
                 AlertDialog.Builder(this@MainActivity)
@@ -1597,21 +1723,49 @@ class MainActivity : AppCompatActivity() {
                     .setItems(seasonLabels) { _, seasonIdx ->
                         val chosenSeason = seasonNumbers[seasonIdx]
                         val seasonEpisodes = groupedBySeason[chosenSeason].orEmpty()
-                        val episodeLabels = seasonEpisodes.map { it.title }.toTypedArray()
+                        val episodeLabels = seasonEpisodes.map { ep ->
+                            val isWatched = watchedEpisodes.contains(ep.streamUrl)
+                            if (isWatched) "✓ [İzlendi] ${ep.title}" else "○ ${ep.title}"
+                        }.toTypedArray()
                         val seasonTitle = if (chosenSeason == 9999) "Diğer" else "$chosenSeason. Sezon"
 
                         AlertDialog.Builder(this@MainActivity)
                             .setTitle("${seriesItem.name} — $seasonTitle")
                             .setItems(episodeLabels) { _, epIdx ->
                                 val chosen = seasonEpisodes[epIdx]
-                                playChannel(
-                                    ChannelItem(
-                                        name = "${seriesItem.name} • $seasonTitle • ${chosen.title}",
-                                        streamUrl = chosen.streamUrl,
-                                        group = seriesItem.group,
-                                        posterUrl = seriesItem.posterUrl
+                                val alreadyWatched = watchedEpisodes.contains(chosen.streamUrl)
+                                AlertDialog.Builder(this@MainActivity)
+                                    .setTitle(chosen.title)
+                                    .setMessage(
+                                        if (alreadyWatched) {
+                                            "Bu bölüm izlendi olarak işaretli."
+                                        } else {
+                                            "Bu bölümü izlemek istiyor musunuz?"
+                                        }
                                     )
-                                )
+                                    .setPositiveButton("İzle") { _, _ ->
+                                        markEpisodeWatched(chosen.streamUrl, true)
+                                        playChannel(
+                                            ChannelItem(
+                                                name = "${seriesItem.name} • $seasonTitle • ${chosen.title}",
+                                                streamUrl = chosen.streamUrl,
+                                                group = seriesItem.group,
+                                                posterUrl = seriesItem.posterUrl
+                                            )
+                                        )
+                                    }
+                                    .setNeutralButton(
+                                        if (alreadyWatched) "İzlenmedi Yap" else "İzlendi İşaretle"
+                                    ) { _, _ ->
+                                        markEpisodeWatched(chosen.streamUrl, !alreadyWatched)
+                                        binding.tvCurrentChannel.text = if (!alreadyWatched) {
+                                            "İzlendi işaretlendi: ${chosen.title}"
+                                        } else {
+                                            "İzlenmedi işaretlendi: ${chosen.title}"
+                                        }
+                                    }
+                                    .setNegativeButton("İptal", null)
+                                    .show()
                             }
                             .setNegativeButton("Geri", null)
                             .show()
@@ -1758,6 +1912,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        localPlaylistServer?.stop()
+        localPlaylistServer = null
         cancelReconnect()
         reconnectHandler.removeCallbacks(hideOsdRunnable)
         reconnectHandler.removeCallbacks(hideDoubleTapFeedbackRunnable)
