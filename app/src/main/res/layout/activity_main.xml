@@ -3,7 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#0B0F17"
+    android:background="#0F0F0F"
     android:orientation="vertical">
 
     <!-- Üst Başlık Barı -->
@@ -11,7 +11,7 @@
         android:id="@+id/topBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="#111622"
+        android:background="#181818"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingStart="12dp"
@@ -24,9 +24,9 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:letterSpacing="0.04"
+            android:letterSpacing="0.03"
             android:text="IPTV PRO STREAM PLAYER"
-            android:textColor="#F0F6FC"
+            android:textColor="#FFFFFF"
             android:textSize="15sp"
             android:textStyle="bold" />
 
@@ -47,11 +47,11 @@
             android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- YouTube Tarzı Gelişmiş Video Oynatıcı -->
+    <!-- Birebir YouTube Tarzı Video Oynatıcı -->
     <FrameLayout
         android:id="@+id/playerContainer"
         android:layout_width="match_parent"
-        android:layout_height="225dp"
+        android:layout_height="228dp"
         android:background="#000000"
         android:visibility="gone">
 
@@ -69,17 +69,17 @@
             android:focusable="false"
             android:visibility="gone" />
 
-        <!-- Sol / Sağ Çift Dokunma Göstergesi -->
+        <!-- Sol / Sağ Çift Dokunma Bildirimi (-10s / +10s) -->
         <TextView
             android:id="@+id/tvDoubleTapFeedback"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="center"
-            android:background="#CC111622"
-            android:paddingStart="16dp"
-            android:paddingTop="8dp"
-            android:paddingEnd="16dp"
-            android:paddingBottom="8dp"
+            android:background="#CC000000"
+            android:paddingStart="18dp"
+            android:paddingTop="10dp"
+            android:paddingEnd="18dp"
+            android:paddingBottom="10dp"
             android:text="⏩ +10 sn"
             android:textColor="#FFFFFF"
             android:textSize="14sp"
@@ -103,17 +103,20 @@
             android:textStyle="bold"
             android:visibility="gone" />
 
-        <!-- YouTube Tarzı Kayan OSD Katmanı -->
+        <!-- YouTube Koyu Gradyan Kontrol Katmanı -->
         <LinearLayout
             android:id="@+id/playerOsdOverlay"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="#A6070B12"
+            android:background="#A6000000"
             android:orientation="vertical"
-            android:padding="10dp"
+            android:paddingStart="12dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="6dp"
             android:visibility="visible">
 
-            <!-- Üst Bar: Başlık + Teknik Bilgi + Mini/Tam Ekran + Kapat -->
+            <!-- Üst Satır: Başlık + Teknik Bilgi + Kapat -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -141,44 +144,28 @@
                         android:id="@+id/tvOsdStreamInfo"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
+                        android:layout_marginTop="1dp"
                         android:ellipsize="end"
                         android:maxLines="1"
                         android:text="ExoPlayer • Bağlanıyor..."
-                        android:textColor="#79C0FF"
-                        android:textSize="11sp"
-                        android:textStyle="bold" />
+                        android:textColor="#AAAAAA"
+                        android:textSize="11sp" />
                 </LinearLayout>
-
-                <Button
-                    android:id="@+id/btnOsdFullscreen"
-                    android:layout_width="wrap_content"
-                    android:layout_height="34dp"
-                    android:layout_marginStart="6dp"
-                    android:background="@drawable/bg_focus_button"
-                    android:focusable="true"
-                    android:paddingStart="10dp"
-                    android:paddingEnd="10dp"
-                    android:text="⛶ Büyüt"
-                    android:textAllCaps="false"
-                    android:textColor="#FFFFFF"
-                    android:textSize="11sp"
-                    android:textStyle="bold" />
 
                 <Button
                     android:id="@+id/btnOsdClose"
                     android:layout_width="34dp"
                     android:layout_height="34dp"
-                    android:layout_marginStart="6dp"
+                    android:layout_marginStart="8dp"
                     android:background="@drawable/bg_focus_button"
                     android:focusable="true"
                     android:text="✕"
-                    android:textColor="#FF7B72"
+                    android:textColor="#FFFFFF"
                     android:textSize="12sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
-            <!-- Orta Kontroller: Önceki / -10s / Oynat-Duraklat / +10s / Sonraki -->
+            <!-- Orta Satır: YouTube Tarzı Önceki / Büyük Oynat-Duraklat / Sonraki -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
@@ -188,81 +175,43 @@
 
                 <Button
                     android:id="@+id/btnOsdPrevChannel"
-                    android:layout_width="wrap_content"
-                    android:layout_height="38dp"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
                     android:background="@drawable/bg_focus_button"
                     android:focusable="true"
-                    android:paddingStart="10dp"
-                    android:paddingEnd="10dp"
                     android:text="⏮"
-                    android:textAllCaps="false"
                     android:textColor="#FFFFFF"
-                    android:textSize="13sp" />
-
-                <Button
-                    android:id="@+id/btnOsdRewind"
-                    android:layout_width="wrap_content"
-                    android:layout_height="38dp"
-                    android:layout_marginStart="8dp"
-                    android:background="@drawable/bg_focus_button"
-                    android:focusable="true"
-                    android:paddingStart="10dp"
-                    android:paddingEnd="10dp"
-                    android:text="-10s"
-                    android:textAllCaps="false"
-                    android:textColor="#C9D1D9"
-                    android:textSize="12sp" />
+                    android:textSize="15sp" />
 
                 <Button
                     android:id="@+id/btnOsdPlayPause"
-                    android:layout_width="wrap_content"
-                    android:layout_height="42dp"
-                    android:layout_marginStart="8dp"
-                    android:layout_marginEnd="8dp"
+                    android:layout_width="56dp"
+                    android:layout_height="56dp"
+                    android:layout_marginStart="28dp"
+                    android:layout_marginEnd="28dp"
                     android:background="@drawable/bg_focus_button"
                     android:focusable="true"
-                    android:paddingStart="16dp"
-                    android:paddingEnd="16dp"
-                    android:text="⏸ Duraklat"
-                    android:textAllCaps="false"
+                    android:text="⏸"
                     android:textColor="#FFFFFF"
-                    android:textSize="12sp"
+                    android:textSize="20sp"
                     android:textStyle="bold" />
 
                 <Button
-                    android:id="@+id/btnOsdForward"
-                    android:layout_width="wrap_content"
-                    android:layout_height="38dp"
-                    android:layout_marginEnd="8dp"
-                    android:background="@drawable/bg_focus_button"
-                    android:focusable="true"
-                    android:paddingStart="10dp"
-                    android:paddingEnd="10dp"
-                    android:text="+10s"
-                    android:textAllCaps="false"
-                    android:textColor="#C9D1D9"
-                    android:textSize="12sp" />
-
-                <Button
                     android:id="@+id/btnOsdNextChannel"
-                    android:layout_width="wrap_content"
-                    android:layout_height="38dp"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
                     android:background="@drawable/bg_focus_button"
                     android:focusable="true"
-                    android:paddingStart="10dp"
-                    android:paddingEnd="10dp"
                     android:text="⏭"
-                    android:textAllCaps="false"
                     android:textColor="#FFFFFF"
-                    android:textSize="13sp" />
+                    android:textSize="15sp" />
             </LinearLayout>
 
-            <!-- YouTube Zaman Çizelgesi (SeekBar + Süre / CANLI Göstergesi) -->
+            <!-- Alt Kısım: YouTube Kırmızı Zaman Çizelgesi + Süre / CANLI + Tam Ekran Tuşu -->
             <LinearLayout
                 android:id="@+id/timelineBar"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="4dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
@@ -278,28 +227,42 @@
                 <SeekBar
                     android:id="@+id/sbPlaybackPosition"
                     android:layout_width="0dp"
-                    android:layout_height="24dp"
+                    android:layout_height="22dp"
                     android:layout_marginStart="6dp"
                     android:layout_marginEnd="6dp"
                     android:layout_weight="1"
                     android:max="1000"
-                    android:progressTint="#FF2A2A"
-                    android:thumbTint="#FF2A2A" />
+                    android:progressTint="#FF0000"
+                    android:secondaryProgressTint="#66FFFFFF"
+                    android:thumbTint="#FF0000" />
 
                 <TextView
                     android:id="@+id/tvTotalDuration"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:layout_marginEnd="6dp"
                     android:text="● CANLI"
-                    android:textColor="#FF6B6B"
+                    android:textColor="#FF0000"
                     android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/btnOsdFullscreen"
+                    android:layout_width="34dp"
+                    android:layout_height="30dp"
+                    android:background="@drawable/bg_focus_button"
+                    android:focusable="true"
+                    android:text="⛶"
+                    android:textColor="#FFFFFF"
+                    android:textSize="13sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
-            <!-- Alt Araç Çubuğu: Ses/Altyazı, Oran, Motor, Kilit, Ayarlar -->
+            <!-- Hızlı Araçlar: Ses/Altyazı, Oran, Motor, Kilitle, Ayarlar -->
             <HorizontalScrollView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
                 android:scrollbars="none">
 
                 <LinearLayout
@@ -310,12 +273,12 @@
                     <Button
                         android:id="@+id/btnOsdTracks"
                         android:layout_width="wrap_content"
-                        android:layout_height="34dp"
+                        android:layout_height="30dp"
                         android:background="@drawable/bg_focus_button"
                         android:focusable="true"
                         android:paddingStart="10dp"
                         android:paddingEnd="10dp"
-                        android:text="🎧 Ses / Altyazı"
+                        android:text="🎧 Ses/Altyazı"
                         android:textAllCaps="false"
                         android:textColor="#FFFFFF"
                         android:textSize="11sp" />
@@ -323,13 +286,13 @@
                     <Button
                         android:id="@+id/btnOsdAspect"
                         android:layout_width="wrap_content"
-                        android:layout_height="34dp"
+                        android:layout_height="30dp"
                         android:layout_marginStart="6dp"
                         android:background="@drawable/bg_focus_button"
                         android:focusable="true"
                         android:paddingStart="10dp"
                         android:paddingEnd="10dp"
-                        android:text="📐 Oran: Fit"
+                        android:text="📐 Fit"
                         android:textAllCaps="false"
                         android:textColor="#FFFFFF"
                         android:textSize="11sp" />
@@ -337,13 +300,13 @@
                     <Button
                         android:id="@+id/btnOsdEngine"
                         android:layout_width="wrap_content"
-                        android:layout_height="34dp"
+                        android:layout_height="30dp"
                         android:layout_marginStart="6dp"
                         android:background="@drawable/bg_focus_button"
                         android:focusable="true"
                         android:paddingStart="10dp"
                         android:paddingEnd="10dp"
-                        android:text="⚙ Motor: Exo"
+                        android:text="⚙ Exo"
                         android:textAllCaps="false"
                         android:textColor="#FFFFFF"
                         android:textSize="11sp" />
@@ -351,7 +314,7 @@
                     <Button
                         android:id="@+id/btnOsdLock"
                         android:layout_width="wrap_content"
-                        android:layout_height="34dp"
+                        android:layout_height="30dp"
                         android:layout_marginStart="6dp"
                         android:background="@drawable/bg_focus_button"
                         android:focusable="true"
@@ -365,7 +328,7 @@
                     <Button
                         android:id="@+id/btnOsdSettings"
                         android:layout_width="wrap_content"
-                        android:layout_height="34dp"
+                        android:layout_height="30dp"
                         android:layout_marginStart="6dp"
                         android:background="@drawable/bg_focus_button"
                         android:focusable="true"
