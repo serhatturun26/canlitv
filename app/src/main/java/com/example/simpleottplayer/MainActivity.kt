@@ -86,6 +86,11 @@ class MainActivity : AppCompatActivity() {
         LIVE, VOD, SERIES
     }
 
+    private companion object {
+        const val CATEGORY_NAV_PREFIX = "__CAT_NAV__:"
+        const val BACK_TO_CATEGORIES_TOKEN = "__BACK_TO_CATEGORIES__"
+    }
+
     private lateinit var binding: ActivityMainBinding
     private var channelAdapter: ChannelAdapter? = null
     private var bottomStripAdapter: BottomChannelStripAdapter? = null
@@ -193,11 +198,16 @@ class MainActivity : AppCompatActivity() {
         val typed = numberInputBuffer.toString()
         numberInputBuffer.clear()
         val channelNumber = typed.toIntOrNull() ?: return@Runnable
+        val playableList = playableItemsInCurrentContext()
         val targetIndex = channelNumber - 1
-        if (targetIndex in visibleChannels.indices) {
-            currentVisibleIndex = targetIndex
-            binding.rvChannels.scrollToPosition(targetIndex)
-            playChannel(visibleChannels[targetIndex])
+        if (targetIndex in playableList.indices) {
+            val chosen = playableList[targetIndex]
+            val idxInVisible = visibleChannels.indexOfFirst { it.streamUrl == chosen.streamUrl }
+            if (idxInVisible >= 0) {
+                currentVisibleIndex = idxInVisible
+                binding.rvChannels.scrollToPosition(idxInVisible)
+            }
+            playChannel(chosen)
         } else {
             binding.tvCurrentChannel.text = "Kanal #$channelNumber bulunamadı"
         }
@@ -242,6 +252,31 @@ class MainActivity : AppCompatActivity() {
             )
         }
     }
+
+    private fun isCategoryCard(item: ChannelItem): Boolean =
+        item.streamUrl.startsWith(CATEGORY_NAV_PREFIX)
+
+    private fun isBackToCategoriesCard(item: ChannelItem): Boolean =
+        item.streamUrl == BACK_TO_CATEGORIES_TOKEN
+
+    private fun isNavigationCard(item: ChannelItem): Boolean =
+        isCategoryCard(item) || isBackToCategoriesCard(item)
+
+    private fun playableItemsInCurrentContext(): List<ChannelItem> {
+        val base = getTabSourceList(activeTab)
+        val q = searchQuery.trim()
+        return base.filter { ch ->
+            val catMatch = activeCategory == null || ch.group == activeCategory
+            val favMatch = !onlyFavorites || ch.isFavorite || favorites.contains(ch.streamUrl)
+            val queryMatch = q.isEmpty() ||
+                ch.name.contains(q, ignoreCase = true) ||
+                ch.group.contains(q, ignoreCase = true)
+            catMatch && favMatch && queryMatch
+        }
+    }
+
+    private fun isShowingCategoriesOverview(): Boolean =
+        activeCategory == null && !onlyFavorites && searchQuery.isBlank()
 
     private fun isSeekSupportedInCurrentContent(): Boolean {
         if (activeTab == SectionTab.VOD || activeTab == SectionTab.SERIES) return true
@@ -612,15 +647,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateBottomChannelStripVisibilityAndSelection() {
+        val stripSource = playableItemsInCurrentContext()
         val showStrip = isPlayerOpen && isPlayerFullscreen && isOsdVisible && !isScreenLocked &&
-            activeTab == SectionTab.LIVE && visibleChannels.isNotEmpty()
+            activeTab == SectionTab.LIVE && stripSource.isNotEmpty()
 
         binding.rvBottomChannelStrip.visibility = if (showStrip) View.VISIBLE else View.GONE
         if (showStrip) {
             bottomStripAdapter?.setActiveStreamUrl(currentChannel?.streamUrl)
             bottomStripAdapter?.notifyDataSetChanged()
-            if (currentVisibleIndex in visibleChannels.indices) {
-                binding.rvBottomChannelStrip.scrollToPosition(currentVisibleIndex)
+            val stripIdx = currentChannel?.let { cur ->
+                stripSource.indexOfFirst { it.streamUrl == cur.streamUrl }
+            } ?: currentVisibleIndex
+            if (stripIdx in stripSource.indices) {
+                binding.rvBottomChannelStrip.scrollToPosition(stripIdx)
             }
         }
     }
@@ -1047,7 +1086,7 @@ class MainActivity : AppCompatActivity() {
                     activeCategory = null
                     updateTabVisuals()
                     refreshVisibleList()
-                    binding.btnCategory.requestFocus()
+                    focusMenuArea()
                 } else {
                     isEnabled = false
                     onBackPressedDispatcher.onBackPressed()
@@ -1144,7 +1183,7 @@ class MainActivity : AppCompatActivity() {
             searchQuery.isNotBlank() -> "Ara: $searchQuery"
             onlyFavorites -> "Favoriler"
             activeCategory != null -> "Kat: $activeCategory"
-            else -> "Kategori"
+            else -> "Kategoriler"
         }
 
         val tabLabel = when (activeTab) {
@@ -1152,13 +1191,14 @@ class MainActivity : AppCompatActivity() {
             SectionTab.VOD -> "Filmler (${vodItems.size})"
             SectionTab.SERIES -> "Diziler (${seriesItems.size})"
         }
+        val viewStage = if (isShowingCategoriesOverview()) "Kategoriler" else "İçerikler"
         val filterSummary = buildList {
             if (onlyFavorites) add("Favoriler")
             if (activeCategory != null) add(activeCategory)
             if (searchQuery.isNotBlank()) add("\"$searchQuery\"")
-        }.ifEmpty { listOf("Tümü") }.joinToString(" • ")
+        }.ifEmpty { listOf(viewStage) }.joinToString(" • ")
 
-        binding.tvActiveSection.text = "Bölüm: $tabLabel  |  Filtre: $filterSummary"
+        binding.tvActiveSection.text = "Bölüm: $tabLabel  |  Görünüm: $filterSummary"
     }
 
     private fun getTabSourceList(tab: SectionTab): List<ChannelItem> = when (tab) {
@@ -1177,27 +1217,73 @@ class MainActivity : AppCompatActivity() {
         refreshVisibleList()
     }
 
+    private fun selectCategory(categoryName: String) {
+        activeCategory = categoryName
+        onlyFavorites = false
+        updateTabVisuals()
+        refreshVisibleList()
+        binding.rvChannels.scrollToPosition(0)
+        binding.tvCurrentChannel.text = "$categoryName kategorisi açıldı (${playableItemsInCurrentContext().size} içerik)"
+    }
+
+    private fun clearCategoryToOverview() {
+        activeCategory = null
+        onlyFavorites = false
+        searchQuery = ""
+        updateTabVisuals()
+        refreshVisibleList()
+        binding.rvChannels.scrollToPosition(0)
+    }
+
     private fun refreshVisibleList() {
         val sourceList = getTabSourceList(activeTab)
-        val q = searchQuery.trim()
         visibleChannels.clear()
-        visibleChannels.addAll(
-            sourceList.filter { ch ->
-                val catMatch = activeCategory == null || ch.group == activeCategory
-                val favMatch = !onlyFavorites || ch.isFavorite || favorites.contains(ch.streamUrl)
-                val queryMatch = q.isEmpty() ||
-                    ch.name.contains(q, ignoreCase = true) ||
-                    ch.group.contains(q, ignoreCase = true)
-                catMatch && favMatch && queryMatch
+
+        if (isShowingCategoriesOverview()) {
+            val unitLabel = when (activeTab) {
+                SectionTab.LIVE -> "kanal"
+                SectionTab.VOD -> "film"
+                SectionTab.SERIES -> "dizi"
             }
-        )
+            val grouped = linkedMapOf<String, MutableList<ChannelItem>>()
+            sourceList.forEach { item ->
+                val cat = item.group.trim().ifEmpty {
+                    when (activeTab) {
+                        SectionTab.LIVE -> "Canlı TV"
+                        SectionTab.VOD -> "Filmler"
+                        SectionTab.SERIES -> "Diziler"
+                    }
+                }
+                grouped.getOrPut(cat) { mutableListOf() }.add(item)
+            }
+            grouped.forEach { (catName, items) ->
+                visibleChannels.add(
+                    ChannelItem(
+                        name = "📁 $catName",
+                        streamUrl = "$CATEGORY_NAV_PREFIX$catName",
+                        group = "${items.size} $unitLabel",
+                        posterUrl = items.firstOrNull { !it.posterUrl.isNullOrBlank() }?.posterUrl
+                    )
+                )
+            }
+        } else {
+            if (activeCategory != null) {
+                visibleChannels.add(
+                    ChannelItem(
+                        name = "← Kategorilere Dön",
+                        streamUrl = BACK_TO_CATEGORIES_TOKEN,
+                        group = activeCategory.orEmpty()
+                    )
+                )
+            }
+            visibleChannels.addAll(playableItemsInCurrentContext())
+        }
+
         currentVisibleIndex = currentChannel?.let { cur ->
-            visibleChannels.indexOfFirst { it.streamUrl == cur.streamUrl }
+            visibleChannels.indexOfFirst { !isNavigationCard(it) && it.streamUrl == cur.streamUrl }
         } ?: -1
         channelAdapter?.setActiveStreamUrl(currentChannel?.streamUrl)
         channelAdapter?.notifyDataSetChanged()
-        bottomStripAdapter?.setActiveStreamUrl(currentChannel?.streamUrl)
-        bottomStripAdapter?.notifyDataSetChanged()
         updateBottomChannelStripVisibilityAndSelection()
     }
 
@@ -1216,7 +1302,7 @@ class MainActivity : AppCompatActivity() {
                 binding.tvCurrentChannel.text = if (searchQuery.isBlank()) {
                     "Arama temizlendi"
                 } else {
-                    "\"$searchQuery\" için ${visibleChannels.size} sonuç bulundu"
+                    "\"$searchQuery\" için ${playableItemsInCurrentContext().size} sonuç bulundu"
                 }
             }
             .setNeutralButton("Temizle") { _, _ ->
@@ -1246,7 +1332,7 @@ class MainActivity : AppCompatActivity() {
     private fun showRemoteQuickMenuDialog() {
         val fullscreenLabel = if (isPlayerFullscreen) "Normal Ekrana Dön (Küçült)" else "Player'ı Tam Ekran Yap (Büyüt)"
         val prevLabel = previousChannel?.let { "Son Kanala Dön (${it.name})" } ?: "Son Kanala Dön"
-        val favFilterLabel = if (onlyFavorites) "Tüm Kanalları Göster (Favori filtresi açık)" else "Sadece Favorileri Göster"
+        val favFilterLabel = if (onlyFavorites) "Kategorilere Dön (Favori filtresi açık)" else "Sadece Favorileri Göster"
         val active = currentChannel
         val favLabel = if (active == null) {
             "Favori İşlemi (Yayın seçili değil)"
@@ -1324,7 +1410,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        val items = arrayOf("Tüm Kategoriler", "★ Favorilerim") + groups.toTypedArray()
+        val items = arrayOf("📁 Tüm Kategoriler (Görünümü)", "★ Favorilerim") + groups.toTypedArray()
         AlertDialog.Builder(this)
             .setTitle("Kategori / Favori Seç")
             .setItems(items) { _, which ->
@@ -1515,7 +1601,13 @@ class MainActivity : AppCompatActivity() {
         binding.btnTabLive.setOnClickListener { switchTab(SectionTab.LIVE) }
         binding.btnTabVod.setOnClickListener { switchTab(SectionTab.VOD) }
         binding.btnTabSeries.setOnClickListener { switchTab(SectionTab.SERIES) }
-        binding.btnCategory.setOnClickListener { showCategoryDialog() }
+        binding.btnCategory.setOnClickListener {
+            if (activeCategory != null) {
+                clearCategoryToOverview()
+            } else {
+                showCategoryDialog()
+            }
+        }
 
         val gestureTouchListener = View.OnTouchListener { _, event ->
             playerGestureDetector.onTouchEvent(event)
@@ -1726,10 +1818,28 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun onListItemClicked(item: ChannelItem) {
+        if (isBackToCategoriesCard(item)) {
+            clearCategoryToOverview()
+            return
+        }
+        if (isCategoryCard(item)) {
+            val catName = item.streamUrl.removePrefix(CATEGORY_NAV_PREFIX)
+            selectCategory(catName)
+            return
+        }
+        playChannel(item)
+    }
+
     private fun playChannel(
         channel: ChannelItem,
         persistSelection: Boolean = true
     ) {
+        if (isNavigationCard(channel)) {
+            onListItemClicked(channel)
+            return
+        }
+
         if (channel.streamUrl.isBlank()) {
             binding.tvCurrentChannel.text = "Geçersiz akış URL'si: ${channel.name}"
             return
@@ -1759,10 +1869,10 @@ class MainActivity : AppCompatActivity() {
         currentChannel = channel
         channelAdapter?.setActiveStreamUrl(channel.streamUrl)
         bottomStripAdapter?.setActiveStreamUrl(channel.streamUrl)
-        val idx = visibleChannels.indexOfFirst { it.streamUrl == channel.streamUrl }
+        val playable = playableItemsInCurrentContext()
+        val idx = playable.indexOfFirst { it.streamUrl == channel.streamUrl }
         if (idx >= 0) currentVisibleIndex = idx
 
-        // Canlı TV'de kanala tıklandığında otomatik olarak yatay ve tam ekran açılır
         if (activeTab == SectionTab.LIVE && !isPlayerFullscreen) {
             setPlayerFullscreen(true)
         } else {
@@ -1783,13 +1893,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun stepChannel(delta: Int) {
-        if (visibleChannels.isEmpty()) return
-        val baseIndex = if (currentVisibleIndex in visibleChannels.indices) currentVisibleIndex else 0
-        val nextIndex = (baseIndex + delta + visibleChannels.size) % visibleChannels.size
+        val list = playableItemsInCurrentContext()
+        if (list.isEmpty()) return
+        val currentIdx = currentChannel?.let { cur ->
+            list.indexOfFirst { it.streamUrl == cur.streamUrl }
+        } ?: -1
+        val baseIndex = if (currentIdx in list.indices) currentIdx else 0
+        val nextIndex = (baseIndex + delta + list.size) % list.size
         currentVisibleIndex = nextIndex
         binding.rvChannels.scrollToPosition(nextIndex)
         binding.rvBottomChannelStrip.scrollToPosition(nextIndex)
-        playChannel(visibleChannels[nextIndex])
+        playChannel(list[nextIndex])
     }
 
     private fun togglePlayPause() {
@@ -1820,7 +1934,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun appendDigitKey(digit: Int) {
-        if (visibleChannels.isEmpty()) return
+        if (playableItemsInCurrentContext().isEmpty()) return
         if (numberInputBuffer.length >= 4) {
             numberInputBuffer.clear()
         }
@@ -1962,13 +2076,14 @@ class MainActivity : AppCompatActivity() {
         binding.rvChannels.layoutManager = LinearLayoutManager(this)
         channelAdapter = ChannelAdapter(
             items = visibleChannels,
-            onClick = { channel -> playChannel(channel) },
-            onFavoriteToggle = { channel ->
-                channel.isFavorite = !channel.isFavorite
-                if (channel.isFavorite) {
-                    favorites.add(channel.streamUrl)
+            onClick = { item -> onListItemClicked(item) },
+            onFavoriteToggle = { item ->
+                if (isNavigationCard(item)) return@ChannelAdapter
+                item.isFavorite = !item.isFavorite
+                if (item.isFavorite) {
+                    favorites.add(item.streamUrl)
                 } else {
-                    favorites.remove(channel.streamUrl)
+                    favorites.remove(item.streamUrl)
                 }
                 persistSessionState()
             }
@@ -1986,6 +2101,10 @@ class MainActivity : AppCompatActivity() {
         bottomStripAdapter = BottomChannelStripAdapter(
             items = visibleChannels,
             onChannelSelected = { channel, position ->
+                if (isNavigationCard(channel)) {
+                    onListItemClicked(channel)
+                    return@BottomChannelStripAdapter
+                }
                 currentVisibleIndex = position
                 isStripInteracting = false
                 resetOsdAutoHide()
