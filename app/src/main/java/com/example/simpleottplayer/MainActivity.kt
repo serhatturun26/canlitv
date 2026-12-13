@@ -80,6 +80,8 @@ class MainActivity : AppCompatActivity() {
 
     private var activeTab = SectionTab.LIVE
     private var activeCategory: String? = null
+    private var searchQuery: String = ""
+    private var onlyFavorites: Boolean = false
 
     private val liveChannels = mutableListOf<ChannelItem>()
     private val vodItems = mutableListOf<ChannelItem>()
@@ -203,7 +205,9 @@ class MainActivity : AppCompatActivity() {
                     return
                 }
 
-                if (activeCategory != null) {
+                if (searchQuery.isNotBlank() || onlyFavorites || activeCategory != null) {
+                    searchQuery = ""
+                    onlyFavorites = false
                     activeCategory = null
                     updateTabVisuals()
                     refreshVisibleList()
@@ -285,18 +289,28 @@ class MainActivity : AppCompatActivity() {
             btn.setTypeface(null, if (selected) Typeface.BOLD else Typeface.NORMAL)
         }
 
-        val catSelected = activeCategory != null
-        binding.btnCategory.isSelected = catSelected
-        binding.btnCategory.setTextColor(if (catSelected) Color.WHITE else Color.parseColor("#C9D1D9"))
-        binding.btnCategory.text = activeCategory?.let { "Kat: $it" } ?: "Kategori"
+        val hasFilter = activeCategory != null || onlyFavorites || searchQuery.isNotBlank()
+        binding.btnCategory.isSelected = hasFilter
+        binding.btnCategory.setTextColor(if (hasFilter) Color.WHITE else Color.parseColor("#C9D1D9"))
+        binding.btnCategory.text = when {
+            searchQuery.isNotBlank() -> "Ara: $searchQuery"
+            onlyFavorites -> "Favoriler"
+            activeCategory != null -> "Kat: $activeCategory"
+            else -> "Kategori"
+        }
 
         val tabLabel = when (activeTab) {
             SectionTab.LIVE -> "Canlı TV (${liveChannels.size})"
             SectionTab.VOD -> "Filmler (${vodItems.size})"
             SectionTab.SERIES -> "Diziler (${seriesItems.size})"
         }
-        val catLabel = activeCategory ?: "Tümü"
-        binding.tvActiveSection.text = "Bölüm: $tabLabel  |  Kategori: $catLabel"
+        val filterSummary = buildList {
+            if (onlyFavorites) add("Favoriler")
+            if (activeCategory != null) add(activeCategory)
+            if (searchQuery.isNotBlank()) add("\"$searchQuery\"")
+        }.ifEmpty { listOf("Tümü") }.joinToString(" • ")
+
+        binding.tvActiveSection.text = "Bölüm: $tabLabel  |  Filtre: $filterSummary"
     }
 
     private fun getTabSourceList(tab: SectionTab): List<ChannelItem> = when (tab) {
@@ -309,6 +323,7 @@ class MainActivity : AppCompatActivity() {
         activeTab = tab
         if (resetCategory) {
             activeCategory = null
+            onlyFavorites = false
         }
         updateTabVisuals()
         refreshVisibleList()
@@ -316,10 +331,16 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshVisibleList() {
         val sourceList = getTabSourceList(activeTab)
+        val q = searchQuery.trim()
         visibleChannels.clear()
         visibleChannels.addAll(
             sourceList.filter { ch ->
-                activeCategory == null || ch.group == activeCategory
+                val catMatch = activeCategory == null || ch.group == activeCategory
+                val favMatch = !onlyFavorites || ch.isFavorite || favorites.contains(ch.streamUrl)
+                val queryMatch = q.isEmpty() ||
+                    ch.name.contains(q, ignoreCase = true) ||
+                    ch.group.contains(q, ignoreCase = true)
+                catMatch && favMatch && queryMatch
             }
         )
         currentVisibleIndex = currentChannel?.let { cur ->
@@ -327,6 +348,33 @@ class MainActivity : AppCompatActivity() {
         } ?: -1
         channelAdapter?.setActiveStreamUrl(currentChannel?.streamUrl)
         channelAdapter?.notifyDataSetChanged()
+    }
+
+    private fun showSearchDialog() {
+        val input = EditText(this).apply {
+            hint = "Kanal, film veya dizi adı yazın..."
+            setText(searchQuery)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("İçerik Ara")
+            .setView(input)
+            .setPositiveButton("Ara") { _, _ ->
+                searchQuery = input.text.toString().trim()
+                updateTabVisuals()
+                refreshVisibleList()
+                binding.tvCurrentChannel.text = if (searchQuery.isBlank()) {
+                    "Arama temizlendi"
+                } else {
+                    "\"$searchQuery\" için ${visibleChannels.size} sonuç bulundu"
+                }
+            }
+            .setNeutralButton("Temizle") { _, _ ->
+                searchQuery = ""
+                updateTabVisuals()
+                refreshVisibleList()
+            }
+            .setNegativeButton("İptal", null)
+            .show()
     }
 
     private fun showAddPlaylistDialog() {
@@ -342,6 +390,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showRemoteQuickMenuDialog() {
         val playerLabel = if (useVlc) "Player Değiştir (Şu an: VLC -> Exo)" else "Player Değiştir (Şu an: Exo -> VLC)"
+        val favFilterLabel = if (onlyFavorites) "Tüm Kanalları Göster (Favori filtresi açık)" else "Sadece Favorileri Göster"
         val active = currentChannel
         val favLabel = if (active == null) {
             "Favori İşlemi (Yayın seçili değil)"
@@ -352,8 +401,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         val options = arrayOf(
-            "Liste Ekle (M3U / Xtream)",
+            "İçerik Ara",
+            favFilterLabel,
             "Kategori Seç",
+            "Liste Ekle (M3U / Xtream)",
             playerLabel,
             favLabel
         )
@@ -362,9 +413,15 @@ class MainActivity : AppCompatActivity() {
             .setTitle("Kumanda Hızlı Menü")
             .setItems(options) { _, which ->
                 when (which) {
-                    0 -> showAddPlaylistDialog()
-                    1 -> showCategoryDialog()
-                    2 -> {
+                    0 -> showSearchDialog()
+                    1 -> {
+                        onlyFavorites = !onlyFavorites
+                        updateTabVisuals()
+                        refreshVisibleList()
+                    }
+                    2 -> showCategoryDialog()
+                    3 -> showAddPlaylistDialog()
+                    4 -> {
                         if (!useVlc && vlcManager == null) {
                             binding.tvCurrentChannel.text = "VLC başlatılamadı; ExoPlayer aktif."
                             return@setItems
@@ -375,7 +432,7 @@ class MainActivity : AppCompatActivity() {
                             currentChannel?.let { playChannel(it, persistSelection = false) }
                         }
                     }
-                    3 -> {
+                    5 -> {
                         val target = currentChannel ?: return@setItems
                         target.isFavorite = !target.isFavorite
                         if (target.isFavorite) {
@@ -384,7 +441,7 @@ class MainActivity : AppCompatActivity() {
                             favorites.remove(target.streamUrl)
                         }
                         persistSessionState()
-                        channelAdapter?.notifyDataSetChanged()
+                        refreshVisibleList()
                     }
                 }
             }
@@ -404,11 +461,24 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        val items = arrayOf("Tüm Kategoriler") + groups.toTypedArray()
+        val items = arrayOf("Tüm Kategoriler", "★ Favorilerim") + groups.toTypedArray()
         AlertDialog.Builder(this)
-            .setTitle("Kategori Seç")
+            .setTitle("Kategori / Favori Seç")
             .setItems(items) { _, which ->
-                activeCategory = if (which == 0) null else groups[which - 1]
+                when (which) {
+                    0 -> {
+                        activeCategory = null
+                        onlyFavorites = false
+                    }
+                    1 -> {
+                        activeCategory = null
+                        onlyFavorites = true
+                    }
+                    else -> {
+                        activeCategory = groups[which - 2]
+                        onlyFavorites = false
+                    }
+                }
                 updateTabVisuals()
                 refreshVisibleList()
             }
