@@ -253,6 +253,18 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun stopAllPlayersCompletely() {
+        try {
+            exoPlayer?.stop()
+            exoPlayer?.clearMediaItems()
+        } catch (_: Throwable) {
+        }
+        try {
+            vlcManager?.stop()
+        } catch (_: Throwable) {
+        }
+    }
+
     private fun isCategoryCard(item: ChannelItem): Boolean =
         item.streamUrl.startsWith(CATEGORY_NAV_PREFIX)
 
@@ -997,6 +1009,11 @@ class MainActivity : AppCompatActivity() {
             updateTimelineUi()
             reconnectHandler.post(statsRefreshRunnable)
         } else {
+            stopAllPlayersCompletely()
+            currentChannel = null
+            currentVisibleIndex = -1
+            channelAdapter?.setActiveStreamUrl(null)
+            bottomStripAdapter?.setActiveStreamUrl(null)
             isScreenLocked = false
             isStripInteracting = false
             binding.btnUnlockScreen.visibility = View.GONE
@@ -1066,15 +1083,15 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 if (isPlayerFullscreen) {
+                    stopAllPlayersCompletely()
                     setPlayerFullscreen(false)
+                    setPlayerVisible(false)
                     focusMenuArea()
                     return
                 }
 
                 if (isPlayerOpen) {
                     cancelReconnect()
-                    exoPlayer?.stop()
-                    vlcManager?.pause()
                     setPlayerVisible(false)
                     focusMenuArea()
                     return
@@ -1161,6 +1178,12 @@ class MainActivity : AppCompatActivity() {
     private fun syncPlayerVisibility() {
         binding.playerView.visibility = if (useVlc) View.GONE else View.VISIBLE
         binding.vlcVideoLayout.visibility = if (useVlc) View.VISIBLE else View.GONE
+        if (useVlc) {
+            try {
+                vlcManager?.attachView(binding.vlcVideoLayout)
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     private fun updateTabVisuals() {
@@ -1624,8 +1647,6 @@ class MainActivity : AppCompatActivity() {
         }
         binding.btnOsdClose.setOnClickListener {
             cancelReconnect()
-            exoPlayer?.stop()
-            vlcManager?.pause()
             setPlayerVisible(false)
             focusMenuArea()
         }
@@ -1802,15 +1823,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startStreamInternal(streamUrl: String) {
+        stopAllPlayersCompletely()
+        syncPlayerVisibility()
+
         if (useVlc && vlcManager != null) {
-            exoPlayer?.stop()
             vlcManager?.play(streamUrl)
         } else {
-            vlcManager?.stop()
             val mediaItem = MediaItem.fromUri(streamUrl)
             exoPlayer?.apply {
-                stop()
-                clearMediaItems()
                 setMediaItem(mediaItem)
                 prepare()
                 playWhenReady = true
@@ -1854,6 +1874,7 @@ class MainActivity : AppCompatActivity() {
             previousChannel = currentChannel
         }
 
+        stopAllPlayersCompletely()
         useVlc = shouldPreferVlcInitially(channel)
 
         markEpisodeWatched(channel.streamUrl, true)
@@ -2233,8 +2254,6 @@ class MainActivity : AppCompatActivity() {
             }
             KeyEvent.KEYCODE_MEDIA_STOP -> {
                 cancelReconnect()
-                exoPlayer?.stop()
-                vlcManager?.pause()
                 setPlayerVisible(false)
                 true
             }
@@ -2279,8 +2298,7 @@ class MainActivity : AppCompatActivity() {
         reconnectHandler.removeCallbacks(statsRefreshRunnable)
         numberInputHandler.removeCallbacks(submitNumberRunnable)
         persistSessionState()
-        exoPlayer?.pause()
-        vlcManager?.pause()
+        stopAllPlayersCompletely()
     }
 
     override fun onDestroy() {
