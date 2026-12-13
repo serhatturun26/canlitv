@@ -45,6 +45,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import com.example.simpleottplayer.databinding.ActivityMainBinding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -106,6 +107,7 @@ class MainActivity : AppCompatActivity() {
     private var isScreenLocked = false
     private var isOsdVisible = true
     private var isUserScrubbing = false
+    private var isStripInteracting = false
 
     private var currentVideoWidth = 0
     private var currentVideoHeight = 0
@@ -125,11 +127,11 @@ class MainActivity : AppCompatActivity() {
     private var reconnectAttempts = 0
     private val maxExoReconnectAttempts = 1
     private val bufferingTimeoutMs = 6_000L
-    private val osdAutoHideMs = 4_500L
+    private val osdAutoHideMs = 10_000L
     private val reconnectHandler = Handler(Looper.getMainLooper())
 
     private val hideOsdRunnable = Runnable {
-        if (isPlayerOpen && !isScreenLocked && !isUserScrubbing && !binding.rvBottomChannelStrip.hasFocus()) {
+        if (isPlayerOpen && !isScreenLocked && !isUserScrubbing && !isStripInteracting && !binding.rvBottomChannelStrip.hasFocus()) {
             setOsdVisible(false)
         }
     }
@@ -576,13 +578,15 @@ class MainActivity : AppCompatActivity() {
             updateOsdControlsState()
             updateOsdStreamStats()
             updateTimelineUi()
-            reconnectHandler.postDelayed(hideOsdRunnable, osdAutoHideMs)
+            if (!isStripInteracting) {
+                reconnectHandler.postDelayed(hideOsdRunnable, osdAutoHideMs)
+            }
         }
     }
 
     private fun resetOsdAutoHide() {
-        if (isOsdVisible && isPlayerOpen && !isScreenLocked && !isUserScrubbing) {
-            reconnectHandler.removeCallbacks(hideOsdRunnable)
+        reconnectHandler.removeCallbacks(hideOsdRunnable)
+        if (isOsdVisible && isPlayerOpen && !isScreenLocked && !isUserScrubbing && !isStripInteracting) {
             reconnectHandler.postDelayed(hideOsdRunnable, osdAutoHideMs)
         }
     }
@@ -590,6 +594,7 @@ class MainActivity : AppCompatActivity() {
     private fun setScreenLocked(locked: Boolean) {
         isScreenLocked = locked
         if (locked) {
+            isStripInteracting = false
             setOsdVisible(false)
             binding.btnUnlockScreen.visibility = View.VISIBLE
             binding.btnUnlockScreen.requestFocus()
@@ -897,6 +902,7 @@ class MainActivity : AppCompatActivity() {
             reconnectHandler.post(statsRefreshRunnable)
         } else {
             isScreenLocked = false
+            isStripInteracting = false
             binding.btnUnlockScreen.visibility = View.GONE
             binding.tvDoubleTapFeedback.visibility = View.GONE
             binding.rvBottomChannelStrip.visibility = View.GONE
@@ -1906,6 +1912,7 @@ class MainActivity : AppCompatActivity() {
             items = visibleChannels,
             onChannelSelected = { channel, position ->
                 currentVisibleIndex = position
+                isStripInteracting = false
                 resetOsdAutoHide()
                 playChannel(channel)
             }
@@ -1913,6 +1920,38 @@ class MainActivity : AppCompatActivity() {
             adapter.setActiveStreamUrl(currentChannel?.streamUrl)
             binding.rvBottomChannelStrip.adapter = adapter
         }
+
+        binding.rvBottomChannelStrip.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                    isStripInteracting = true
+                    reconnectHandler.removeCallbacks(hideOsdRunnable)
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    isStripInteracting = false
+                    resetOsdAutoHide()
+                }
+            }
+            false
+        }
+
+        binding.rvBottomChannelStrip.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                if (newState == RecyclerView.SCROLL_STATE_DRAGGING || newState == RecyclerView.SCROLL_STATE_SETTLING) {
+                    isStripInteracting = true
+                    reconnectHandler.removeCallbacks(hideOsdRunnable)
+                } else {
+                    isStripInteracting = false
+                    resetOsdAutoHide()
+                }
+            }
+
+            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                if (dx != 0 || dy != 0) {
+                    resetOsdAutoHide()
+                }
+            }
+        })
     }
 
     private fun saveXtreamPrefs(config: XtreamConfig) {
@@ -2019,6 +2058,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        isStripInteracting = false
         cancelReconnect()
         reconnectHandler.removeCallbacks(hideOsdRunnable)
         reconnectHandler.removeCallbacks(hideDoubleTapFeedbackRunnable)
