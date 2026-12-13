@@ -4,7 +4,6 @@ import android.graphics.Color
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.ImageButton
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 
@@ -28,11 +27,21 @@ class ChannelAdapter(
         }
     }
 
+    private fun findViewByName(root: View, name: String): View? {
+        val id = root.resources.getIdentifier(name, "id", root.context.packageName)
+        return if (id != 0) root.findViewById(id) else null
+    }
+
     inner class ChannelViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
-        val tvNumber: TextView = itemView.findViewById(R.id.tvChannelNumber)
-        val tvName: TextView = itemView.findViewById(R.id.tvChannelName)
-        val tvGroup: TextView = itemView.findViewById(R.id.tvChannelGroup)
-        val btnFav: ImageButton? = itemView.findViewById(R.id.btnFavorite)
+        val tvNumber: TextView? = (findViewByName(itemView, "tvChannelNumber")
+            ?: findViewByName(itemView, "tvNumber")) as? TextView
+        val tvName: TextView? = (findViewByName(itemView, "tvChannelName")
+            ?: findViewByName(itemView, "tvName")) as? TextView
+        val tvGroup: TextView? = (findViewByName(itemView, "tvChannelGroup")
+            ?: findViewByName(itemView, "tvGroup")) as? TextView
+        val btnFav: View? = findViewByName(itemView, "btnFavorite")
+            ?: findViewByName(itemView, "btnFav")
+            ?: findViewByName(itemView, "ivFavorite")
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ChannelViewHolder {
@@ -45,20 +54,26 @@ class ChannelAdapter(
         val item = items[position]
         val isPlaying = !activeStreamUrl.isNullOrBlank() && item.streamUrl == activeStreamUrl
 
-        holder.tvNumber.text = if (isPlaying) "▶ ${position + 1}" else "${position + 1}"
-        holder.tvNumber.setTextColor(
-            if (isPlaying) Color.parseColor("#79C0FF") else Color.parseColor("#8B949E")
-        )
+        holder.tvNumber?.apply {
+            text = if (isPlaying) "▶ ${position + 1}" else "${position + 1}"
+            setTextColor(
+                if (isPlaying) Color.parseColor("#79C0FF") else Color.parseColor("#8B949E")
+            )
+        }
 
-        holder.tvName.text = if (isPlaying) "${item.name}  •  İZLENİYOR" else item.name
-        holder.tvName.setTextColor(
-            if (isPlaying) Color.WHITE else Color.parseColor("#E6EDF3")
-        )
+        holder.tvName?.apply {
+            text = if (isPlaying) "${item.name}  •  İZLENİYOR" else item.name
+            setTextColor(
+                if (isPlaying) Color.WHITE else Color.parseColor("#E6EDF3")
+            )
+        }
 
-        holder.tvGroup.text = item.group
-        holder.tvGroup.setTextColor(
-            if (isPlaying) Color.parseColor("#A5D6FF") else Color.parseColor("#79C0FF")
-        )
+        holder.tvGroup?.apply {
+            text = item.group
+            setTextColor(
+                if (isPlaying) Color.parseColor("#A5D6FF") else Color.parseColor("#79C0FF")
+            )
+        }
 
         holder.itemView.isSelected = isPlaying
         holder.itemView.setBackgroundResource(
@@ -68,7 +83,10 @@ class ChannelAdapter(
         holder.itemView.setOnClickListener { onClick(item) }
         holder.btnFav?.setOnClickListener {
             onFavoriteToggle(item)
-            notifyItemChanged(holder.bindingAdapterPosition.takeIf { it >= 0 } ?: position)
+            val pos = holder.bindingAdapterPosition
+            if (pos != RecyclerView.NO_POSITION) {
+                notifyItemChanged(pos)
+            }
         }
     }
 
