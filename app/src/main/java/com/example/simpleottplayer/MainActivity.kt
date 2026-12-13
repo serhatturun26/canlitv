@@ -1198,6 +1198,20 @@ class MainActivity : AppCompatActivity() {
         }
         updateTabVisuals()
         refreshVisibleList()
+        binding.rvChannels.scrollToPosition(0)
+    }
+
+    private fun applyCategoryFilter(categoryName: String?) {
+        activeCategory = categoryName
+        onlyFavorites = false
+        updateTabVisuals()
+        refreshVisibleList()
+        binding.rvChannels.scrollToPosition(0)
+        binding.tvCurrentChannel.text = if (categoryName == null) {
+            "Tüm kategoriler gösteriliyor (${visibleChannels.size} içerik)"
+        } else {
+            "$categoryName kategorisi (${visibleChannels.size} içerik)"
+        }
     }
 
     private fun refreshVisibleList() {
@@ -1367,13 +1381,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun showCategoryDialog() {
         val groups = getTabSourceList(activeTab)
-            .map { it.group }
+            .map { it.group.trim() }
             .filter { it.isNotBlank() }
             .distinct()
             .sorted()
 
-        if (groups.isEmpty()) {
-            binding.tvCurrentChannel.text = "Bu bölümde kategori bulunamadı."
+        if (groups.isEmpty() && getTabSourceList(activeTab).isEmpty()) {
+            binding.tvCurrentChannel.text = "Bu bölümde içerik veya kategori bulunamadı."
             return
         }
 
@@ -1383,20 +1397,19 @@ class MainActivity : AppCompatActivity() {
             .setItems(items) { _, which ->
                 when (which) {
                     0 -> {
-                        activeCategory = null
-                        onlyFavorites = false
+                        applyCategoryFilter(null)
                     }
                     1 -> {
                         activeCategory = null
                         onlyFavorites = true
+                        updateTabVisuals()
+                        refreshVisibleList()
+                        binding.rvChannels.scrollToPosition(0)
                     }
                     else -> {
-                        activeCategory = groups[which - 2]
-                        onlyFavorites = false
+                        applyCategoryFilter(groups[which - 2])
                     }
                 }
-                updateTabVisuals()
-                refreshVisibleList()
             }
             .setNegativeButton("İptal", null)
             .show()
@@ -2022,6 +2035,13 @@ class MainActivity : AppCompatActivity() {
                 persistSessionState()
                 if (onlyFavorites) {
                     refreshVisibleList()
+                }
+            },
+            onCategoryHeaderClick = { row ->
+                if (activeCategory == row.title) {
+                    applyCategoryFilter(null)
+                } else {
+                    applyCategoryFilter(row.title)
                 }
             }
         ).also { adapter ->
