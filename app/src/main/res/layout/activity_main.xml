@@ -1,3 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/rootLayout"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#0D1117"
+    android:orientation="vertical"
+    android:padding="12dp">
+
+    <!-- Ust aksiyon cubugu -->
     <LinearLayout
         android:id="@+id/topBar"
         android:layout_width="match_parent"
@@ -12,7 +23,7 @@
             android:layout_marginEnd="4dp"
             android:layout_weight="1"
             android:backgroundTint="#2563EB"
-            android:text="QR Eşle"
+            android:text="QR Esle"
             android:textColor="#FFFFFF"
             android:textSize="12sp"
             android:textStyle="bold" />
@@ -50,3 +61,343 @@
             android:textColor="#E5E7EB"
             android:textSize="12sp" />
     </LinearLayout>
+
+    <!-- Durum / Saat / Aktif Bolum Karti -->
+    <LinearLayout
+        android:id="@+id/infoCard"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:background="#161B22"
+        android:orientation="vertical"
+        android:padding="10dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/tvActiveSection"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="Bolum: Canli TV (0)  |  Filtre: Tum Kategoriler"
+                android:textColor="#9CA3AF"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/tvClock"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:text="00:00"
+                android:textColor="#E5E7EB"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvCurrentChannel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:text="Liste yukleyin veya QR ile eslesin"
+            android:textColor="#F9FAFB"
+            android:textSize="13sp" />
+    </LinearLayout>
+
+    <!-- Mod Sekmeleri + Kategori / Favori Butonu -->
+    <LinearLayout
+        android:id="@+id/modeTabs"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/btnTabLive"
+            android:layout_width="0dp"
+            android:layout_height="40dp"
+            android:layout_marginEnd="3dp"
+            android:layout_weight="1"
+            android:backgroundTint="#1F2937"
+            android:text="Canli TV"
+            android:textColor="#E5E7EB"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/btnTabVod"
+            android:layout_width="0dp"
+            android:layout_height="40dp"
+            android:layout_marginHorizontal="3dp"
+            android:layout_weight="1"
+            android:backgroundTint="#1F2937"
+            android:text="Filmler"
+            android:textColor="#E5E7EB"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/btnTabSeries"
+            android:layout_width="0dp"
+            android:layout_height="40dp"
+            android:layout_marginHorizontal="3dp"
+            android:layout_weight="1"
+            android:backgroundTint="#1F2937"
+            android:text="Diziler"
+            android:textColor="#E5E7EB"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/btnCategory"
+            android:layout_width="0dp"
+            android:layout_height="40dp"
+            android:layout_marginStart="3dp"
+            android:layout_weight="1.15"
+            android:backgroundTint="#21262D"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="Kategoriler"
+            android:textColor="#E5E7EB"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <!-- Oynatici Konteyneri -->
+    <FrameLayout
+        android:id="@+id/playerContainer"
+        android:layout_width="match_parent"
+        android:layout_height="220dp"
+        android:layout_marginTop="8dp"
+        android:background="#000000"
+        android:visibility="gone">
+
+        <androidx.media3.ui.PlayerView
+            android:id="@+id/playerView"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            app:use_controller="false" />
+
+        <org.videolan.libvlc.util.VLCVideoLayout
+            android:id="@+id/vlcVideoLayout"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="gone" />
+
+        <!-- OSD Katmani -->
+        <LinearLayout
+            android:id="@+id/playerOsdOverlay"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="#88000000"
+            android:orientation="vertical"
+            android:padding="10dp">
+
+            <!-- Ust OSD Bar -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/tvOsdStreamInfo"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="HD"
+                    android:textColor="#E5E7EB"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/btnOsdLock"
+                    android:layout_width="wrap_content"
+                    android:layout_height="36dp"
+                    android:layout_marginEnd="4dp"
+                    android:backgroundTint="#22FFFFFF"
+                    android:minWidth="0dp"
+                    android:paddingHorizontal="10dp"
+                    android:text="🔒"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12sp" />
+
+                <Button
+                    android:id="@+id/btnOsdSettings"
+                    android:layout_width="wrap_content"
+                    android:layout_height="36dp"
+                    android:layout_marginEnd="4dp"
+                    android:backgroundTint="#22FFFFFF"
+                    android:minWidth="0dp"
+                    android:paddingHorizontal="10dp"
+                    android:text="⚙"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12sp" />
+
+                <Button
+                    android:id="@+id/btnOsdClose"
+                    android:layout_width="wrap_content"
+                    android:layout_height="36dp"
+                    android:backgroundTint="#AA991B1B"
+                    android:minWidth="0dp"
+                    android:paddingHorizontal="10dp"
+                    android:text="✕"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1" />
+
+            <!-- Zaman / SeekBar Satiri -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/tvElapsedTime"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="00:00"
+                    android:textColor="#FFFFFF"
+                    android:textSize="11sp" />
+
+                <SeekBar
+                    android:id="@+id/sbPlaybackPosition"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginHorizontal="6dp"
+                    android:layout_weight="1"
+                    android:max="1000" />
+
+                <TextView
+                    android:id="@+id/tvTotalDuration"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="● CANLI"
+                    android:textColor="#FFFFFF"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <!-- Oynatma Kontrol Butonlari -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:gravity="center"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btnOsdPrevChannel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="38dp"
+                    android:layout_marginHorizontal="3dp"
+                    android:backgroundTint="#33FFFFFF"
+                    android:minWidth="0dp"
+                    android:paddingHorizontal="10dp"
+                    android:text="⏮"
+                    android:textColor="#FFFFFF"
+                    android:textSize="13sp" />
+
+                <Button
+                    android:id="@+id/btnOsdPlayPause"
+                    android:layout_width="wrap_content"
+                    android:layout_height="38dp"
+                    android:layout_marginHorizontal="3dp"
+                    android:backgroundTint="#33FFFFFF"
+                    android:minWidth="0dp"
+                    android:paddingHorizontal="12dp"
+                    android:text="⏸ Duraklat"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12sp" />
+
+                <Button
+                    android:id="@+id/btnOsdNextChannel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="38dp"
+                    android:layout_marginHorizontal="3dp"
+                    android:backgroundTint="#33FFFFFF"
+                    android:minWidth="0dp"
+                    android:paddingHorizontal="10dp"
+                    android:text="⏭"
+                    android:textColor="#FFFFFF"
+                    android:textSize="13sp" />
+
+                <Button
+                    android:id="@+id/btnOsdTracks"
+                    android:layout_width="wrap_content"
+                    android:layout_height="38dp"
+                    android:layout_marginHorizontal="3dp"
+                    android:backgroundTint="#33FFFFFF"
+                    android:minWidth="0dp"
+                    android:paddingHorizontal="10dp"
+                    android:text="🔊"
+                    android:textColor="#FFFFFF"
+                    android:textSize="13sp" />
+
+                <Button
+                    android:id="@+id/btnOsdAspect"
+                    android:layout_width="wrap_content"
+                    android:layout_height="38dp"
+                    android:layout_marginHorizontal="3dp"
+                    android:backgroundTint="#33FFFFFF"
+                    android:minWidth="0dp"
+                    android:paddingHorizontal="10dp"
+                    android:text="⤢"
+                    android:textColor="#FFFFFF"
+                    android:textSize="13sp" />
+
+                <Button
+                    android:id="@+id/btnOsdFullscreen"
+                    android:layout_width="wrap_content"
+                    android:layout_height="38dp"
+                    android:layout_marginHorizontal="3dp"
+                    android:backgroundTint="#33FFFFFF"
+                    android:minWidth="0dp"
+                    android:paddingHorizontal="10dp"
+                    android:text="⛶"
+                    android:textColor="#FFFFFF"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <!-- Alt Canli Kanal Seridi -->
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/rvBottomChannelStrip"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:layout_marginTop="6dp"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <!-- Ekran Kilidi Acma Butonu -->
+        <Button
+            android:id="@+id/btnUnlockScreen"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:layout_gravity="top|end"
+            android:layout_margin="12dp"
+            android:backgroundTint="#CC111827"
+            android:text="🔓 Kilidi Ac"
+            android:textColor="#FFFFFF"
+            android:textSize="12sp"
+            android:visibility="gone" />
+    </FrameLayout>
+
+    <!-- Ana Kategori Satirlari Listesi -->
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/rvChannels"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="8dp"
+        android:layout_weight="1" />
+
+</LinearLayout>
