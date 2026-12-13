@@ -24,6 +24,7 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.example.simpleottplayer.databinding.ActivityMainBinding
 import kotlinx.coroutines.Dispatchers
@@ -60,6 +61,17 @@ class MainActivity : AppCompatActivity() {
     private var exoPlayer: ExoPlayer? = null
     private var vlcManager: VlcPlayerManager? = null
     private var useVlc = false
+
+    private var highBufferMode = false
+    private var resizeModeIndex = 0
+    private val resizeModes = listOf(
+        AspectRatioFrameLayout.RESIZE_MODE_FIT to "Sığdır (Fit)",
+        AspectRatioFrameLayout.RESIZE_MODE_ZOOM to "Doldur / Kırp (Zoom)",
+        AspectRatioFrameLayout.RESIZE_MODE_FILL to "Tam Yay (Fill)"
+    )
+
+    private var originalPlayerHeight: Int = ViewGroup.LayoutParams.WRAP_CONTENT
+    private var isPlayerFullscreen = false
 
     private val favorites = mutableSetOf<String>()
     private var currentChannel: ChannelItem? = null
@@ -133,6 +145,7 @@ class MainActivity : AppCompatActivity() {
             binding = ActivityMainBinding.inflate(layoutInflater)
             setContentView(binding.root)
 
+            originalPlayerHeight = binding.playerContainer.layoutParams.height
             keepScreenAwake(true)
             setupButtons()
             setupChannelList()
@@ -155,6 +168,128 @@ class MainActivity : AppCompatActivity() {
                 }
             )
         }
+    }
+
+    private fun setPlayerFullscreen(fullscreen: Boolean) {
+        if (!isPlayerOpen && fullscreen) return
+        isPlayerFullscreen = fullscreen
+
+        val chromeVisibility = if (fullscreen) View.GONE else View.VISIBLE
+        binding.btnAddPlaylist.visibility = chromeVisibility
+        binding.tvActiveSection.visibility = chromeVisibility
+        binding.btnTabLive.visibility = chromeVisibility
+        binding.btnTabVod.visibility = chromeVisibility
+        binding.btnTabSeries.visibility = chromeVisibility
+        binding.btnCategory.visibility = chromeVisibility
+        binding.rvChannels.visibility = chromeVisibility
+
+        val lp = binding.playerContainer.layoutParams
+        lp.height = if (fullscreen) {
+            ViewGroup.LayoutParams.MATCH_PARENT
+        } else {
+            originalPlayerHeight
+        }
+        binding.playerContainer.layoutParams = lp
+        binding.playerContainer.requestLayout()
+
+        val stateText = if (fullscreen) "Tam Ekran Açıldı (Menü: Ayarlar | Geri: Küçült)" else "Normal Ekran"
+        binding.tvCurrentChannel.text = stateText
+    }
+
+    private fun applyResizeMode(index: Int) {
+        resizeModeIndex = (index + resizeModes.size) % resizeModes.size
+        val (mode, label) = resizeModes[resizeModeIndex]
+        binding.playerView.resizeMode = mode
+        persistSessionState()
+        binding.tvCurrentChannel.text = "Görüntü Oranı: $label"
+    }
+
+    private fun rebuildExoPlayerWithCurrentSettings() {
+        val currentUrl = currentChannel?.streamUrl
+        val wasPlaying = exoPlayer?.playWhenReady == true
+        exoPlayer?.release()
+        exoPlayer = null
+        initExoPlayerOnly()
+        if (isPlayerOpen && !currentUrl.isNullOrBlank() && !useVlc) {
+            val mediaItem = MediaItem.fromUri(currentUrl)
+            exoPlayer?.apply {
+                setMediaItem(mediaItem)
+                prepare()
+                playWhenReady = wasPlaying
+            }
+        }
+    }
+
+    private fun showPlayerSettingsDialog() {
+        val engineStatus = if (useVlc) "VLC Player" else "ExoPlayer"
+        val bufferStatus = if (highBufferMode) "Yüksek (30s/90s)" else "Dengeli (15s/50s)"
+        val ratioStatus = resizeModes[resizeModeIndex].second
+        val screenStatus = if (isPlayerFullscreen) "Tam Ekran (Küçült)" else "Normal Ekran (Büyüt)"
+
+        val options = arrayOf(
+            "Ekran Modu: $screenStatus",
+            "Oynatıcı Motoru: Şu an $engineStatus (Değiştir)",
+            "Tampon Süresi: Şu an $bufferStatus (Değiştir)",
+            "Görüntü Oranı: Şu an $ratioStatus (Değiştir)",
+            "Akışı Şimdi Yenile"
+        )
+
+        AlertDialog.Builder(this)
+            .setTitle("Player Ayarları")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> {
+                        if (!isPlayerOpen && currentChannel != null) {
+                            playChannel(currentChannel!!)
+                        }
+                        if (isPlayerOpen) {
+                            setPlayerFullscreen(!isPlayerFullscreen)
+                        } else {
+                            binding.tvCurrentChannel.text = "Önce bir kanal veya yayın başlatın."
+                        }
+                    }
+                    1 -> {
+                        if (!useVlc && vlcManager == null) {
+                            binding.tvCurrentChannel.text = "VLC başlatılamadı; ExoPlayer aktif."
+                            return@setItems
+                        }
+                        useVlc = !useVlc
+                        persistSessionState()
+                        syncPlayerVisibility()
+                        currentChannel?.let {
+                            if (isPlayerOpen) {
+                                playChannel(it, persistSelection = false)
+                            } else {
+                                binding.tvCurrentChannel.text =
+                                    "Oynatıcı: ${if (useVlc) "VLC Player" else "ExoPlayer"}"
+                            }
+                        }
+                    }
+                    2 -> {
+                        highBufferMode = !highBufferMode
+                        persistSessionState()
+                        rebuildExoPlayerWithCurrentSettings()
+                        binding.tvCurrentChannel.text = if (highBufferMode) {
+                            "Tampon Modu: Yüksek Tampon (30s / 90s)"
+                        } else {
+                            "Tampon Modu: Dengeli (15s / 50s)"
+                        }
+                    }
+                    3 -> {
+                        applyResizeMode(resizeModeIndex + 1)
+                    }
+                    4 -> {
+                        val active = currentChannel
+                        if (active != null) {
+                            playChannel(active, persistSelection = false)
+                        } else {
+                            binding.tvCurrentChannel.text = "Yenilenecek aktif yayın yok."
+                        }
+                    }
+                }
+            }
+            .setNegativeButton("Kapat", null)
+            .show()
     }
 
     private fun startBufferingWatchdog() {
@@ -202,6 +337,9 @@ class MainActivity : AppCompatActivity() {
         if (visible) {
             syncPlayerVisibility()
         } else {
+            if (isPlayerFullscreen) {
+                setPlayerFullscreen(false)
+            }
             cancelReconnect()
         }
     }
@@ -230,6 +368,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun focusMenuArea() {
         binding.root.post {
+            if (isPlayerFullscreen) return@post
             if (visibleChannels.isNotEmpty()) {
                 binding.rvChannels.requestFocus()
             } else {
@@ -241,6 +380,12 @@ class MainActivity : AppCompatActivity() {
     private fun setupBackNavigation() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (isPlayerFullscreen) {
+                    setPlayerFullscreen(false)
+                    focusMenuArea()
+                    return
+                }
+
                 if (isPlayerOpen) {
                     cancelReconnect()
                     exoPlayer?.stop()
@@ -288,6 +433,13 @@ class MainActivity : AppCompatActivity() {
             useVlc = prefs.getBoolean("use_vlc", false)
             if (useVlc && vlcManager == null) {
                 useVlc = false
+            }
+
+            highBufferMode = prefs.getBoolean("high_buffer_mode", false)
+            resizeModeIndex = prefs.getInt("resize_mode_index", 0).coerceIn(0, resizeModes.lastIndex)
+            binding.playerView.resizeMode = resizeModes[resizeModeIndex].first
+            if (highBufferMode) {
+                rebuildExoPlayerWithCurrentSettings()
             }
 
             val savedFavs = prefs.getStringSet("favorites", emptySet()).orEmpty()
@@ -434,6 +586,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showRemoteQuickMenuDialog() {
+        val fullscreenLabel = if (isPlayerFullscreen) "Normal Ekrana Dön (Küçült)" else "Player'ı Tam Ekran Yap (Büyüt)"
         val playerLabel = if (useVlc) "Player Değiştir (Şu an: VLC -> Exo)" else "Player Değiştir (Şu an: Exo -> VLC)"
         val favFilterLabel = if (onlyFavorites) "Tüm Kanalları Göster (Favori filtresi açık)" else "Sadece Favorileri Göster"
         val active = currentChannel
@@ -446,6 +599,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         val options = arrayOf(
+            fullscreenLabel,
+            "Player Ayarları (Motor / Tampon / Oran)",
             "İçerik Ara",
             favFilterLabel,
             "Kategori Seç",
@@ -458,15 +613,26 @@ class MainActivity : AppCompatActivity() {
             .setTitle("Kumanda Hızlı Menü")
             .setItems(options) { _, which ->
                 when (which) {
-                    0 -> showSearchDialog()
-                    1 -> {
+                    0 -> {
+                        if (!isPlayerOpen && currentChannel != null) {
+                            playChannel(currentChannel!!)
+                        }
+                        if (isPlayerOpen) {
+                            setPlayerFullscreen(!isPlayerFullscreen)
+                        } else {
+                            binding.tvCurrentChannel.text = "Önce bir kanal veya yayın başlatın."
+                        }
+                    }
+                    1 -> showPlayerSettingsDialog()
+                    2 -> showSearchDialog()
+                    3 -> {
                         onlyFavorites = !onlyFavorites
                         updateTabVisuals()
                         refreshVisibleList()
                     }
-                    2 -> showCategoryDialog()
-                    3 -> showAddPlaylistDialog()
-                    4 -> {
+                    4 -> showCategoryDialog()
+                    5 -> showAddPlaylistDialog()
+                    6 -> {
                         if (!useVlc && vlcManager == null) {
                             binding.tvCurrentChannel.text = "VLC başlatılamadı; ExoPlayer aktif."
                             return@setItems
@@ -477,7 +643,7 @@ class MainActivity : AppCompatActivity() {
                             currentChannel?.let { playChannel(it, persistSelection = false) }
                         }
                     }
-                    5 -> {
+                    7 -> {
                         val target = currentChannel ?: return@setItems
                         target.isFavorite = !target.isFavorite
                         if (target.isFavorite) {
@@ -541,12 +707,14 @@ class MainActivity : AppCompatActivity() {
         val prefs = getSharedPreferences("ott_session_prefs", Context.MODE_PRIVATE)
         prefs.edit()
             .putBoolean("use_vlc", useVlc)
+            .putBoolean("high_buffer_mode", highBufferMode)
+            .putInt("resize_mode_index", resizeModeIndex)
             .putStringSet("favorites", favorites.toSet())
             .putString("current_stream_url", currentChannel?.streamUrl)
             .apply()
     }
 
-    private fun initPlayers() {
+    private fun initExoPlayerOnly() {
         try {
             val httpFactory = DefaultHttpDataSource.Factory()
                 .setUserAgent("IPTVProPlayer/1.0 (Android TV)")
@@ -554,15 +722,27 @@ class MainActivity : AppCompatActivity() {
                 .setConnectTimeoutMs(15_000)
                 .setReadTimeoutMs(25_000)
 
-            val loadControl = DefaultLoadControl.Builder()
-                .setBufferDurationsMs(
-                    15_000,
-                    50_000,
-                    2_500,
-                    5_000
-                )
-                .setPrioritizeTimeOverSizeThresholds(true)
-                .build()
+            val loadControl = if (highBufferMode) {
+                DefaultLoadControl.Builder()
+                    .setBufferDurationsMs(
+                        30_000,
+                        90_000,
+                        3_500,
+                        6_000
+                    )
+                    .setPrioritizeTimeOverSizeThresholds(true)
+                    .build()
+            } else {
+                DefaultLoadControl.Builder()
+                    .setBufferDurationsMs(
+                        15_000,
+                        50_000,
+                        2_500,
+                        5_000
+                    )
+                    .setPrioritizeTimeOverSizeThresholds(true)
+                    .build()
+            }
 
             exoPlayer = ExoPlayer.Builder(this)
                 .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
@@ -570,6 +750,7 @@ class MainActivity : AppCompatActivity() {
                 .build()
                 .also { exo ->
                     binding.playerView.player = exo
+                    binding.playerView.resizeMode = resizeModes[resizeModeIndex].first
                     binding.playerView.keepScreenOn = true
                     exo.addListener(object : Player.Listener {
                         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -608,6 +789,10 @@ class MainActivity : AppCompatActivity() {
         } catch (e: Throwable) {
             binding.tvCurrentChannel.text = "ExoPlayer başlatma hatası: ${e.message}"
         }
+    }
+
+    private fun initPlayers() {
+        initExoPlayerOnly()
 
         try {
             vlcManager = VlcPlayerManager(this).also { vlc ->
@@ -626,6 +811,16 @@ class MainActivity : AppCompatActivity() {
         binding.btnTabVod.setOnClickListener { switchTab(SectionTab.VOD) }
         binding.btnTabSeries.setOnClickListener { switchTab(SectionTab.SERIES) }
         binding.btnCategory.setOnClickListener { showCategoryDialog() }
+        binding.playerView.setOnClickListener {
+            if (isPlayerOpen) {
+                setPlayerFullscreen(!isPlayerFullscreen)
+            }
+        }
+        binding.vlcVideoLayout.setOnClickListener {
+            if (isPlayerOpen) {
+                setPlayerFullscreen(!isPlayerFullscreen)
+            }
+        }
     }
 
     private fun showM3uDialog() {
