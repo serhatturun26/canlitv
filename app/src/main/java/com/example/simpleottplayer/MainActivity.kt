@@ -21,6 +21,7 @@ import android.widget.SeekBar
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -202,6 +203,7 @@ class MainActivity : AppCompatActivity() {
             binding = ActivityMainBinding.inflate(layoutInflater)
             setContentView(binding.root)
 
+            setupWindowInsets()
             originalPlayerHeight = binding.playerContainer.layoutParams.height
             keepScreenAwake(true)
             setupGestureDetector()
@@ -212,7 +214,7 @@ class MainActivity : AppCompatActivity() {
             initPlayers()
             setPlayerVisible(false)
             switchTab(SectionTab.LIVE)
-            binding.tvCurrentChannel.text = "Uygulama hazır — '+ Liste' ile M3U veya Xtream ekleyin"
+            binding.tvCurrentChannel.text = "Uygulama hazır — M3U8 veya Xtream ekleyin"
 
             restoreSavedSession()
             focusMenuArea()
@@ -229,6 +231,28 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun setupWindowInsets() {
+        val baseTopPadding = binding.topBar.paddingTop
+        val baseBottomPadding = binding.root.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, insets ->
+            val sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            binding.topBar.setPadding(
+                binding.topBar.paddingLeft,
+                (if (isPlayerFullscreen) 0 else sysBars.top) + baseTopPadding,
+                binding.topBar.paddingRight,
+                binding.topBar.paddingBottom
+            )
+            binding.root.setPadding(
+                binding.root.paddingLeft,
+                binding.root.paddingTop,
+                binding.root.paddingRight,
+                (if (isPlayerFullscreen) 0 else sysBars.bottom) + baseBottomPadding
+            )
+            insets
+        }
+        ViewCompat.requestApplyInsets(binding.root)
+    }
+
     private fun applySystemBarsVisibility(fullscreen: Boolean) {
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         if (fullscreen) {
@@ -238,6 +262,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             controller.show(WindowInsetsCompat.Type.systemBars())
         }
+        ViewCompat.requestApplyInsets(binding.root)
     }
 
     private fun setupGestureDetector() {
@@ -741,7 +766,7 @@ class MainActivity : AppCompatActivity() {
             if (visibleChannels.isNotEmpty()) {
                 binding.rvChannels.requestFocus()
             } else {
-                binding.btnTabLive.requestFocus()
+                binding.btnLoadXtream.requestFocus()
             }
         }
     }
@@ -1204,6 +1229,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupButtons() {
+        binding.btnLoadM3u.setOnClickListener { showM3uDialog() }
+        binding.btnLoadXtream.setOnClickListener { showXtreamDialog() }
         binding.btnAddPlaylist.setOnClickListener { showAddPlaylistDialog() }
         binding.btnTabLive.setOnClickListener { switchTab(SectionTab.LIVE) }
         binding.btnTabVod.setOnClickListener { switchTab(SectionTab.VOD) }
