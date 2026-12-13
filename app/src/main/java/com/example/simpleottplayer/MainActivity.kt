@@ -44,7 +44,6 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
 import com.example.simpleottplayer.databinding.ActivityMainBinding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -290,22 +289,27 @@ class MainActivity : AppCompatActivity() {
             binding.tvCurrentChannel.text = "Yerel Wi-Fi/Modem IP adresi bulunamadı."
             return
         }
-        val qrBitmap = try { QrCodeGenerator.createBitmap(pairUrl, 640) } catch (_: Throwable) { null }
+        val qrBitmap = try {
+            QrCodeGenerator.createBitmap(pairUrl, 640, quietZone = 4)
+        } catch (_: Throwable) {
+            null
+        }
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(36, 24, 36, 16)
+            setPadding(40, 28, 40, 20)
             gravity = android.view.Gravity.CENTER_HORIZONTAL
         }
         if (qrBitmap != null) {
             container.addView(ImageView(this).apply {
                 setBackgroundColor(Color.WHITE)
-                setPadding(16, 16, 16, 16)
+                setPadding(24, 24, 24, 24)
                 setImageBitmap(qrBitmap)
-                layoutParams = LinearLayout.LayoutParams(480, 480)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                layoutParams = LinearLayout.LayoutParams(560, 560)
             })
         }
         container.addView(TextView(this).apply {
-            setPadding(0, 16, 0, 0)
+            setPadding(0, 18, 0, 0)
             setTextColor(Color.WHITE)
             textSize = 13f
             text = "Aynı ağdaki telefondan tarayın veya açın:\n$pairUrl"
