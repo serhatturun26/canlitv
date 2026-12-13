@@ -36,7 +36,10 @@ class LocalPlaylistServer(
                 while (running.get()) {
                     try {
                         val client = socket.accept()
-                        Thread { handleClient(client) }.start()
+                        Thread { handleClient(client) }.apply {
+                            isDaemon = true
+                            start()
+                        }
                     } catch (_: Throwable) {
                         if (!running.get()) break
                     }
@@ -67,73 +70,76 @@ class LocalPlaylistServer(
     }
 
     private fun handleClient(client: Socket) {
-        client.use { sock ->
-            val reader = BufferedReader(InputStreamReader(sock.getInputStream()))
-            val requestLine = reader.readLine() ?: return
-            val parts = requestLine.split(" ")
-            val method = parts.getOrElse(0) { "GET" }
-            val rawPath = parts.getOrElse(1) { "/" }
+        try {
+            client.use { sock ->
+                val reader = BufferedReader(InputStreamReader(sock.getInputStream()))
+                val requestLine = reader.readLine() ?: return
+                val parts = requestLine.split(" ")
+                val method = parts.getOrElse(0) { "GET" }
+                val rawPath = parts.getOrElse(1) { "/" }
 
-            var contentLength = 0
-            while (true) {
-                val line = reader.readLine() ?: break
-                if (line.isEmpty()) break
-                if (line.startsWith("Content-Length:", ignoreCase = true)) {
-                    contentLength = line.substringAfter(":").trim().toIntOrNull() ?: 0
+                var contentLength = 0
+                while (true) {
+                    val line = reader.readLine() ?: break
+                    if (line.isEmpty()) break
+                    if (line.startsWith("Content-Length:", ignoreCase = true)) {
+                        contentLength = line.substringAfter(":").trim().toIntOrNull() ?: 0
+                    }
                 }
-            }
 
-            val bodyChars = CharArray(contentLength.coerceAtMost(2_000_000))
-            var readTotal = 0
-            while (readTotal < bodyChars.size) {
-                val r = reader.read(bodyChars, readTotal, bodyChars.size - readTotal)
-                if (r <= 0) break
-                readTotal += r
-            }
-            val body = String(bodyChars, 0, readTotal)
+                val bodyChars = CharArray(contentLength.coerceAtMost(2_000_000))
+                var readTotal = 0
+                while (readTotal < bodyChars.size) {
+                    val r = reader.read(bodyChars, readTotal, bodyChars.size - readTotal)
+                    if (r <= 0) break
+                    readTotal += r
+                }
+                val body = String(bodyChars, 0, readTotal)
 
-            if (method == "POST" && rawPath.startsWith("/submit")) {
-                val params = parseFormUrlEncoded(body)
-                if (params["token"] != token) {
-                    sendHttpResponse(sock, 403, "text/plain; charset=utf-8", "Gecersiz eslesme kodu")
+                if (method == "POST" && rawPath.startsWith("/submit")) {
+                    val params = parseFormUrlEncoded(body)
+                    if (params["token"] != token) {
+                        sendHttpResponse(sock, 403, "text/plain; charset=utf-8", "Gecersiz eslesme kodu")
+                        return
+                    }
+                    val mode = params["mode"].orEmpty()
+                    when (mode) {
+                        "m3u_url" -> {
+                            val url = params["m3u_url"].orEmpty().trim()
+                            if (url.isNotEmpty()) {
+                                onPayloadReceived(IncomingPlaylistPayload.M3uUrl(url))
+                            }
+                        }
+                        "m3u_raw" -> {
+                            val raw = params["m3u_raw"].orEmpty().trim()
+                            if (raw.isNotEmpty()) {
+                                onPayloadReceived(IncomingPlaylistPayload.M3uRaw(raw))
+                            }
+                        }
+                        "xtream" -> {
+                            val host = params["xtream_host"].orEmpty().trim()
+                            val user = params["xtream_user"].orEmpty().trim()
+                            val pass = params["xtream_pass"].orEmpty().trim()
+                            if (host.isNotEmpty() && user.isNotEmpty()) {
+                                onPayloadReceived(IncomingPlaylistPayload.Xtream(host, user, pass))
+                            }
+                        }
+                    }
+                    sendHttpResponse(
+                        sock,
+                        200,
+                        "text/html; charset=utf-8",
+                        "<html><body style='background:#0f0f0f;color:#fff;font-family:sans-serif;padding:24px;'>" +
+                            "<h2>Liste Cihaza Gonderildi</h2><p>IPTV oynaticida yukleme baslatildi.</p>" +
+                            "<a href='/?token=$token' style='color:#58a6ff;'>Yeni Liste Gonder</a></body></html>"
+                    )
                     return
                 }
-                val mode = params["mode"].orEmpty()
-                when (mode) {
-                    "m3u_url" -> {
-                        val url = params["m3u_url"].orEmpty().trim()
-                        if (url.isNotEmpty()) {
-                            onPayloadReceived(IncomingPlaylistPayload.M3uUrl(url))
-                        }
-                    }
-                    "m3u_raw" -> {
-                        val raw = params["m3u_raw"].orEmpty().trim()
-                        if (raw.isNotEmpty()) {
-                            onPayloadReceived(IncomingPlaylistPayload.M3uRaw(raw))
-                        }
-                    }
-                    "xtream" -> {
-                        val host = params["xtream_host"].orEmpty().trim()
-                        val user = params["xtream_user"].orEmpty().trim()
-                        val pass = params["xtream_pass"].orEmpty().trim()
-                        if (host.isNotEmpty() && user.isNotEmpty()) {
-                            onPayloadReceived(IncomingPlaylistPayload.Xtream(host, user, pass))
-                        }
-                    }
-                }
-                sendHttpResponse(
-                    sock,
-                    200,
-                    "text/html; charset=utf-8",
-                    "<html><body style='background:#0f0f0f;color:#fff;font-family:sans-serif;padding:24px;'>" +
-                        "<h2>Liste Cihaza Gonderildi</h2><p>IPTV oynaticida yukleme baslatildi.</p>" +
-                        "<a href='/?token=$token' style='color:#58a6ff;'>Yeni Liste Gonder</a></body></html>"
-                )
-                return
-            }
 
-            val html = buildUploaderHtml(token)
-            sendHttpResponse(sock, 200, "text/html; charset=utf-8", html)
+                val html = buildUploaderHtml(token)
+                sendHttpResponse(sock, 200, "text/html; charset=utf-8", html)
+            }
+        } catch (_: Throwable) {
         }
     }
 
@@ -209,9 +215,20 @@ class LocalPlaylistServer(
     """.trimIndent()
 
     companion object {
+        private fun isPrivateLanIpv4(ip: String): Boolean {
+            if (ip.startsWith("192.168.") || ip.startsWith("10.")) return true
+            if (ip.startsWith("172.")) {
+                val second = ip.split(".").getOrNull(1)?.toIntOrNull() ?: return false
+                return second in 16..31
+            }
+            return false
+        }
+
         fun getLocalIpv4Address(): String? {
             return try {
                 val interfaces = NetworkInterface.getNetworkInterfaces() ?: return null
+                var fallbackLanIp: String? = null
+                var anyNonLoopbackIp: String? = null
                 for (intf in interfaces) {
                     if (!intf.isUp || intf.isLoopback) continue
                     val addrs = intf.inetAddresses
@@ -219,11 +236,18 @@ class LocalPlaylistServer(
                         val addr = addrs.nextElement()
                         if (!addr.isLoopbackAddress && addr is Inet4Address) {
                             val host = addr.hostAddress ?: continue
-                            if (!host.startsWith("127.")) return host
+                            if (host.startsWith("127.")) continue
+                            if (anyNonLoopbackIp == null) anyNonLoopbackIp = host
+                            if (isPrivateLanIpv4(host)) {
+                                if (intf.name.startsWith("wlan") || intf.name.startsWith("eth") || intf.name.startsWith("en")) {
+                                    return host
+                                }
+                                if (fallbackLanIp == null) fallbackLanIp = host
+                            }
                         }
                     }
                 }
-                null
+                fallbackLanIp ?: anyNonLoopbackIp
             } catch (_: Throwable) {
                 null
             }
