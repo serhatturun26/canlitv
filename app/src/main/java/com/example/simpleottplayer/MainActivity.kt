@@ -67,15 +67,38 @@ class MainActivity : AppCompatActivity() {
     private var isPlayerOpen = false
 
     private var reconnectAttempts = 0
-    private val maxReconnectAttempts = 3
+    private val maxExoReconnectAttempts = 2
+    private val bufferingTimeoutMs = 9_000L
     private val reconnectHandler = Handler(Looper.getMainLooper())
+
     private val reconnectRunnable = Runnable {
         val target = currentChannel ?: return@Runnable
         if (!isPlayerOpen) return@Runnable
+
+        if (!useVlc && reconnectAttempts >= maxExoReconnectAttempts && vlcManager != null) {
+            useVlc = true
+            reconnectAttempts = 0
+            syncPlayerVisibility()
+            binding.tvCurrentChannel.text = "Exo başarısız — VLC'ye geçiliyor: ${target.name}"
+            startStreamInternal(target.streamUrl)
+            return@Runnable
+        }
+
         reconnectAttempts += 1
+        val engineTag = if (useVlc) "VLC" else "Exo"
         binding.tvCurrentChannel.text =
-            "Yeniden bağlanılıyor ($reconnectAttempts/$maxReconnectAttempts): ${target.name}"
+            "Yeniden bağlanılıyor [$engineTag $reconnectAttempts]: ${target.name}"
         startStreamInternal(target.streamUrl)
+    }
+
+    private val bufferingWatchdogRunnable = Runnable {
+        val exo = exoPlayer ?: return@Runnable
+        val target = currentChannel ?: return@Runnable
+        if (!isPlayerOpen || useVlc) return@Runnable
+        if (exo.playbackState == Player.STATE_BUFFERING) {
+            binding.tvCurrentChannel.text = "Tamponlama uzadı, akış yenileniyor: ${target.name}"
+            scheduleReconnect()
+        }
     }
 
     private var activeTab = SectionTab.LIVE
@@ -134,19 +157,41 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun startBufferingWatchdog() {
+        reconnectHandler.removeCallbacks(bufferingWatchdogRunnable)
+        if (!useVlc && isPlayerOpen && currentChannel != null) {
+            reconnectHandler.postDelayed(bufferingWatchdogRunnable, bufferingTimeoutMs)
+        }
+    }
+
+    private fun stopBufferingWatchdog() {
+        reconnectHandler.removeCallbacks(bufferingWatchdogRunnable)
+    }
+
     private fun scheduleReconnect() {
-        if (useVlc || currentChannel == null || !isPlayerOpen) return
-        if (reconnectAttempts >= maxReconnectAttempts) {
+        stopBufferingWatchdog()
+        if (currentChannel == null || !isPlayerOpen) return
+
+        if (useVlc) {
+            if (reconnectAttempts >= 1) {
+                val ch = currentChannel
+                binding.tvCurrentChannel.text =
+                    "Bağlantı koptu (${ch?.name ?: "Yayın"}) — Tekrar seçin"
+                return
+            }
+        } else if (reconnectAttempts >= maxExoReconnectAttempts && vlcManager == null) {
             val ch = currentChannel
             binding.tvCurrentChannel.text =
-                "Bağlantı koptu (${ch?.name ?: "Yayın"}) — Tekrar seçin veya VLC deneyin"
+                "Bağlantı koptu (${ch?.name ?: "Yayın"}) — Tekrar seçin"
             return
         }
+
         reconnectHandler.removeCallbacks(reconnectRunnable)
         reconnectHandler.postDelayed(reconnectRunnable, 1500L)
     }
 
     private fun cancelReconnect() {
+        stopBufferingWatchdog()
         reconnectHandler.removeCallbacks(reconnectRunnable)
         reconnectAttempts = 0
     }
@@ -533,22 +578,29 @@ class MainActivity : AppCompatActivity() {
                                     currentChannel?.let {
                                         binding.tvCurrentChannel.text = "Tamponlanıyor: ${it.name}..."
                                     }
+                                    startBufferingWatchdog()
                                 }
                                 Player.STATE_READY -> {
+                                    stopBufferingWatchdog()
                                     reconnectAttempts = 0
                                     currentChannel?.let {
                                         val prefix = if (currentVisibleIndex >= 0) "#${currentVisibleIndex + 1} " else ""
-                                        binding.tvCurrentChannel.text = "$prefix${it.name} (${it.group})"
+                                        val modeSuffix = if (useVlc) " [VLC]" else ""
+                                        binding.tvCurrentChannel.text = "$prefix${it.name} (${it.group})$modeSuffix"
                                     }
                                 }
                                 Player.STATE_ENDED -> {
+                                    stopBufferingWatchdog()
                                     scheduleReconnect()
                                 }
-                                Player.STATE_IDLE -> Unit
+                                Player.STATE_IDLE -> {
+                                    stopBufferingWatchdog()
+                                }
                             }
                         }
 
                         override fun onPlayerError(error: PlaybackException) {
+                            stopBufferingWatchdog()
                             scheduleReconnect()
                         }
                     })
@@ -744,7 +796,8 @@ class MainActivity : AppCompatActivity() {
         if (idx >= 0) currentVisibleIndex = idx
 
         val prefix = if (currentVisibleIndex >= 0) "#${currentVisibleIndex + 1} " else ""
-        binding.tvCurrentChannel.text = "Bağlanıyor: $prefix${channel.name} (${channel.group})"
+        val modeSuffix = if (useVlc) " [VLC]" else ""
+        binding.tvCurrentChannel.text = "Bağlanıyor: $prefix${channel.name} (${channel.group})$modeSuffix"
         if (persistSelection) {
             persistSessionState()
         }
