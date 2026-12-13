@@ -1,17 +1,38 @@
 package com.example.simpleottplayer
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.os.Handler
+import android.os.Looper
+import android.util.LruCache
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageView
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
 
 class ChannelAdapter(
     private val items: List<ChannelItem>,
     private val onClick: (ChannelItem) -> Unit,
     private val onFavoriteToggle: (ChannelItem) -> Unit
 ) : RecyclerView.Adapter<ChannelAdapter.ChannelViewHolder>() {
+
+    companion object {
+        private val posterCache = object : LruCache<String, Bitmap>(
+            ((Runtime.getRuntime().maxMemory() / 1024) / 8).toInt().coerceAtLeast(4096)
+        ) {
+            override fun sizeOf(key: String, value: Bitmap): Int {
+                return value.byteCount / 1024
+            }
+        }
+        private val posterExecutor = Executors.newFixedThreadPool(3)
+        private val mainHandler = Handler(Looper.getMainLooper())
+    }
 
     private var activeStreamUrl: String? = null
 
@@ -33,6 +54,10 @@ class ChannelAdapter(
     }
 
     inner class ChannelViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
+        val ivPoster: ImageView? = (findViewByName(itemView, "ivPoster")
+            ?: findViewByName(itemView, "imgPoster")
+            ?: findViewByName(itemView, "ivChannelLogo")
+            ?: findViewByName(itemView, "ivLogo")) as? ImageView
         val tvNumber: TextView? = (findViewByName(itemView, "tvChannelNumber")
             ?: findViewByName(itemView, "tvNumber")) as? TextView
         val tvName: TextView? = (findViewByName(itemView, "tvChannelName")
@@ -75,6 +100,8 @@ class ChannelAdapter(
             )
         }
 
+        bindPoster(holder.ivPoster, item.posterUrl, item.streamUrl)
+
         holder.itemView.isSelected = isPlaying
         holder.itemView.setBackgroundResource(
             if (isPlaying) R.drawable.bg_active_channel_item else R.drawable.bg_focus_item
@@ -87,6 +114,59 @@ class ChannelAdapter(
             if (pos != RecyclerView.NO_POSITION) {
                 notifyItemChanged(pos)
             }
+        }
+    }
+
+    private fun bindPoster(imageView: ImageView?, posterUrl: String?, tagKey: String) {
+        if (imageView == null) return
+        val cleanUrl = posterUrl?.trim().orEmpty()
+        imageView.tag = tagKey
+
+        if (cleanUrl.isEmpty()) {
+            imageView.setImageDrawable(null)
+            imageView.setBackgroundColor(Color.parseColor("#161B22"))
+            return
+        }
+
+        posterCache.get(cleanUrl)?.let { cached ->
+            imageView.setBackgroundColor(Color.TRANSPARENT)
+            imageView.setImageBitmap(cached)
+            return
+        }
+
+        imageView.setImageDrawable(null)
+        imageView.setBackgroundColor(Color.parseColor("#161B22"))
+
+        posterExecutor.execute {
+            val bitmap = downloadBitmap(cleanUrl) ?: return@execute
+            posterCache.put(cleanUrl, bitmap)
+            mainHandler.post {
+                if (imageView.tag == tagKey) {
+                    imageView.setBackgroundColor(Color.TRANSPARENT)
+                    imageView.setImageBitmap(bitmap)
+                }
+            }
+        }
+    }
+
+    private fun downloadBitmap(urlStr: String): Bitmap? {
+        return try {
+            val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = true
+                connectTimeout = 8_000
+                readTimeout = 10_000
+                setRequestProperty("User-Agent", "IPTVProPlayer/1.0 (Android TV)")
+            }
+            conn.inputStream.use { stream ->
+                val options = BitmapFactory.Options().apply {
+                    inSampleSize = 2
+                }
+                BitmapFactory.decodeStream(stream, null, options)
+            }.also {
+                conn.disconnect()
+            }
+        } catch (_: Throwable) {
+            null
         }
     }
 
