@@ -435,7 +435,7 @@ class MainActivity : AppCompatActivity() {
                 .setReadTimeoutMs(25_000)
 
             val loadControl = DefaultLoadControl.Builder()
-                .setBufferDurations(
+                .setBufferDurationsMs(
                     15_000,
                     50_000,
                     2_500,
