@@ -243,6 +243,30 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun isSeekSupportedInCurrentContent(): Boolean {
+        if (activeTab == SectionTab.VOD || activeTab == SectionTab.SERIES) return true
+        val exo = exoPlayer ?: return false
+        return exo.duration > 0L && exo.duration != C.TIME_UNSET && !exo.isCurrentMediaItemLive
+    }
+
+    private fun trySeekVlcByMillis(deltaMs: Long): Boolean {
+        val vlc = vlcManager ?: return false
+        return try {
+            val mediaPlayerField = vlc.javaClass.declaredFields.firstOrNull {
+                it.type.name.contains("MediaPlayer")
+            }?.apply { isAccessible = true }
+            val mp = mediaPlayerField?.get(vlc) ?: return false
+            val getTime = mp.javaClass.getMethod("getTime")
+            val setTime = mp.javaClass.getMethod("setTime", Long::class.javaPrimitiveType)
+            val currentTime = (getTime.invoke(mp) as? Long) ?: return false
+            val targetTime = (currentTime + deltaMs).coerceAtLeast(0L)
+            setTime.invoke(mp, targetTime)
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     private fun switchToVlcAutomatically(target: ChannelItem) {
         if (vlcManager == null) return
         useVlc = true
@@ -456,7 +480,8 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onDoubleTap(e: MotionEvent): Boolean {
-                if (isScreenLocked || !isPlayerOpen || useVlc) return false
+                if (isScreenLocked || !isPlayerOpen) return false
+                if (!isSeekSupportedInCurrentContent()) return false
                 val width = binding.playerContainer.width.coerceAtLeast(1)
                 val isRightSide = e.x >= width * 0.5f
                 if (isRightSide) {
@@ -493,17 +518,30 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateTimelineUi() {
         val exo = exoPlayer
-        if (useVlc || exo == null) {
-            binding.tvElapsedTime.text = "CANLI"
-            binding.tvTotalDuration.text = "● CANLI"
+        val isVodOrSeries = activeTab == SectionTab.VOD || activeTab == SectionTab.SERIES
+
+        if (useVlc) {
+            binding.sbPlaybackPosition.isEnabled = isVodOrSeries
+            binding.tvElapsedTime.text = if (isVodOrSeries) "VİDEO" else "CANLI"
+            binding.tvTotalDuration.text = if (isVodOrSeries) "SÜRE" else "● CANLI"
+            if (!isUserScrubbing) {
+                binding.sbPlaybackPosition.progress = 500
+                binding.sbPlaybackPosition.secondaryProgress = 500
+            }
+            return
+        }
+
+        if (exo == null) {
+            binding.tvElapsedTime.text = "00:00"
+            binding.tvTotalDuration.text = if (isVodOrSeries) "00:00" else "● CANLI"
             binding.sbPlaybackPosition.isEnabled = false
-            binding.sbPlaybackPosition.progress = 1000
             return
         }
 
         val duration = exo.duration
-        val isVodOrSeekable = duration > 0L && duration != C.TIME_UNSET && !exo.isCurrentMediaItemLive
-        if (isVodOrSeekable) {
+        val hasKnownDuration = duration > 0L && duration != C.TIME_UNSET && !exo.isCurrentMediaItemLive
+
+        if (hasKnownDuration) {
             val pos = exo.currentPosition.coerceIn(0L, duration)
             val buf = exo.bufferedPosition.coerceIn(pos, duration)
             binding.sbPlaybackPosition.isEnabled = true
@@ -514,6 +552,14 @@ class MainActivity : AppCompatActivity() {
                 val bufPct = ((buf.toDouble() / duration.toDouble()) * 1000.0).toInt().coerceIn(pct, 1000)
                 binding.sbPlaybackPosition.progress = pct
                 binding.sbPlaybackPosition.secondaryProgress = bufPct
+            }
+        } else if (isVodOrSeries) {
+            binding.sbPlaybackPosition.isEnabled = true
+            binding.tvElapsedTime.text = formatDurationMs(exo.currentPosition)
+            binding.tvTotalDuration.text = "YÜKLENİYOR"
+            if (!isUserScrubbing) {
+                binding.sbPlaybackPosition.progress = 500
+                binding.sbPlaybackPosition.secondaryProgress = 500
             }
         } else {
             binding.sbPlaybackPosition.isEnabled = false
@@ -527,9 +573,9 @@ class MainActivity : AppCompatActivity() {
     private fun setupSeekBar() {
         binding.sbPlaybackPosition.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                if (!fromUser || useVlc) return
-                val duration = exoPlayer?.duration ?: return
-                if (duration > 0L && duration != C.TIME_UNSET) {
+                if (!fromUser) return
+                val duration = exoPlayer?.duration ?: 0L
+                if (!useVlc && duration > 0L && duration != C.TIME_UNSET) {
                     val targetMs = ((progress / 1000.0) * duration).toLong().coerceIn(0L, duration)
                     binding.tvElapsedTime.text = formatDurationMs(targetMs)
                 }
@@ -543,12 +589,23 @@ class MainActivity : AppCompatActivity() {
 
             override fun onStopTrackingTouch(seekBar: SeekBar?) {
                 isUserScrubbing = false
-                val progress = seekBar?.progress ?: 0
-                val duration = exoPlayer?.duration ?: 0L
-                if (!useVlc && duration > 0L && duration != C.TIME_UNSET) {
-                    val targetMs = ((progress / 1000.0) * duration).toLong().coerceIn(0L, duration)
-                    exoPlayer?.seekTo(targetMs)
+                val progress = seekBar?.progress ?: 500
+                val exo = exoPlayer
+                val duration = exo?.duration ?: 0L
+
+                if (!useVlc && exo != null) {
+                    if (duration > 0L && duration != C.TIME_UNSET) {
+                        val targetMs = ((progress / 1000.0) * duration).toLong().coerceIn(0L, duration)
+                        exo.seekTo(targetMs)
+                    } else if (activeTab == SectionTab.VOD || activeTab == SectionTab.SERIES) {
+                        val deltaMs = ((progress - 500) / 50.0 * 10_000L).toLong()
+                        seekByMillis(deltaMs)
+                    }
+                } else if (useVlc && (activeTab == SectionTab.VOD || activeTab == SectionTab.SERIES)) {
+                    val deltaMs = ((progress - 500) / 50.0 * 10_000L).toLong()
+                    trySeekVlcByMillis(deltaMs)
                 }
+                updateTimelineUi()
                 resetOsdAutoHide()
             }
         })
@@ -1482,11 +1539,21 @@ class MainActivity : AppCompatActivity() {
         }
         binding.btnOsdPrevChannel.setOnClickListener {
             resetOsdAutoHide()
-            stepChannel(-1)
+            if (activeTab == SectionTab.VOD || activeTab == SectionTab.SERIES) {
+                seekByMillis(-10_000L)
+                showDoubleTapBadge("⏪ -10 sn")
+            } else {
+                stepChannel(-1)
+            }
         }
         binding.btnOsdNextChannel.setOnClickListener {
             resetOsdAutoHide()
-            stepChannel(1)
+            if (activeTab == SectionTab.VOD || activeTab == SectionTab.SERIES) {
+                seekByMillis(10_000L)
+                showDoubleTapBadge("⏩ +10 sn")
+            } else {
+                stepChannel(1)
+            }
         }
         binding.btnOsdPlayPause.setOnClickListener {
             resetOsdAutoHide()
@@ -1736,9 +1803,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun seekByMillis(deltaMs: Long) {
-        if (useVlc) return
+        if (useVlc) {
+            trySeekVlcByMillis(deltaMs)
+            return
+        }
         exoPlayer?.let { exo ->
-            val target = (exo.currentPosition + deltaMs).coerceAtLeast(0L)
+            val duration = exo.duration
+            val target = if (duration > 0L && duration != C.TIME_UNSET) {
+                (exo.currentPosition + deltaMs).coerceIn(0L, duration)
+            } else {
+                (exo.currentPosition + deltaMs).coerceAtLeast(0L)
+            }
             exo.seekTo(target)
             updateTimelineUi()
         }
@@ -1989,24 +2064,44 @@ class MainActivity : AppCompatActivity() {
                 true
             }
             KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_MEDIA_NEXT -> {
-                stepChannel(1)
+                if (activeTab == SectionTab.VOD || activeTab == SectionTab.SERIES) {
+                    seekByMillis(10_000L)
+                    showDoubleTapBadge("⏩ +10 sn")
+                } else {
+                    stepChannel(1)
+                }
                 true
             }
             KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
-                stepChannel(-1)
+                if (activeTab == SectionTab.VOD || activeTab == SectionTab.SERIES) {
+                    seekByMillis(-10_000L)
+                    showDoubleTapBadge("⏪ -10 sn")
+                } else {
+                    stepChannel(-1)
+                }
                 true
             }
             KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                if (!binding.rvChannels.hasFocus() && !binding.rvBottomChannelStrip.hasFocus() && currentFocus !is android.widget.Button) {
-                    stepChannel(1)
+                if (isPlayerOpen && !binding.rvChannels.hasFocus() && !binding.rvBottomChannelStrip.hasFocus() && currentFocus !is android.widget.Button) {
+                    if (activeTab == SectionTab.VOD || activeTab == SectionTab.SERIES) {
+                        seekByMillis(10_000L)
+                        showDoubleTapBadge("⏩ +10 sn")
+                    } else {
+                        stepChannel(1)
+                    }
                     true
                 } else {
                     super.onKeyDown(keyCode, event)
                 }
             }
             KeyEvent.KEYCODE_DPAD_LEFT -> {
-                if (!binding.rvChannels.hasFocus() && !binding.rvBottomChannelStrip.hasFocus() && currentFocus !is android.widget.Button) {
-                    stepChannel(-1)
+                if (isPlayerOpen && !binding.rvChannels.hasFocus() && !binding.rvBottomChannelStrip.hasFocus() && currentFocus !is android.widget.Button) {
+                    if (activeTab == SectionTab.VOD || activeTab == SectionTab.SERIES) {
+                        seekByMillis(-10_000L)
+                        showDoubleTapBadge("⏪ -10 sn")
+                    } else {
+                        stepChannel(-1)
+                    }
                     true
                 } else {
                     super.onKeyDown(keyCode, event)
