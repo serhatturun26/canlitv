@@ -19,7 +19,8 @@ import java.net.URL
 class CategoryRowAdapter(
     private val rows: List<CategoryRow>,
     private val onItemClick: (ChannelItem) -> Unit,
-    private val onFavoriteToggle: (ChannelItem) -> Unit
+    private val onFavoriteToggle: (ChannelItem) -> Unit,
+    private val onCategoryHeaderClick: ((CategoryRow) -> Unit)? = null
 ) : RecyclerView.Adapter<CategoryRowAdapter.CategoryRowViewHolder>() {
 
     private var activeStreamUrl: String? = null
@@ -58,12 +59,18 @@ class CategoryRowAdapter(
             rvCards.layoutManager =
                 LinearLayoutManager(itemView.context, LinearLayoutManager.HORIZONTAL, false)
             rvCards.setRecycledViewPool(viewPool)
+            rvCards.isNestedScrollingEnabled = false
             rvCards.adapter = cardAdapter
         }
 
         fun bind(row: CategoryRow) {
             tvTitle.text = row.title
             tvCount.text = row.countLabel
+            val headerClickListener = View.OnClickListener {
+                onCategoryHeaderClick?.invoke(row)
+            }
+            tvTitle.setOnClickListener(headerClickListener)
+            tvCount.setOnClickListener(headerClickListener)
             cardAdapter.submit(row.items, activeStreamUrl)
         }
     }
@@ -105,11 +112,15 @@ class CategoryRowAdapter(
                 tvTitle.text = item.name
                 val isPlaying = activeUrl != null && activeUrl == item.streamUrl
                 cardRoot.isSelected = isPlaying
+                cardRoot.isClickable = true
+                cardRoot.isFocusable = true
                 tvTitle.setTextColor(
                     if (isPlaying) Color.parseColor("#38BDF8") else Color.parseColor("#E6EDF3")
                 )
 
                 updateHeartVisual(item.isFavorite)
+                ivHeart.isClickable = true
+                ivHeart.isFocusable = false
                 ivHeart.setOnClickListener {
                     onFavoriteToggle(item, position)
                 }
