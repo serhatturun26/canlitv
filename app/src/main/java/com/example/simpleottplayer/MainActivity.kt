@@ -21,6 +21,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -60,6 +61,18 @@ class MainActivity : AppCompatActivity() {
     private var currentChannel: ChannelItem? = null
     private var currentVisibleIndex: Int = -1
     private var isPlayerOpen = false
+
+    private var reconnectAttempts = 0
+    private val maxReconnectAttempts = 3
+    private val reconnectHandler = Handler(Looper.getMainLooper())
+    private val reconnectRunnable = Runnable {
+        val target = currentChannel ?: return@Runnable
+        if (!isPlayerOpen) return@Runnable
+        reconnectAttempts += 1
+        binding.tvCurrentChannel.text =
+            "Yeniden bağlanılıyor ($reconnectAttempts/$maxReconnectAttempts): ${target.name}"
+        startStreamInternal(target.streamUrl)
+    }
 
     private var activeTab = SectionTab.LIVE
     private var activeCategory: String? = null
@@ -115,11 +128,30 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun scheduleReconnect() {
+        if (useVlc || currentChannel == null || !isPlayerOpen) return
+        if (reconnectAttempts >= maxReconnectAttempts) {
+            val ch = currentChannel
+            binding.tvCurrentChannel.text =
+                "Bağlantı koptu (${ch?.name ?: "Yayın"}) — Tekrar seçin veya VLC deneyin"
+            return
+        }
+        reconnectHandler.removeCallbacks(reconnectRunnable)
+        reconnectHandler.postDelayed(reconnectRunnable, 1500L)
+    }
+
+    private fun cancelReconnect() {
+        reconnectHandler.removeCallbacks(reconnectRunnable)
+        reconnectAttempts = 0
+    }
+
     private fun setPlayerVisible(visible: Boolean) {
         isPlayerOpen = visible
         binding.playerContainer.visibility = if (visible) View.VISIBLE else View.GONE
         if (visible) {
             syncPlayerVisibility()
+        } else {
+            cancelReconnect()
         }
     }
 
@@ -159,6 +191,7 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (isPlayerOpen) {
+                    cancelReconnect()
                     exoPlayer?.stop()
                     vlcManager?.pause()
                     setPlayerVisible(false)
@@ -398,11 +431,22 @@ class MainActivity : AppCompatActivity() {
             val httpFactory = DefaultHttpDataSource.Factory()
                 .setUserAgent("IPTVProPlayer/1.0 (Android TV)")
                 .setAllowCrossProtocolRedirects(true)
-                .setConnectTimeoutMs(12_000)
-                .setReadTimeoutMs(15_000)
+                .setConnectTimeoutMs(15_000)
+                .setReadTimeoutMs(25_000)
+
+            val loadControl = DefaultLoadControl.Builder()
+                .setBufferDurations(
+                    15_000,
+                    50_000,
+                    2_500,
+                    5_000
+                )
+                .setPrioritizeTimeOverSizeThresholds(true)
+                .build()
 
             exoPlayer = ExoPlayer.Builder(this)
                 .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+                .setLoadControl(loadControl)
                 .build()
                 .also { exo ->
                     binding.playerView.player = exo
@@ -412,29 +456,25 @@ class MainActivity : AppCompatActivity() {
                             when (playbackState) {
                                 Player.STATE_BUFFERING -> {
                                     currentChannel?.let {
-                                        binding.tvCurrentChannel.text = "Bağlanıyor: ${it.name}..."
+                                        binding.tvCurrentChannel.text = "Tamponlanıyor: ${it.name}..."
                                     }
                                 }
                                 Player.STATE_READY -> {
+                                    reconnectAttempts = 0
                                     currentChannel?.let {
                                         val prefix = if (currentVisibleIndex >= 0) "#${currentVisibleIndex + 1} " else ""
                                         binding.tvCurrentChannel.text = "$prefix${it.name} (${it.group})"
                                     }
                                 }
                                 Player.STATE_ENDED -> {
-                                    currentChannel?.let {
-                                        binding.tvCurrentChannel.text = "Yayın sona erdi: ${it.name}"
-                                    }
+                                    scheduleReconnect()
                                 }
                                 Player.STATE_IDLE -> Unit
                             }
                         }
 
                         override fun onPlayerError(error: PlaybackException) {
-                            val ch = currentChannel
-                            val namePart = ch?.name ?: "Yayın"
-                            binding.tvCurrentChannel.text =
-                                "Oynatma hatası ($namePart): ${error.errorCodeName}"
+                            scheduleReconnect()
                         }
                     })
                 }
@@ -592,6 +632,23 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun startStreamInternal(streamUrl: String) {
+        if (useVlc && vlcManager != null) {
+            exoPlayer?.stop()
+            vlcManager?.play(streamUrl)
+        } else {
+            vlcManager?.pause()
+            val mediaItem = MediaItem.fromUri(streamUrl)
+            exoPlayer?.apply {
+                stop()
+                clearMediaItems()
+                setMediaItem(mediaItem)
+                prepare()
+                playWhenReady = true
+            }
+        }
+    }
+
     private fun playChannel(channel: ChannelItem, persistSelection: Boolean = true) {
         if (channel.streamUrl.isBlank()) {
             binding.tvCurrentChannel.text = "Geçersiz akış URL'si: ${channel.name}"
@@ -603,6 +660,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
+        cancelReconnect()
         keepScreenAwake(true)
         setPlayerVisible(true)
         currentChannel = channel
@@ -615,20 +673,7 @@ class MainActivity : AppCompatActivity() {
             persistSessionState()
         }
 
-        if (useVlc && vlcManager != null) {
-            exoPlayer?.stop()
-            vlcManager?.play(channel.streamUrl)
-        } else {
-            vlcManager?.pause()
-            val mediaItem = MediaItem.fromUri(channel.streamUrl)
-            exoPlayer?.apply {
-                stop()
-                clearMediaItems()
-                setMediaItem(mediaItem)
-                prepare()
-                playWhenReady = true
-            }
-        }
+        startStreamInternal(channel.streamUrl)
     }
 
     private fun stepChannel(delta: Int) {
@@ -815,6 +860,7 @@ class MainActivity : AppCompatActivity() {
                 true
             }
             KeyEvent.KEYCODE_MEDIA_STOP -> {
+                cancelReconnect()
                 exoPlayer?.stop()
                 vlcManager?.pause()
                 setPlayerVisible(false)
@@ -842,6 +888,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        cancelReconnect()
         numberInputHandler.removeCallbacks(submitNumberRunnable)
         persistSessionState()
         exoPlayer?.pause()
@@ -850,6 +897,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        cancelReconnect()
         numberInputHandler.removeCallbacks(submitNumberRunnable)
         keepScreenAwake(false)
         exoPlayer?.release()
