@@ -24,14 +24,14 @@ object QrCodeGenerator {
             get() = totalDataCodewords - 2
     }
 
-    // EC Level L (Low - ~7% recovery, fewer modules = easier for phone cameras to read)
+    // EC Level L (ISO/IEC 18004)
     private val VERSION_TABLE = listOf(
         VersionInfo(2, 44, 7, 1, 34, 0, 0, intArrayOf(6, 18)),
         VersionInfo(3, 70, 10, 1, 55, 0, 0, intArrayOf(6, 22)),
         VersionInfo(4, 100, 15, 1, 80, 0, 0, intArrayOf(6, 26)),
         VersionInfo(5, 134, 20, 1, 108, 0, 0, intArrayOf(6, 30)),
-        VersionInfo(6, 172, 26, 2, 68, 0, 0, intArrayOf(6, 34)),
-        VersionInfo(7, 196, 18, 2, 78, 0, 0, intArrayOf(6, 22, 38)),
+        VersionInfo(6, 172, 18, 2, 68, 0, 0, intArrayOf(6, 34)),
+        VersionInfo(7, 196, 20, 2, 78, 0, 0, intArrayOf(6, 22, 38)),
         VersionInfo(8, 242, 24, 2, 97, 0, 0, intArrayOf(6, 24, 42)),
         VersionInfo(9, 292, 30, 2, 116, 0, 0, intArrayOf(6, 26, 46)),
         VersionInfo(10, 346, 18, 2, 68, 2, 69, intArrayOf(6, 28, 48))
@@ -92,7 +92,6 @@ object QrCodeGenerator {
 
         // Byte encoding mode indicator = 0100
         writeBits(0b0100, 4)
-        // Character count indicator (8 bits for versions 1..9, 16 bits for >= 10)
         val countBits = if (info.version >= 10) 16 else 8
         writeBits(bytes.size, countBits)
 
@@ -394,12 +393,14 @@ object QrCodeGenerator {
         val bits = (version shl 12) or remainder
         val n = grid.size
 
-        for (i in 0 until 18) {
-            val isDark = ((bits ushr i) and 1) == 1
-            val r = i / 3
-            val c = i % 3
-            grid[r][n - 11 + c] = isDark
-            grid[n - 11 + c][r] = isDark
+        // ISO/IEC 18004: 18 bits d17..d0 placed in 6x3 (top-right) and 3x6 (bottom-left)
+        for (r in 0 until 6) {
+            for (c in 0 until 3) {
+                val bitIndex = 17 - (r * 3 + c)
+                val isDark = ((bits ushr bitIndex) and 1) == 1
+                grid[r][n - 11 + c] = isDark
+                grid[n - 11 + c][r] = isDark
+            }
         }
     }
 
