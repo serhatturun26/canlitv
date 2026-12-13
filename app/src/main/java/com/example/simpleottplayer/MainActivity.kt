@@ -86,22 +86,55 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        binding = ActivityMainBinding.inflate(layoutInflater)
-        setContentView(binding.root)
+        try {
+            binding = ActivityMainBinding.inflate(layoutInflater)
+            setContentView(binding.root)
 
-        keepScreenAwake(true)
-        initPlayers()
-        setupButtons()
-        setupChannelList()
-        setupBackNavigation()
-        applyOrientationLayout(resources.configuration.orientation)
-        restoreSavedSession(savedInstanceState)
-        binding.btnTabLive.requestFocus()
+            keepScreenAwake(true)
+            setupButtons()
+            setupChannelList()
+            setupBackNavigation()
+            initPlayers()
+            applyOrientationLayout(resources.configuration.orientation)
+            switchTab(SectionTab.LIVE)
+            binding.tvCurrentChannel.text = "Uygulama hazır — '+ Liste' ile M3U veya Xtream ekleyin"
+
+            restoreSavedSession(savedInstanceState)
+            focusMenuArea()
+        } catch (e: Throwable) {
+            setContentView(
+                android.widget.TextView(this).apply {
+                    setBackgroundColor(Color.BLACK)
+                    setTextColor(Color.WHITE)
+                    setPadding(32, 32, 32, 32)
+                    textSize = 14f
+                    text = "Başlatma hatası:\n${e.javaClass.simpleName}: ${e.message}"
+                }
+            )
+        }
+    }
+
+    private fun focusMenuArea() {
+        binding.rvChannels.post {
+            if (visibleChannels.isNotEmpty()) {
+                binding.rvChannels.requestFocus()
+            } else {
+                binding.btnTabLive.requestFocus()
+            }
+        }
     }
 
     private fun setupBackNavigation() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE &&
+                    binding.modeTabs.visibility == View.GONE
+                ) {
+                    showMenusOverlayInLandscape(true)
+                    binding.btnTabLive.requestFocus()
+                    return
+                }
+
                 if (activeCategory != null) {
                     activeCategory = null
                     updateTabVisuals()
@@ -115,19 +148,31 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
+    private fun showMenusOverlayInLandscape(show: Boolean) {
+        val vis = if (show) View.VISIBLE else View.GONE
+        binding.topBar.visibility = vis
+        binding.infoCard.visibility = vis
+        binding.modeTabs.visibility = vis
+        binding.rvChannels.visibility = vis
+    }
+
     private fun keepScreenAwake(awake: Boolean) {
-        if (awake) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        } else {
-            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        try {
+            if (awake) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+            binding.playerView.keepScreenOn = awake
+            binding.vlcVideoLayout.keepScreenOn = awake
+        } catch (_: Throwable) {
         }
-        binding.playerView.keepScreenOn = awake
-        binding.vlcVideoLayout.keepScreenOn = awake
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         applyOrientationLayout(newConfig.orientation)
+        focusMenuArea()
     }
 
     private fun applyOrientationLayout(orientation: Int) {
@@ -155,37 +200,40 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun restoreSavedSession(savedInstanceState: Bundle?) {
-        val prefs = getSharedPreferences("ott_session_prefs", Context.MODE_PRIVATE)
-        useVlc = prefs.getBoolean("use_vlc", false)
-        syncPlayerVisibility()
+        try {
+            val prefs = getSharedPreferences("ott_session_prefs", Context.MODE_PRIVATE)
+            useVlc = prefs.getBoolean("use_vlc", false)
+            if (useVlc && vlcManager == null) {
+                useVlc = false
+            }
+            syncPlayerVisibility()
 
-        val savedFavs = prefs.getStringSet("favorites", emptySet()).orEmpty()
-        favorites.clear()
-        favorites.addAll(savedFavs)
+            val savedFavs = prefs.getStringSet("favorites", emptySet()).orEmpty()
+            favorites.clear()
+            favorites.addAll(savedFavs)
 
-        val savedStreamUrl = savedInstanceState?.getString("current_stream_url")
-            ?: prefs.getString("current_stream_url", null)
+            val savedStreamUrl = savedInstanceState?.getString("current_stream_url")
+                ?: prefs.getString("current_stream_url", null)
 
-        switchTab(SectionTab.LIVE)
+            val xtreamHost = prefs.getString("xtream_host", null)
+            val xtreamUser = prefs.getString("xtream_user", null)
+            val xtreamPass = prefs.getString("xtream_pass", null)
+            val lastM3uUrl = prefs.getString("last_m3u_url", null)
 
-        val xtreamHost = prefs.getString("xtream_host", null)
-        val xtreamUser = prefs.getString("xtream_user", null)
-        val xtreamPass = prefs.getString("xtream_pass", null)
-        val lastM3uUrl = prefs.getString("last_m3u_url", null)
-
-        if (!xtreamHost.isNullOrBlank() && !xtreamUser.isNullOrBlank()) {
-            loadXtreamAllContent(
-                XtreamConfig(
-                    hostUrl = xtreamHost,
-                    username = xtreamUser,
-                    password = xtreamPass.orEmpty()
-                ),
-                preferredStreamUrl = savedStreamUrl
-            )
-        } else if (!lastM3uUrl.isNullOrBlank()) {
-            loadM3uFromUrl(lastM3uUrl, preferredStreamUrl = savedStreamUrl)
-        } else {
-            binding.tvCurrentChannel.text = "Yayın seçilmedi — '+ Liste' ile M3U veya Xtream ekleyin"
+            if (!xtreamHost.isNullOrBlank() && !xtreamUser.isNullOrBlank()) {
+                loadXtreamAllContent(
+                    XtreamConfig(
+                        hostUrl = xtreamHost,
+                        username = xtreamUser,
+                        password = xtreamPass.orEmpty()
+                    ),
+                    preferredStreamUrl = savedStreamUrl
+                )
+            } else if (!lastM3uUrl.isNullOrBlank()) {
+                loadM3uFromUrl(lastM3uUrl, preferredStreamUrl = savedStreamUrl)
+            }
+        } catch (e: Throwable) {
+            binding.tvCurrentChannel.text = "Oturum geri yükleme uyarısı: ${e.message}"
         }
     }
 
@@ -286,6 +334,10 @@ class MainActivity : AppCompatActivity() {
                     0 -> showAddPlaylistDialog()
                     1 -> showCategoryDialog()
                     2 -> {
+                        if (!useVlc && vlcManager == null) {
+                            binding.tvCurrentChannel.text = "VLC başlatılamadı; ExoPlayer aktif."
+                            return@setItems
+                        }
                         useVlc = !useVlc
                         syncPlayerVisibility()
                         persistSessionState()
@@ -348,54 +400,64 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun initPlayers() {
-        val httpFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent("IPTVProPlayer/1.0 (Android TV)")
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(12_000)
-            .setReadTimeoutMs(15_000)
+        try {
+            val httpFactory = DefaultHttpDataSource.Factory()
+                .setUserAgent("IPTVProPlayer/1.0 (Android TV)")
+                .setAllowCrossProtocolRedirects(true)
+                .setConnectTimeoutMs(12_000)
+                .setReadTimeoutMs(15_000)
 
-        exoPlayer = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
-            .build()
-            .also { exo ->
-                binding.playerView.player = exo
-                binding.playerView.keepScreenOn = true
-                exo.addListener(object : Player.Listener {
-                    override fun onPlaybackStateChanged(playbackState: Int) {
-                        when (playbackState) {
-                            Player.STATE_BUFFERING -> {
-                                currentChannel?.let {
-                                    binding.tvCurrentChannel.text = "Bağlanıyor: ${it.name}..."
+            exoPlayer = ExoPlayer.Builder(this)
+                .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+                .build()
+                .also { exo ->
+                    binding.playerView.player = exo
+                    binding.playerView.keepScreenOn = true
+                    exo.addListener(object : Player.Listener {
+                        override fun onPlaybackStateChanged(playbackState: Int) {
+                            when (playbackState) {
+                                Player.STATE_BUFFERING -> {
+                                    currentChannel?.let {
+                                        binding.tvCurrentChannel.text = "Bağlanıyor: ${it.name}..."
+                                    }
                                 }
-                            }
-                            Player.STATE_READY -> {
-                                currentChannel?.let {
-                                    val prefix = if (currentVisibleIndex >= 0) "#${currentVisibleIndex + 1} " else ""
-                                    binding.tvCurrentChannel.text = "$prefix${it.name} (${it.group})"
+                                Player.STATE_READY -> {
+                                    currentChannel?.let {
+                                        val prefix = if (currentVisibleIndex >= 0) "#${currentVisibleIndex + 1} " else ""
+                                        binding.tvCurrentChannel.text = "$prefix${it.name} (${it.group})"
+                                    }
                                 }
-                            }
-                            Player.STATE_ENDED -> {
-                                currentChannel?.let {
-                                    binding.tvCurrentChannel.text = "Yayın sona erdi: ${it.name}"
+                                Player.STATE_ENDED -> {
+                                    currentChannel?.let {
+                                        binding.tvCurrentChannel.text = "Yayın sona erdi: ${it.name}"
+                                    }
                                 }
+                                Player.STATE_IDLE -> Unit
                             }
-                            Player.STATE_IDLE -> Unit
                         }
-                    }
 
-                    override fun onPlayerError(error: PlaybackException) {
-                        val ch = currentChannel
-                        val namePart = ch?.name ?: "Yayın"
-                        binding.tvCurrentChannel.text =
-                            "Oynatma hatası ($namePart): ${error.errorCodeName} — VLC ile denemek için Menü tuşuna basın"
-                    }
-                })
-            }
-
-        vlcManager = VlcPlayerManager(this).also { vlc ->
-            vlc.attachView(binding.vlcVideoLayout)
+                        override fun onPlayerError(error: PlaybackException) {
+                            val ch = currentChannel
+                            val namePart = ch?.name ?: "Yayın"
+                            binding.tvCurrentChannel.text =
+                                "Oynatma hatası ($namePart): ${error.errorCodeName}"
+                        }
+                    })
+                }
+        } catch (e: Throwable) {
+            binding.tvCurrentChannel.text = "ExoPlayer başlatma hatası: ${e.message}"
         }
-        binding.vlcVideoLayout.keepScreenOn = true
+
+        try {
+            vlcManager = VlcPlayerManager(this).also { vlc ->
+                vlc.attachView(binding.vlcVideoLayout)
+            }
+            binding.vlcVideoLayout.keepScreenOn = true
+        } catch (_: Throwable) {
+            vlcManager = null
+            useVlc = false
+            syncPlayerVisibility()
+        }
     }
 
     private fun setupButtons() {
@@ -559,7 +621,7 @@ class MainActivity : AppCompatActivity() {
             persistSessionState()
         }
 
-        if (useVlc) {
+        if (useVlc && vlcManager != null) {
             exoPlayer?.stop()
             vlcManager?.play(channel.streamUrl)
         } else {
@@ -727,7 +789,14 @@ class MainActivity : AppCompatActivity() {
 
         return when (keyCode) {
             KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_INFO, KeyEvent.KEYCODE_GUIDE, KeyEvent.KEYCODE_SETTINGS -> {
-                showRemoteQuickMenuDialog()
+                if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE &&
+                    binding.modeTabs.visibility == View.GONE
+                ) {
+                    showMenusOverlayInLandscape(true)
+                    binding.btnTabLive.requestFocus()
+                } else {
+                    showRemoteQuickMenuDialog()
+                }
                 true
             }
             KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_MEDIA_NEXT -> {
