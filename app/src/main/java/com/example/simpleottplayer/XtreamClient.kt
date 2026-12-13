@@ -39,6 +39,16 @@ data class XtreamConfig(
 
 object XtreamClient {
 
+    private fun extractPosterUrl(obj: JSONObject, vararg keys: String): String? {
+        for (key in keys) {
+            val raw = obj.optString(key, "").trim()
+            if (raw.isNotEmpty() && !raw.equals("null", ignoreCase = true)) {
+                return raw
+            }
+        }
+        return null
+    }
+
     suspend fun fetchLiveChannels(config: XtreamConfig): Result<List<ChannelItem>> =
         withContext(Dispatchers.IO) {
             runCatching {
@@ -53,12 +63,14 @@ object XtreamClient {
 
                     val name = obj.optString("name", "İsimsiz Kanal").ifBlank { "İsimsiz Kanal" }
                     val categoryId = obj.optString("category_id", "Live TV").ifBlank { "Live TV" }
+                    val posterUrl = extractPosterUrl(obj, "stream_icon", "streamIcon", "icon")
 
                     list.add(
                         ChannelItem(
                             name = name,
                             streamUrl = config.buildLiveStreamUrl(streamId, "ts"),
-                            group = "Xtream #$categoryId"
+                            group = "Xtream #$categoryId",
+                            posterUrl = posterUrl
                         )
                     )
                 }
@@ -82,12 +94,14 @@ object XtreamClient {
                     val ext = obj.optString("container_extension", "mp4").ifBlank { "mp4" }
                     val rating = obj.optString("rating", "").trim()
                     val groupLabel = if (rating.isNotEmpty()) "VOD (IMDb: $rating)" else "VOD"
+                    val posterUrl = extractPosterUrl(obj, "stream_icon", "movie_image", "cover")
 
                     list.add(
                         ChannelItem(
                             name = name,
                             streamUrl = config.buildVodStreamUrl(streamId, ext),
-                            group = groupLabel
+                            group = groupLabel,
+                            posterUrl = posterUrl
                         )
                     )
                 }
@@ -110,12 +124,14 @@ object XtreamClient {
                     val name = obj.optString("name", "İsimsiz Dizi").ifBlank { "İsimsiz Dizi" }
                     val rating = obj.optString("rating", "").trim()
                     val groupLabel = if (rating.isNotEmpty()) "Dizi (IMDb: $rating)" else "Dizi"
+                    val posterUrl = extractPosterUrl(obj, "cover", "stream_icon", "backdrop_path")
 
                     list.add(
                         ChannelItem(
                             name = name,
                             streamUrl = config.buildSeriesInfoUrl(seriesId),
-                            group = groupLabel
+                            group = groupLabel,
+                            posterUrl = posterUrl
                         )
                     )
                 }
