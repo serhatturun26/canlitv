@@ -21,6 +21,9 @@ import android.widget.SeekBar
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.C
 import androidx.media3.common.Format
@@ -195,6 +198,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         try {
+            WindowCompat.setDecorFitsSystemWindows(window, false)
             binding = ActivityMainBinding.inflate(layoutInflater)
             setContentView(binding.root)
 
@@ -222,6 +226,17 @@ class MainActivity : AppCompatActivity() {
                     text = "Başlatma hatası:\n${e.javaClass.simpleName}: ${e.message}"
                 }
             )
+        }
+    }
+
+    private fun applySystemBarsVisibility(fullscreen: Boolean) {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        if (fullscreen) {
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller.show(WindowInsetsCompat.Type.systemBars())
         }
     }
 
@@ -520,6 +535,8 @@ class MainActivity : AppCompatActivity() {
         binding.playerContainer.layoutParams = lp
         binding.playerContainer.requestLayout()
 
+        applySystemBarsVisibility(fullscreen)
+
         updateOsdControlsState()
         resetOsdAutoHide()
     }
@@ -681,6 +698,8 @@ class MainActivity : AppCompatActivity() {
             binding.tvDoubleTapFeedback.visibility = View.GONE
             if (isPlayerFullscreen) {
                 setPlayerFullscreen(false)
+            } else {
+                applySystemBarsVisibility(false)
             }
             cancelReconnect()
         }
@@ -780,6 +799,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        if (isPlayerFullscreen) {
+            applySystemBarsVisibility(true)
+        }
     }
 
     private fun restoreSavedSession() {
