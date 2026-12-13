@@ -110,7 +110,7 @@ class MainActivity : AppCompatActivity() {
     private var reconnectAttempts = 0
     private val maxExoReconnectAttempts = 2
     private val bufferingTimeoutMs = 9_000L
-    private val osdAutoHideMs = 4_500L
+    private val osdAutoHideMs = 4_000L
     private val reconnectHandler = Handler(Looper.getMainLooper())
 
     private val hideOsdRunnable = Runnable {
@@ -273,7 +273,7 @@ class MainActivity : AppCompatActivity() {
     private fun updateTimelineUi() {
         val exo = exoPlayer
         if (useVlc || exo == null) {
-            binding.tvElapsedTime.text = "LIVE"
+            binding.tvElapsedTime.text = "CANLI"
             binding.tvTotalDuration.text = "● CANLI"
             binding.sbPlaybackPosition.isEnabled = false
             binding.sbPlaybackPosition.progress = 1000
@@ -281,21 +281,25 @@ class MainActivity : AppCompatActivity() {
         }
 
         val duration = exo.duration
-        val isSeekableLiveOrVod = duration > 0L && duration != C.TIME_UNSET && !exo.isCurrentMediaItemLive
-        if (isSeekableLiveOrVod) {
+        val isVodOrSeekable = duration > 0L && duration != C.TIME_UNSET && !exo.isCurrentMediaItemLive
+        if (isVodOrSeekable) {
             val pos = exo.currentPosition.coerceIn(0L, duration)
+            val buf = exo.bufferedPosition.coerceIn(pos, duration)
             binding.sbPlaybackPosition.isEnabled = true
             binding.tvElapsedTime.text = formatDurationMs(pos)
             binding.tvTotalDuration.text = formatDurationMs(duration)
             if (!isUserScrubbing) {
                 val pct = ((pos.toDouble() / duration.toDouble()) * 1000.0).toInt().coerceIn(0, 1000)
+                val bufPct = ((buf.toDouble() / duration.toDouble()) * 1000.0).toInt().coerceIn(pct, 1000)
                 binding.sbPlaybackPosition.progress = pct
+                binding.sbPlaybackPosition.secondaryProgress = bufPct
             }
         } else {
             binding.sbPlaybackPosition.isEnabled = false
             binding.tvElapsedTime.text = formatDurationMs(exo.currentPosition)
             binding.tvTotalDuration.text = "● CANLI"
             binding.sbPlaybackPosition.progress = 1000
+            binding.sbPlaybackPosition.secondaryProgress = 1000
         }
     }
 
@@ -364,49 +368,49 @@ class MainActivity : AppCompatActivity() {
     private fun updateOsdControlsState() {
         val ch = currentChannel
         val prefix = if (currentVisibleIndex >= 0) "#${currentVisibleIndex + 1} " else ""
-        binding.tvOsdTitle.text = ch?.let { "$prefix${it.name}  (${it.group})" } ?: "Yayın Seçilmedi"
+        binding.tvOsdTitle.text = ch?.let { "$prefix${it.name}  •  ${it.group}" } ?: "Yayın Seçilmedi"
 
-        binding.btnOsdFullscreen.text = if (isPlayerFullscreen) "🗗 Küçült" else "⛶ Büyüt"
-        binding.btnOsdAspect.text = "📐 Oran: ${resizeModes[resizeModeIndex].second}"
-        binding.btnOsdEngine.text = if (useVlc) "⚙ Motor: VLC" else "⚙ Motor: Exo"
+        binding.btnOsdFullscreen.text = if (isPlayerFullscreen) "🗗" else "⛶"
+        binding.btnOsdAspect.text = "📐 ${resizeModes[resizeModeIndex].second}"
+        binding.btnOsdEngine.text = if (useVlc) "⚙ VLC" else "⚙ Exo"
 
         val isPlayingNow = if (useVlc) {
             isPlayerOpen
         } else {
             exoPlayer?.isPlaying == true || exoPlayer?.playWhenReady == true
         }
-        binding.btnOsdPlayPause.text = if (isPlayingNow) "⏸ Duraklat" else "▶ Oynat"
+        binding.btnOsdPlayPause.text = if (isPlayingNow) "⏸" else "▶"
     }
 
     private fun updateOsdStreamStats() {
-        val engineName = if (useVlc) "VLC Player" else "ExoPlayer"
+        val engineName = if (useVlc) "VLC" else "ExoPlayer"
         if (useVlc) {
-            binding.tvOsdStreamInfo.text = "$engineName  •  Donanım Hızlandırma Aktif"
+            binding.tvOsdStreamInfo.text = "$engineName • Donanım Hızlandırma"
             return
         }
 
         val exo = exoPlayer ?: return
         val resPart = if (currentVideoWidth > 0 && currentVideoHeight > 0) {
             val badge = when {
-                currentVideoHeight >= 2160 -> "4K UHD"
-                currentVideoHeight >= 1080 -> "Full HD"
-                currentVideoHeight >= 720 -> "HD"
+                currentVideoHeight >= 2160 -> "4K"
+                currentVideoHeight >= 1080 -> "1080p"
+                currentVideoHeight >= 720 -> "720p"
                 else -> "SD"
             }
-            "${currentVideoWidth}x${currentVideoHeight} ($badge)"
+            "${currentVideoWidth}x${currentVideoHeight} $badge"
         } else {
-            "Çözünürlük okunuyor"
+            "Yükleniyor"
         }
 
         val fpsPart = if (currentVideoFps > 1f) {
-            String.format(Locale.US, " • %.0f FPS", currentVideoFps)
+            String.format(Locale.US, " • %.0ffps", currentVideoFps)
         } else {
             ""
         }
 
         val codecPart = if (currentVideoCodec.isNotBlank()) " • $currentVideoCodec" else ""
         val bufferedSec = ((exo.bufferedPosition - exo.currentPosition).coerceAtLeast(0L)) / 1000L
-        val bufferPart = " • Tampon: ${bufferedSec}s"
+        val bufferPart = " • ${bufferedSec}s"
 
         binding.tvOsdStreamInfo.text = "$engineName • $resPart$fpsPart$codecPart$bufferPart"
     }
@@ -1211,16 +1215,6 @@ class MainActivity : AppCompatActivity() {
         binding.btnOsdNextChannel.setOnClickListener {
             resetOsdAutoHide()
             stepChannel(1)
-        }
-        binding.btnOsdRewind.setOnClickListener {
-            resetOsdAutoHide()
-            seekByMillis(-10_000L)
-            showDoubleTapBadge("⏪ -10 sn")
-        }
-        binding.btnOsdForward.setOnClickListener {
-            resetOsdAutoHide()
-            seekByMillis(10_000L)
-            showDoubleTapBadge("⏩ +10 sn")
         }
         binding.btnOsdPlayPause.setOnClickListener {
             resetOsdAutoHide()
