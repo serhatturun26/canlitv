@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/cardRoot"
+    android:layout_width="136dp"
+    android:layout_height="128dp"
+    android:layout_marginEnd="10dp"
+    android:background="@drawable/bg_media_card"
+    android:clickable="true"
+    android:focusable="true"
+    android:padding="10dp">
+
+    <ImageView
+        android:id="@+id/ivFavoriteHeart"
+        android:layout_width="22dp"
+        android:layout_height="22dp"
+        android:layout_gravity="top|end"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="Favori"
+        android:focusable="false"
+        android:padding="2dp"
+        android:scaleType="centerInside"
+        android:src="@android:drawable/btn_star_big_off"
+        android:tint="#8B949E" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:paddingTop="6dp">
+
+        <ImageView
+            android:id="@+id/ivPoster"
+            android:layout_width="54dp"
+            android:layout_height="44dp"
+            android:contentDescription="İçerik Görseli"
+            android:scaleType="fitCenter" />
+
+        <TextView
+            android:id="@+id/tvCardTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxLines="2"
+            android:textColor="#E6EDF3"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+</FrameLayout>
