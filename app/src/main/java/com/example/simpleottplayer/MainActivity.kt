@@ -38,7 +38,8 @@ data class ChannelItem(
     val name: String,
     val streamUrl: String,
     val group: String,
-    var isFavorite: Boolean = false
+    var isFavorite: Boolean = false,
+    val posterUrl: String? = null
 )
 
 data class EpisodeOption(
