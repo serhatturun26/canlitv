@@ -2,6 +2,7 @@ package com.example.simpleottplayer
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
@@ -86,6 +87,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
     private var channelAdapter: ChannelAdapter? = null
+    private var bottomStripAdapter: BottomChannelStripAdapter? = null
     private var exoPlayer: ExoPlayer? = null
     private var vlcManager: VlcPlayerManager? = null
     private var useVlc = false
@@ -99,6 +101,7 @@ class MainActivity : AppCompatActivity() {
     )
 
     private var originalPlayerHeight: Int = ViewGroup.LayoutParams.WRAP_CONTENT
+    private var originalRootPadding: Int = 0
     private var isPlayerFullscreen = false
     private var isScreenLocked = false
     private var isOsdVisible = true
@@ -122,11 +125,11 @@ class MainActivity : AppCompatActivity() {
     private var reconnectAttempts = 0
     private val maxExoReconnectAttempts = 1
     private val bufferingTimeoutMs = 6_000L
-    private val osdAutoHideMs = 4_000L
+    private val osdAutoHideMs = 4_500L
     private val reconnectHandler = Handler(Looper.getMainLooper())
 
     private val hideOsdRunnable = Runnable {
-        if (isPlayerOpen && !isScreenLocked && !isUserScrubbing) {
+        if (isPlayerOpen && !isScreenLocked && !isUserScrubbing && !binding.rvBottomChannelStrip.hasFocus()) {
             setOsdVisible(false)
         }
     }
@@ -207,6 +210,7 @@ class MainActivity : AppCompatActivity() {
             binding = ActivityMainBinding.inflate(layoutInflater)
             setContentView(binding.root)
 
+            originalRootPadding = binding.root.paddingLeft
             setupWindowInsets()
             originalPlayerHeight = binding.playerContainer.layoutParams.height
             keepScreenAwake(true)
@@ -214,6 +218,7 @@ class MainActivity : AppCompatActivity() {
             setupButtons()
             setupSeekBar()
             setupChannelList()
+            setupBottomChannelStrip()
             setupBackNavigation()
             initPlayers()
             startLocalPairingServer()
@@ -403,21 +408,25 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupWindowInsets() {
         val baseTopPadding = binding.topBar.paddingTop
-        val baseBottomPadding = binding.root.paddingBottom
         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, insets ->
             val sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            binding.topBar.setPadding(
-                binding.topBar.paddingLeft,
-                (if (isPlayerFullscreen) 0 else sysBars.top) + baseTopPadding,
-                binding.topBar.paddingRight,
-                binding.topBar.paddingBottom
-            )
-            binding.root.setPadding(
-                binding.root.paddingLeft,
-                binding.root.paddingTop,
-                binding.root.paddingRight,
-                (if (isPlayerFullscreen) 0 else sysBars.bottom) + baseBottomPadding
-            )
+            if (isPlayerFullscreen) {
+                binding.root.setPadding(0, 0, 0, 0)
+                binding.topBar.setPadding(0, 0, 0, 0)
+            } else {
+                binding.root.setPadding(
+                    originalRootPadding,
+                    originalRootPadding,
+                    originalRootPadding,
+                    sysBars.bottom + originalRootPadding
+                )
+                binding.topBar.setPadding(
+                    binding.topBar.paddingLeft,
+                    sysBars.top + baseTopPadding,
+                    binding.topBar.paddingRight,
+                    binding.topBar.paddingBottom
+                )
+            }
             insets
         }
         ViewCompat.requestApplyInsets(binding.root)
@@ -543,10 +552,25 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
+    private fun updateBottomChannelStripVisibilityAndSelection() {
+        val showStrip = isPlayerOpen && isPlayerFullscreen && isOsdVisible && !isScreenLocked &&
+            activeTab == SectionTab.LIVE && visibleChannels.isNotEmpty()
+
+        binding.rvBottomChannelStrip.visibility = if (showStrip) View.VISIBLE else View.GONE
+        if (showStrip) {
+            bottomStripAdapter?.setActiveStreamUrl(currentChannel?.streamUrl)
+            bottomStripAdapter?.notifyDataSetChanged()
+            if (currentVisibleIndex in visibleChannels.indices) {
+                binding.rvBottomChannelStrip.scrollToPosition(currentVisibleIndex)
+            }
+        }
+    }
+
     private fun setOsdVisible(visible: Boolean) {
         if (isScreenLocked && visible) return
         isOsdVisible = visible
         binding.playerOsdOverlay.visibility = if (visible) View.VISIBLE else View.GONE
+        updateBottomChannelStripVisibilityAndSelection()
         reconnectHandler.removeCallbacks(hideOsdRunnable)
         if (visible && isPlayerOpen) {
             updateOsdControlsState()
@@ -714,24 +738,32 @@ class MainActivity : AppCompatActivity() {
         if (!isPlayerOpen && fullscreen) return
         isPlayerFullscreen = fullscreen
 
+        if (fullscreen) {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+
         val chromeVisibility = if (fullscreen) View.GONE else View.VISIBLE
         binding.topBar.visibility = chromeVisibility
         binding.infoCard.visibility = chromeVisibility
         binding.modeTabs.visibility = chromeVisibility
         binding.rvChannels.visibility = chromeVisibility
 
-        val lp = binding.playerContainer.layoutParams
-        lp.height = if (fullscreen) {
-            ViewGroup.LayoutParams.MATCH_PARENT
+        val lp = binding.playerContainer.layoutParams as LinearLayout.LayoutParams
+        if (fullscreen) {
+            lp.height = ViewGroup.LayoutParams.MATCH_PARENT
+            lp.topMargin = 0
         } else {
-            originalPlayerHeight
+            lp.height = originalPlayerHeight
+            lp.topMargin = (8 * resources.displayMetrics.density).toInt()
         }
         binding.playerContainer.layoutParams = lp
         binding.playerContainer.requestLayout()
 
         applySystemBarsVisibility(fullscreen)
-
         updateOsdControlsState()
+        updateBottomChannelStripVisibilityAndSelection()
         resetOsdAutoHide()
     }
 
@@ -867,9 +899,11 @@ class MainActivity : AppCompatActivity() {
             isScreenLocked = false
             binding.btnUnlockScreen.visibility = View.GONE
             binding.tvDoubleTapFeedback.visibility = View.GONE
+            binding.rvBottomChannelStrip.visibility = View.GONE
             if (isPlayerFullscreen) {
                 setPlayerFullscreen(false)
             } else {
+                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                 applySystemBarsVisibility(false)
             }
             cancelReconnect()
@@ -893,7 +927,11 @@ class MainActivity : AppCompatActivity() {
             ) {
                 if (isPlayerFullscreen) {
                     setOsdVisible(true)
-                    binding.btnOsdPlayPause.requestFocus()
+                    if (binding.rvBottomChannelStrip.visibility == View.VISIBLE) {
+                        binding.rvBottomChannelStrip.requestFocus()
+                    } else {
+                        binding.btnOsdPlayPause.requestFocus()
+                    }
                 } else {
                     focusMenuArea()
                 }
@@ -972,6 +1010,7 @@ class MainActivity : AppCompatActivity() {
         super.onConfigurationChanged(newConfig)
         if (isPlayerFullscreen) {
             applySystemBarsVisibility(true)
+            updateBottomChannelStripVisibilityAndSelection()
         }
     }
 
@@ -1094,6 +1133,9 @@ class MainActivity : AppCompatActivity() {
         } ?: -1
         channelAdapter?.setActiveStreamUrl(currentChannel?.streamUrl)
         channelAdapter?.notifyDataSetChanged()
+        bottomStripAdapter?.setActiveStreamUrl(currentChannel?.streamUrl)
+        bottomStripAdapter?.notifyDataSetChanged()
+        updateBottomChannelStripVisibilityAndSelection()
     }
 
     private fun showSearchDialog() {
@@ -1643,8 +1685,16 @@ class MainActivity : AppCompatActivity() {
         setPlayerVisible(true)
         currentChannel = channel
         channelAdapter?.setActiveStreamUrl(channel.streamUrl)
+        bottomStripAdapter?.setActiveStreamUrl(channel.streamUrl)
         val idx = visibleChannels.indexOfFirst { it.streamUrl == channel.streamUrl }
         if (idx >= 0) currentVisibleIndex = idx
+
+        // Canlı TV'de kanala tıklandığında otomatik olarak yatay ve tam ekran açılır
+        if (activeTab == SectionTab.LIVE && !isPlayerFullscreen) {
+            setPlayerFullscreen(true)
+        } else {
+            updateBottomChannelStripVisibilityAndSelection()
+        }
 
         val prefix = if (currentVisibleIndex >= 0) "#${currentVisibleIndex + 1} " else ""
         binding.tvCurrentChannel.text = "Bağlanıyor: $prefix${channel.name} (${channel.group})"
@@ -1665,6 +1715,7 @@ class MainActivity : AppCompatActivity() {
         val nextIndex = (baseIndex + delta + visibleChannels.size) % visibleChannels.size
         currentVisibleIndex = nextIndex
         binding.rvChannels.scrollToPosition(nextIndex)
+        binding.rvBottomChannelStrip.scrollToPosition(nextIndex)
         playChannel(visibleChannels[nextIndex])
     }
 
@@ -1846,6 +1897,24 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun setupBottomChannelStrip() {
+        binding.rvBottomChannelStrip.isFocusable = true
+        binding.rvBottomChannelStrip.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        binding.rvBottomChannelStrip.layoutManager =
+            LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
+        bottomStripAdapter = BottomChannelStripAdapter(
+            items = visibleChannels,
+            onChannelSelected = { channel, position ->
+                currentVisibleIndex = position
+                resetOsdAutoHide()
+                playChannel(channel)
+            }
+        ).also { adapter ->
+            adapter.setActiveStreamUrl(currentChannel?.streamUrl)
+            binding.rvBottomChannelStrip.adapter = adapter
+        }
+    }
+
     private fun saveXtreamPrefs(config: XtreamConfig) {
         getSharedPreferences("ott_session_prefs", Context.MODE_PRIVATE)
             .edit()
@@ -1889,7 +1958,7 @@ class MainActivity : AppCompatActivity() {
                 true
             }
             KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                if (!binding.rvChannels.hasFocus() && currentFocus !is android.widget.Button) {
+                if (!binding.rvChannels.hasFocus() && !binding.rvBottomChannelStrip.hasFocus() && currentFocus !is android.widget.Button) {
                     stepChannel(1)
                     true
                 } else {
@@ -1897,7 +1966,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             KeyEvent.KEYCODE_DPAD_LEFT -> {
-                if (!binding.rvChannels.hasFocus() && currentFocus !is android.widget.Button) {
+                if (!binding.rvChannels.hasFocus() && !binding.rvBottomChannelStrip.hasFocus() && currentFocus !is android.widget.Button) {
                     stepChannel(-1)
                     true
                 } else {
@@ -1927,12 +1996,16 @@ class MainActivity : AppCompatActivity() {
                 true
             }
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                if (binding.rvChannels.hasFocus() || currentFocus is android.widget.Button) {
+                if (binding.rvChannels.hasFocus() || binding.rvBottomChannelStrip.hasFocus() || currentFocus is android.widget.Button) {
                     super.onKeyDown(keyCode, event)
                 } else {
                     if (isPlayerOpen && !isOsdVisible && !isScreenLocked) {
                         setOsdVisible(true)
-                        binding.btnOsdPlayPause.requestFocus()
+                        if (binding.rvBottomChannelStrip.visibility == View.VISIBLE) {
+                            binding.rvBottomChannelStrip.requestFocus()
+                        } else {
+                            binding.btnOsdPlayPause.requestFocus()
+                        }
                     } else {
                         togglePlayPause()
                         updateOsdControlsState()
