@@ -53,6 +53,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private lateinit var binding: ActivityMainBinding
+    private var channelAdapter: ChannelAdapter? = null
     private var exoPlayer: ExoPlayer? = null
     private var vlcManager: VlcPlayerManager? = null
     private var useVlc = false
@@ -321,7 +322,8 @@ class MainActivity : AppCompatActivity() {
         currentVisibleIndex = currentChannel?.let { cur ->
             visibleChannels.indexOfFirst { it.streamUrl == cur.streamUrl }
         } ?: -1
-        binding.rvChannels.adapter?.notifyDataSetChanged()
+        channelAdapter?.setActiveStreamUrl(currentChannel?.streamUrl)
+        channelAdapter?.notifyDataSetChanged()
     }
 
     private fun showAddPlaylistDialog() {
@@ -379,7 +381,7 @@ class MainActivity : AppCompatActivity() {
                             favorites.remove(target.streamUrl)
                         }
                         persistSessionState()
-                        binding.rvChannels.adapter?.notifyDataSetChanged()
+                        channelAdapter?.notifyDataSetChanged()
                     }
                 }
             }
@@ -664,6 +666,7 @@ class MainActivity : AppCompatActivity() {
         keepScreenAwake(true)
         setPlayerVisible(true)
         currentChannel = channel
+        channelAdapter?.setActiveStreamUrl(channel.streamUrl)
         val idx = visibleChannels.indexOfFirst { it.streamUrl == channel.streamUrl }
         if (idx >= 0) currentVisibleIndex = idx
 
@@ -782,7 +785,7 @@ class MainActivity : AppCompatActivity() {
         binding.rvChannels.isFocusable = true
         binding.rvChannels.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         binding.rvChannels.layoutManager = LinearLayoutManager(this)
-        binding.rvChannels.adapter = ChannelAdapter(
+        channelAdapter = ChannelAdapter(
             items = visibleChannels,
             onClick = { channel -> playChannel(channel) },
             onFavoriteToggle = { channel ->
@@ -794,7 +797,10 @@ class MainActivity : AppCompatActivity() {
                 }
                 persistSessionState()
             }
-        )
+        ).also { adapter ->
+            adapter.setActiveStreamUrl(currentChannel?.streamUrl)
+            binding.rvChannels.adapter = adapter
+        }
     }
 
     private fun saveXtreamPrefs(config: XtreamConfig) {
