@@ -43,6 +43,8 @@ data class ChannelItem(
 )
 
 data class EpisodeOption(
+    val seasonNumber: Int,
+    val episodeNumber: Int,
     val title: String,
     val streamUrl: String
 )
@@ -719,10 +721,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openSeriesEpisodes(seriesItem: ChannelItem) {
-        binding.tvCurrentChannel.text = "Bölümler yükleniyor: ${seriesItem.name}"
+        binding.tvCurrentChannel.text = "Sezonlar yükleniyor: ${seriesItem.name}"
         lifecycleScope.launch {
             try {
-                val episodes = withContext(Dispatchers.IO) {
+                val groupedBySeason = withContext(Dispatchers.IO) {
                     val conn = (URL(seriesItem.streamUrl).openConnection() as HttpURLConnection).apply {
                         connectTimeout = 10_000
                         readTimeout = 15_000
@@ -737,42 +739,74 @@ class MainActivity : AppCompatActivity() {
 
                     val root = JSONObject(jsonStr)
                     val episodesObj = root.optJSONObject("episodes") ?: JSONObject()
-                    val result = mutableListOf<EpisodeOption>()
+                    val map = sortedMapOf<Int, MutableList<EpisodeOption>>()
 
                     val seasonKeys = episodesObj.keys()
                     while (seasonKeys.hasNext()) {
                         val seasonKey = seasonKeys.next()
                         val epArray = episodesObj.optJSONArray(seasonKey) ?: continue
+                        val seasonNum = seasonKey.filter { it.isDigit() }.toIntOrNull() ?: 9999
+
                         for (i in 0 until epArray.length()) {
                             val epObj = epArray.optJSONObject(i) ?: continue
                             val epId = epObj.optString("id", "").trim()
                             if (epId.isEmpty()) continue
                             val ext = epObj.optString("container_extension", "mp4").ifBlank { "mp4" }
-                            val epTitle = epObj.optString("title", "Bölüm ${i + 1}").ifBlank { "Bölüm ${i + 1}" }
+                            val epNum = epObj.optString("episode_num", "")
+                                .filter { it.isDigit() }
+                                .toIntOrNull() ?: (i + 1)
+                            val rawTitle = epObj.optString("title", "").trim()
+                            val cleanTitle = if (rawTitle.isNotEmpty()) {
+                                "$epNum. Bölüm - $rawTitle"
+                            } else {
+                                "$epNum. Bölüm"
+                            }
                             val epUrl = "$host/series/$user/$pass/$epId.$ext"
-                            result.add(EpisodeOption("S$seasonKey - $epTitle", epUrl))
+                            map.getOrPut(seasonNum) { mutableListOf() }
+                                .add(EpisodeOption(seasonNum, epNum, cleanTitle, epUrl))
                         }
                     }
-                    result
+
+                    map.values.forEach { epList ->
+                        epList.sortBy { it.episodeNumber }
+                    }
+                    map
                 }
 
-                if (episodes.isEmpty()) {
-                    binding.tvCurrentChannel.text = "Bu dizi için bölüm bulunamadı."
+                if (groupedBySeason.isEmpty()) {
+                    binding.tvCurrentChannel.text = "Bu dizi için sezon veya bölüm bulunamadı."
                     return@launch
                 }
 
-                val labels = episodes.map { it.title }.toTypedArray()
+                val seasonNumbers = groupedBySeason.keys.toList()
+                val seasonLabels = seasonNumbers.map { sNum ->
+                    val count = groupedBySeason[sNum]?.size ?: 0
+                    if (sNum == 9999) "Diğer Bölümler ($count)" else "$sNum. Sezon ($count Bölüm)"
+                }.toTypedArray()
+
                 AlertDialog.Builder(this@MainActivity)
-                    .setTitle(seriesItem.name)
-                    .setItems(labels) { _, which ->
-                        val chosen = episodes[which]
-                        playChannel(
-                            ChannelItem(
-                                name = "${seriesItem.name} (${chosen.title})",
-                                streamUrl = chosen.streamUrl,
-                                group = seriesItem.group
-                            )
-                        )
+                    .setTitle("${seriesItem.name} — Sezon Seç")
+                    .setItems(seasonLabels) { _, seasonIdx ->
+                        val chosenSeason = seasonNumbers[seasonIdx]
+                        val seasonEpisodes = groupedBySeason[chosenSeason].orEmpty()
+                        val episodeLabels = seasonEpisodes.map { it.title }.toTypedArray()
+                        val seasonTitle = if (chosenSeason == 9999) "Diğer" else "$chosenSeason. Sezon"
+
+                        AlertDialog.Builder(this@MainActivity)
+                            .setTitle("${seriesItem.name} — $seasonTitle")
+                            .setItems(episodeLabels) { _, epIdx ->
+                                val chosen = seasonEpisodes[epIdx]
+                                playChannel(
+                                    ChannelItem(
+                                        name = "${seriesItem.name} • $seasonTitle • ${chosen.title}",
+                                        streamUrl = chosen.streamUrl,
+                                        group = seriesItem.group,
+                                        posterUrl = seriesItem.posterUrl
+                                    )
+                                )
+                            }
+                            .setNegativeButton("Geri", null)
+                            .show()
                     }
                     .setNegativeButton("Kapat", null)
                     .show()
