@@ -39,6 +39,7 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -119,8 +120,8 @@ class MainActivity : AppCompatActivity() {
     private var localPlaylistServer: LocalPlaylistServer? = null
 
     private var reconnectAttempts = 0
-    private val maxExoReconnectAttempts = 2
-    private val bufferingTimeoutMs = 9_000L
+    private val maxExoReconnectAttempts = 1
+    private val bufferingTimeoutMs = 6_000L
     private val osdAutoHideMs = 4_000L
     private val reconnectHandler = Handler(Looper.getMainLooper())
 
@@ -149,19 +150,12 @@ class MainActivity : AppCompatActivity() {
         if (!isPlayerOpen) return@Runnable
 
         if (!useVlc && reconnectAttempts >= maxExoReconnectAttempts && vlcManager != null) {
-            useVlc = true
-            reconnectAttempts = 0
-            syncPlayerVisibility()
-            updateOsdControlsState()
-            binding.tvCurrentChannel.text = "Exo başarısız — VLC'ye geçiliyor: ${target.name}"
-            startStreamInternal(target.streamUrl)
+            switchToVlcAutomatically(target)
             return@Runnable
         }
 
         reconnectAttempts += 1
-        val engineTag = if (useVlc) "VLC" else "Exo"
-        binding.tvCurrentChannel.text =
-            "Yeniden bağlanılıyor [$engineTag $reconnectAttempts]: ${target.name}"
+        binding.tvCurrentChannel.text = "Bağlantı yenileniyor: ${target.name}"
         startStreamInternal(target.streamUrl)
     }
 
@@ -170,8 +164,11 @@ class MainActivity : AppCompatActivity() {
         val target = currentChannel ?: return@Runnable
         if (!isPlayerOpen || useVlc) return@Runnable
         if (exo.playbackState == Player.STATE_BUFFERING) {
-            binding.tvCurrentChannel.text = "Tamponlama uzadı, akış yenileniyor: ${target.name}"
-            scheduleReconnect()
+            if (vlcManager != null) {
+                switchToVlcAutomatically(target)
+            } else {
+                scheduleReconnect()
+            }
         }
     }
 
@@ -237,6 +234,60 @@ class MainActivity : AppCompatActivity() {
                 }
             )
         }
+    }
+
+    private fun switchToVlcAutomatically(target: ChannelItem) {
+        if (vlcManager == null) return
+        useVlc = true
+        reconnectAttempts = 0
+        stopBufferingWatchdog()
+        syncPlayerVisibility()
+        updateOsdControlsState()
+        updateTimelineUi()
+        val prefix = if (currentVisibleIndex >= 0) "#${currentVisibleIndex + 1} " else ""
+        binding.tvCurrentChannel.text = "$prefix${target.name} (${target.group})"
+        startStreamInternal(target.streamUrl)
+    }
+
+    private fun shouldPreferVlcInitially(channel: ChannelItem): Boolean {
+        if (vlcManager == null) return false
+        val text = "${channel.name} ${channel.streamUrl}".lowercase(Locale.ROOT)
+        val extraCodecKeywords = listOf(
+            "ac3", "eac3", "ec-3", "dd+", "dolby", "dts", "truehd", "mlp",
+            "mpeg2", "mp2", ".avi", ".mkv", ".flv", ".wmv", ".vob", ".divx", "rtsp://"
+        )
+        return extraCodecKeywords.any { text.contains(it) }
+    }
+
+    private fun hasUnsupportedAudioOrVideoTrack(tracks: Tracks): Boolean {
+        var hasAudioGroup = false
+        var hasSupportedAudio = false
+        var hasVideoGroup = false
+        var hasSupportedVideo = false
+
+        for (group in tracks.groups) {
+            if (group.type == C.TRACK_TYPE_AUDIO) {
+                hasAudioGroup = true
+                for (i in 0 until group.length) {
+                    if (group.isTrackSupported(i)) {
+                        hasSupportedAudio = true
+                        break
+                    }
+                }
+            } else if (group.type == C.TRACK_TYPE_VIDEO) {
+                hasVideoGroup = true
+                for (i in 0 until group.length) {
+                    if (group.isTrackSupported(i)) {
+                        hasSupportedVideo = true
+                        break
+                    }
+                }
+            }
+        }
+
+        val audioBroken = hasAudioGroup && !hasSupportedAudio
+        val videoBroken = hasVideoGroup && !hasSupportedVideo
+        return audioBroken || videoBroken
     }
 
     private fun startLocalPairingServer() {
@@ -306,7 +357,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val qrBitmap = try {
-            QrCodeGenerator.createBitmap(pairUrl, 620)
+            QrCodeGenerator.createBitmap(pairUrl, 640)
         } catch (_: Throwable) {
             null
         }
@@ -531,7 +582,7 @@ class MainActivity : AppCompatActivity() {
 
         binding.btnOsdFullscreen.text = if (isPlayerFullscreen) "🗗" else "⛶"
         binding.btnOsdAspect.text = "📐 ${resizeModes[resizeModeIndex].second}"
-        binding.btnOsdEngine.text = if (useVlc) "⚙ VLC" else "⚙ Exo"
+        binding.btnOsdEngine.visibility = View.GONE
 
         val isPlayingNow = if (useVlc) {
             isPlayerOpen
@@ -542,9 +593,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateOsdStreamStats() {
-        val engineName = if (useVlc) "VLC" else "ExoPlayer"
         if (useVlc) {
-            binding.tvOsdStreamInfo.text = "$engineName • Donanım Hızlandırma"
+            binding.tvOsdStreamInfo.text = "HD • Otomatik Kodek"
             return
         }
 
@@ -558,7 +608,7 @@ class MainActivity : AppCompatActivity() {
             }
             "${currentVideoWidth}x${currentVideoHeight} $badge"
         } else {
-            "Yükleniyor"
+            "Yayın"
         }
 
         val fpsPart = if (currentVideoFps > 1f) {
@@ -571,13 +621,13 @@ class MainActivity : AppCompatActivity() {
         val bufferedSec = ((exo.bufferedPosition - exo.currentPosition).coerceAtLeast(0L)) / 1000L
         val bufferPart = " • ${bufferedSec}s"
 
-        binding.tvOsdStreamInfo.text = "$engineName • $resPart$fpsPart$codecPart$bufferPart"
+        binding.tvOsdStreamInfo.text = "$resPart$fpsPart$codecPart$bufferPart"
     }
 
     private fun showAudioSubtitleTrackDialog() {
         resetOsdAutoHide()
         if (useVlc) {
-            binding.tvCurrentChannel.text = "Ses/Altyazı seçimi ExoPlayer modunda desteklenir."
+            binding.tvCurrentChannel.text = "Otomatik ses/altyazı aktif."
             return
         }
         val exo = exoPlayer ?: return
@@ -713,7 +763,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun showPlayerSettingsDialog() {
         resetOsdAutoHide()
-        val engineStatus = if (useVlc) "VLC Player" else "ExoPlayer"
         val bufferStatus = if (highBufferMode) "Yüksek (30s/90s)" else "Dengeli (15s/50s)"
         val ratioStatus = resizeModes[resizeModeIndex].second
         val screenStatus = if (isPlayerFullscreen) "Tam Ekran (Küçült)" else "Normal Ekran (Büyüt)"
@@ -721,7 +770,6 @@ class MainActivity : AppCompatActivity() {
         val options = arrayOf(
             "Ekran Modu: $screenStatus",
             "Ses Dili / Altyazı Seç",
-            "Oynatıcı Motoru: Şu an $engineStatus (Değiştir)",
             "Tampon Süresi: Şu an $bufferStatus (Değiştir)",
             "Görüntü Oranı: Şu an $ratioStatus (Değiştir)",
             "Harici Oynatıcıda Aç (MX / VLC)",
@@ -744,25 +792,6 @@ class MainActivity : AppCompatActivity() {
                     }
                     1 -> showAudioSubtitleTrackDialog()
                     2 -> {
-                        if (!useVlc && vlcManager == null) {
-                            binding.tvCurrentChannel.text = "VLC başlatılamadı; ExoPlayer aktif."
-                            return@setItems
-                        }
-                        useVlc = !useVlc
-                        persistSessionState()
-                        syncPlayerVisibility()
-                        updateOsdControlsState()
-                        updateTimelineUi()
-                        currentChannel?.let {
-                            if (isPlayerOpen) {
-                                playChannel(it, persistSelection = false)
-                            } else {
-                                binding.tvCurrentChannel.text =
-                                    "Oynatıcı: ${if (useVlc) "VLC Player" else "ExoPlayer"}"
-                            }
-                        }
-                    }
-                    3 -> {
                         highBufferMode = !highBufferMode
                         persistSessionState()
                         rebuildExoPlayerWithCurrentSettings()
@@ -772,9 +801,9 @@ class MainActivity : AppCompatActivity() {
                             "Tampon Modu: Dengeli (15s / 50s)"
                         }
                     }
-                    4 -> applyResizeMode(resizeModeIndex + 1)
-                    5 -> openInExternalPlayer()
-                    6 -> {
+                    3 -> applyResizeMode(resizeModeIndex + 1)
+                    4 -> openInExternalPlayer()
+                    5 -> {
                         val active = currentChannel
                         if (active != null) {
                             playChannel(active, persistSelection = false)
@@ -801,24 +830,22 @@ class MainActivity : AppCompatActivity() {
 
     private fun scheduleReconnect() {
         stopBufferingWatchdog()
-        if (currentChannel == null || !isPlayerOpen) return
+        val target = currentChannel ?: return
+        if (!isPlayerOpen) return
 
-        if (useVlc) {
-            if (reconnectAttempts >= 1) {
-                val ch = currentChannel
-                binding.tvCurrentChannel.text =
-                    "Bağlantı koptu (${ch?.name ?: "Yayın"}) — Tekrar seçin"
-                return
-            }
-        } else if (reconnectAttempts >= maxExoReconnectAttempts && vlcManager == null) {
-            val ch = currentChannel
+        if (!useVlc && vlcManager != null) {
+            switchToVlcAutomatically(target)
+            return
+        }
+
+        if (reconnectAttempts >= 1) {
             binding.tvCurrentChannel.text =
-                "Bağlantı koptu (${ch?.name ?: "Yayın"}) — Tekrar seçin"
+                "Bağlantı koptu (${target.name}) — Tekrar seçin"
             return
         }
 
         reconnectHandler.removeCallbacks(reconnectRunnable)
-        reconnectHandler.postDelayed(reconnectRunnable, 1500L)
+        reconnectHandler.postDelayed(reconnectRunnable, 800L)
     }
 
     private fun cancelReconnect() {
@@ -951,10 +978,7 @@ class MainActivity : AppCompatActivity() {
     private fun restoreSavedSession() {
         try {
             val prefs = getSharedPreferences("ott_session_prefs", Context.MODE_PRIVATE)
-            useVlc = prefs.getBoolean("use_vlc", false)
-            if (useVlc && vlcManager == null) {
-                useVlc = false
-            }
+            useVlc = false
 
             highBufferMode = prefs.getBoolean("high_buffer_mode", false)
             resizeModeIndex = prefs.getInt("resize_mode_index", 0).coerceIn(0, resizeModes.lastIndex)
@@ -1130,7 +1154,7 @@ class MainActivity : AppCompatActivity() {
         val options = arrayOf(
             fullscreenLabel,
             "QR Kod ile Telefondan Liste Gönder",
-            "Player Ayarları (Ses / Altyazı / Tampon / Motor)",
+            "Player Ayarları (Ses / Altyazı / Tampon)",
             prevLabel,
             "İçerik Ara",
             favFilterLabel,
@@ -1229,7 +1253,6 @@ class MainActivity : AppCompatActivity() {
     private fun persistSessionState() {
         val prefs = getSharedPreferences("ott_session_prefs", Context.MODE_PRIVATE)
         prefs.edit()
-            .putBoolean("use_vlc", useVlc)
             .putBoolean("high_buffer_mode", highBufferMode)
             .putInt("resize_mode_index", resizeModeIndex)
             .putStringSet("favorites", favorites.toSet())
@@ -1246,6 +1269,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun initExoPlayerOnly() {
         try {
+            val renderersFactory = DefaultRenderersFactory(this)
+                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+                .setEnableDecoderFallback(true)
+
             val httpFactory = DefaultHttpDataSource.Factory()
                 .setUserAgent("IPTVProPlayer/1.0 (Android TV)")
                 .setAllowCrossProtocolRedirects(true)
@@ -1274,7 +1301,7 @@ class MainActivity : AppCompatActivity() {
                     .build()
             }
 
-            exoPlayer = ExoPlayer.Builder(this)
+            exoPlayer = ExoPlayer.Builder(this, renderersFactory)
                 .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
                 .setLoadControl(loadControl)
                 .build()
@@ -1290,6 +1317,13 @@ class MainActivity : AppCompatActivity() {
                         }
 
                         override fun onTracksChanged(tracks: Tracks) {
+                            val target = currentChannel
+                            if (!useVlc && target != null && vlcManager != null && hasUnsupportedAudioOrVideoTrack(tracks)) {
+                                exo.stop()
+                                switchToVlcAutomatically(target)
+                                return
+                            }
+
                             for (group in tracks.groups) {
                                 if (group.type == C.TRACK_TYPE_VIDEO && group.isSelected) {
                                     for (i in 0 until group.length) {
@@ -1326,8 +1360,7 @@ class MainActivity : AppCompatActivity() {
                                     currentChannel?.let { ch ->
                                         markEpisodeWatched(ch.streamUrl, true)
                                         val prefix = if (currentVisibleIndex >= 0) "#${currentVisibleIndex + 1} " else ""
-                                        val modeSuffix = if (useVlc) " [VLC]" else ""
-                                        binding.tvCurrentChannel.text = "$prefix${ch.name} (${ch.group})$modeSuffix"
+                                        binding.tvCurrentChannel.text = "$prefix${ch.name} (${ch.group})"
                                     }
                                 }
                                 Player.STATE_ENDED -> {
@@ -1342,7 +1375,12 @@ class MainActivity : AppCompatActivity() {
 
                         override fun onPlayerError(error: PlaybackException) {
                             stopBufferingWatchdog()
-                            scheduleReconnect()
+                            val target = currentChannel
+                            if (!useVlc && target != null && vlcManager != null) {
+                                switchToVlcAutomatically(target)
+                            } else {
+                                scheduleReconnect()
+                            }
                         }
                     })
                 }
@@ -1413,18 +1451,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnOsdAspect.setOnClickListener {
             applyResizeMode(resizeModeIndex + 1)
         }
-        binding.btnOsdEngine.setOnClickListener {
-            if (!useVlc && vlcManager == null) {
-                binding.tvCurrentChannel.text = "VLC başlatılamadı; ExoPlayer aktif."
-                return@setOnClickListener
-            }
-            useVlc = !useVlc
-            persistSessionState()
-            syncPlayerVisibility()
-            updateOsdControlsState()
-            updateTimelineUi()
-            currentChannel?.let { playChannel(it, persistSelection = false) }
-        }
+        binding.btnOsdEngine.visibility = View.GONE
         binding.btnOsdLock.setOnClickListener {
             setScreenLocked(true)
         }
@@ -1572,7 +1599,7 @@ class MainActivity : AppCompatActivity() {
             exoPlayer?.stop()
             vlcManager?.play(streamUrl)
         } else {
-            vlcManager?.pause()
+            vlcManager?.stop()
             val mediaItem = MediaItem.fromUri(streamUrl)
             exoPlayer?.apply {
                 stop()
@@ -1584,7 +1611,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun playChannel(channel: ChannelItem, persistSelection: Boolean = true) {
+    private fun playChannel(
+        channel: ChannelItem,
+        persistSelection: Boolean = true
+    ) {
         if (channel.streamUrl.isBlank()) {
             binding.tvCurrentChannel.text = "Geçersiz akış URL'si: ${channel.name}"
             return
@@ -1598,6 +1628,8 @@ class MainActivity : AppCompatActivity() {
         if (currentChannel != null && currentChannel?.streamUrl != channel.streamUrl) {
             previousChannel = currentChannel
         }
+
+        useVlc = shouldPreferVlcInitially(channel)
 
         markEpisodeWatched(channel.streamUrl, true)
 
@@ -1615,8 +1647,7 @@ class MainActivity : AppCompatActivity() {
         if (idx >= 0) currentVisibleIndex = idx
 
         val prefix = if (currentVisibleIndex >= 0) "#${currentVisibleIndex + 1} " else ""
-        val modeSuffix = if (useVlc) " [VLC]" else ""
-        binding.tvCurrentChannel.text = "Bağlanıyor: $prefix${channel.name} (${channel.group})$modeSuffix"
+        binding.tvCurrentChannel.text = "Bağlanıyor: $prefix${channel.name} (${channel.group})"
         updateOsdControlsState()
         updateOsdStreamStats()
         updateTimelineUi()
