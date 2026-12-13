@@ -35,6 +35,8 @@
             android:layout_height="36dp"
             android:background="@drawable/bg_tab_active"
             android:focusable="true"
+            android:focusableInTouchMode="false"
+            android:nextFocusDown="@id/btnTabLive"
             android:paddingStart="14dp"
             android:paddingEnd="14dp"
             android:text="+ Liste"
@@ -44,22 +46,26 @@
             android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- Video Oynatıcı Alanı -->
+    <!-- Video Oynatıcı Alanı (Odak kilidi kapalı, menülere geçişi engellemez) -->
     <FrameLayout
         android:id="@+id/playerContainer"
         android:layout_width="match_parent"
         android:layout_height="220dp"
-        android:background="#000000">
+        android:background="#000000"
+        android:descendantFocusability="blocksDescendants"
+        android:focusable="false">
 
         <androidx.media3.ui.PlayerView
             android:id="@+id/playerView"
             android:layout_width="match_parent"
-            android:layout_height="match_parent" />
+            android:layout_height="match_parent"
+            android:focusable="false" />
 
         <org.videolan.libvlc.util.VLCVideoLayout
             android:id="@+id/vlcVideoLayout"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:focusable="false"
             android:visibility="gone" />
     </FrameLayout>
 
@@ -72,6 +78,7 @@
         android:layout_marginTop="8dp"
         android:layout_marginEnd="10dp"
         android:background="@drawable/bg_card_surface"
+        android:focusable="false"
         android:orientation="vertical"
         android:padding="12dp">
 
@@ -116,6 +123,8 @@
             android:layout_weight="1"
             android:background="@drawable/bg_tab_active"
             android:focusable="true"
+            android:focusableInTouchMode="false"
+            android:nextFocusDown="@id/rvChannels"
             android:text="Canlı TV"
             android:textAllCaps="false"
             android:textColor="#FFFFFF"
@@ -130,6 +139,8 @@
             android:layout_weight="1"
             android:background="@drawable/bg_tab_idle"
             android:focusable="true"
+            android:focusableInTouchMode="false"
+            android:nextFocusDown="@id/rvChannels"
             android:text="Filmler"
             android:textAllCaps="false"
             android:textColor="#8B949E"
@@ -143,6 +154,8 @@
             android:layout_weight="1"
             android:background="@drawable/bg_tab_idle"
             android:focusable="true"
+            android:focusableInTouchMode="false"
+            android:nextFocusDown="@id/rvChannels"
             android:text="Diziler"
             android:textAllCaps="false"
             android:textColor="#8B949E"
@@ -155,6 +168,8 @@
             android:layout_weight="1"
             android:background="@drawable/bg_tab_idle"
             android:focusable="true"
+            android:focusableInTouchMode="false"
+            android:nextFocusDown="@id/rvChannels"
             android:text="Kategori"
             android:textAllCaps="false"
             android:textColor="#C9D1D9"
@@ -167,6 +182,9 @@
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
+        android:focusable="true"
+        android:focusableInTouchMode="false"
+        android:nextFocusUp="@id/btnTabLive"
         android:paddingStart="10dp"
         android:paddingEnd="10dp"
         android:paddingBottom="10dp" />
