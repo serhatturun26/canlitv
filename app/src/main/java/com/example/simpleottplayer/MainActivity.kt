@@ -9,12 +9,15 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.GestureDetector
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -91,6 +94,7 @@ class MainActivity : AppCompatActivity() {
     private var isPlayerFullscreen = false
     private var isScreenLocked = false
     private var isOsdVisible = true
+    private var isUserScrubbing = false
 
     private var currentVideoWidth = 0
     private var currentVideoHeight = 0
@@ -110,16 +114,21 @@ class MainActivity : AppCompatActivity() {
     private val reconnectHandler = Handler(Looper.getMainLooper())
 
     private val hideOsdRunnable = Runnable {
-        if (isPlayerOpen && !isScreenLocked) {
+        if (isPlayerOpen && !isScreenLocked && !isUserScrubbing) {
             setOsdVisible(false)
         }
+    }
+
+    private val hideDoubleTapFeedbackRunnable = Runnable {
+        binding.tvDoubleTapFeedback.visibility = View.GONE
     }
 
     private val statsRefreshRunnable = object : Runnable {
         override fun run() {
             if (isPlayerOpen) {
                 updateOsdStreamStats()
-                reconnectHandler.postDelayed(this, 1_500L)
+                updateTimelineUi()
+                reconnectHandler.postDelayed(this, 1_000L)
             }
         }
     }
@@ -181,6 +190,8 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private lateinit var playerGestureDetector: GestureDetector
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         try {
@@ -189,7 +200,9 @@ class MainActivity : AppCompatActivity() {
 
             originalPlayerHeight = binding.playerContainer.layoutParams.height
             keepScreenAwake(true)
+            setupGestureDetector()
             setupButtons()
+            setupSeekBar()
             setupChannelList()
             setupBackNavigation()
             initPlayers()
@@ -212,6 +225,110 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun setupGestureDetector() {
+        playerGestureDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                if (!isScreenLocked && isPlayerOpen) {
+                    setOsdVisible(!isOsdVisible)
+                }
+                return true
+            }
+
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                if (isScreenLocked || !isPlayerOpen || useVlc) return false
+                val width = binding.playerContainer.width.coerceAtLeast(1)
+                val isRightSide = e.x >= width * 0.5f
+                if (isRightSide) {
+                    seekByMillis(10_000L)
+                    showDoubleTapBadge("⏩ +10 sn")
+                } else {
+                    seekByMillis(-10_000L)
+                    showDoubleTapBadge("⏪ -10 sn")
+                }
+                resetOsdAutoHide()
+                return true
+            }
+        })
+    }
+
+    private fun showDoubleTapBadge(label: String) {
+        binding.tvDoubleTapFeedback.text = label
+        binding.tvDoubleTapFeedback.visibility = View.VISIBLE
+        reconnectHandler.removeCallbacks(hideDoubleTapFeedbackRunnable)
+        reconnectHandler.postDelayed(hideDoubleTapFeedbackRunnable, 750L)
+    }
+
+    private fun formatDurationMs(ms: Long): String {
+        val totalSec = (ms / 1000L).coerceAtLeast(0L)
+        val hours = totalSec / 3600L
+        val minutes = (totalSec % 3600L) / 60L
+        val seconds = totalSec % 60L
+        return if (hours > 0L) {
+            String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
+        } else {
+            String.format(Locale.US, "%02d:%02d", minutes, seconds)
+        }
+    }
+
+    private fun updateTimelineUi() {
+        val exo = exoPlayer
+        if (useVlc || exo == null) {
+            binding.tvElapsedTime.text = "LIVE"
+            binding.tvTotalDuration.text = "● CANLI"
+            binding.sbPlaybackPosition.isEnabled = false
+            binding.sbPlaybackPosition.progress = 1000
+            return
+        }
+
+        val duration = exo.duration
+        val isSeekableLiveOrVod = duration > 0L && duration != C.TIME_UNSET && !exo.isCurrentMediaItemLive
+        if (isSeekableLiveOrVod) {
+            val pos = exo.currentPosition.coerceIn(0L, duration)
+            binding.sbPlaybackPosition.isEnabled = true
+            binding.tvElapsedTime.text = formatDurationMs(pos)
+            binding.tvTotalDuration.text = formatDurationMs(duration)
+            if (!isUserScrubbing) {
+                val pct = ((pos.toDouble() / duration.toDouble()) * 1000.0).toInt().coerceIn(0, 1000)
+                binding.sbPlaybackPosition.progress = pct
+            }
+        } else {
+            binding.sbPlaybackPosition.isEnabled = false
+            binding.tvElapsedTime.text = formatDurationMs(exo.currentPosition)
+            binding.tvTotalDuration.text = "● CANLI"
+            binding.sbPlaybackPosition.progress = 1000
+        }
+    }
+
+    private fun setupSeekBar() {
+        binding.sbPlaybackPosition.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser || useVlc) return
+                val duration = exoPlayer?.duration ?: return
+                if (duration > 0L && duration != C.TIME_UNSET) {
+                    val targetMs = ((progress / 1000.0) * duration).toLong().coerceIn(0L, duration)
+                    binding.tvElapsedTime.text = formatDurationMs(targetMs)
+                }
+                resetOsdAutoHide()
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {
+                isUserScrubbing = true
+                reconnectHandler.removeCallbacks(hideOsdRunnable)
+            }
+
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                isUserScrubbing = false
+                val progress = seekBar?.progress ?: 0
+                val duration = exoPlayer?.duration ?: 0L
+                if (!useVlc && duration > 0L && duration != C.TIME_UNSET) {
+                    val targetMs = ((progress / 1000.0) * duration).toLong().coerceIn(0L, duration)
+                    exoPlayer?.seekTo(targetMs)
+                }
+                resetOsdAutoHide()
+            }
+        })
+    }
+
     private fun setOsdVisible(visible: Boolean) {
         if (isScreenLocked && visible) return
         isOsdVisible = visible
@@ -220,12 +337,13 @@ class MainActivity : AppCompatActivity() {
         if (visible && isPlayerOpen) {
             updateOsdControlsState()
             updateOsdStreamStats()
+            updateTimelineUi()
             reconnectHandler.postDelayed(hideOsdRunnable, osdAutoHideMs)
         }
     }
 
     private fun resetOsdAutoHide() {
-        if (isOsdVisible && isPlayerOpen && !isScreenLocked) {
+        if (isOsdVisible && isPlayerOpen && !isScreenLocked && !isUserScrubbing) {
             reconnectHandler.removeCallbacks(hideOsdRunnable)
             reconnectHandler.postDelayed(hideOsdRunnable, osdAutoHideMs)
         }
@@ -469,6 +587,7 @@ class MainActivity : AppCompatActivity() {
                         persistSessionState()
                         syncPlayerVisibility()
                         updateOsdControlsState()
+                        updateTimelineUi()
                         currentChannel?.let {
                             if (isPlayerOpen) {
                                 playChannel(it, persistSelection = false)
@@ -550,10 +669,12 @@ class MainActivity : AppCompatActivity() {
         if (visible) {
             syncPlayerVisibility()
             setOsdVisible(true)
+            updateTimelineUi()
             reconnectHandler.post(statsRefreshRunnable)
         } else {
             isScreenLocked = false
             binding.btnUnlockScreen.visibility = View.GONE
+            binding.tvDoubleTapFeedback.visibility = View.GONE
             if (isPlayerFullscreen) {
                 setPlayerFullscreen(false)
             }
@@ -1014,6 +1135,7 @@ class MainActivity : AppCompatActivity() {
                                     reconnectAttempts = 0
                                     updateOsdControlsState()
                                     updateOsdStreamStats()
+                                    updateTimelineUi()
                                     currentChannel?.let {
                                         val prefix = if (currentVisibleIndex >= 0) "#${currentVisibleIndex + 1} " else ""
                                         val modeSuffix = if (useVlc) " [VLC]" else ""
@@ -1062,12 +1184,12 @@ class MainActivity : AppCompatActivity() {
         binding.btnTabSeries.setOnClickListener { switchTab(SectionTab.SERIES) }
         binding.btnCategory.setOnClickListener { showCategoryDialog() }
 
-        binding.playerView.setOnClickListener {
-            if (!isScreenLocked) setOsdVisible(!isOsdVisible)
+        val gestureTouchListener = View.OnTouchListener { _, event ->
+            playerGestureDetector.onTouchEvent(event)
+            true
         }
-        binding.vlcVideoLayout.setOnClickListener {
-            if (!isScreenLocked) setOsdVisible(!isOsdVisible)
-        }
+        binding.playerView.setOnTouchListener(gestureTouchListener)
+        binding.vlcVideoLayout.setOnTouchListener(gestureTouchListener)
         binding.playerOsdOverlay.setOnClickListener {
             setOsdVisible(false)
         }
@@ -1093,10 +1215,12 @@ class MainActivity : AppCompatActivity() {
         binding.btnOsdRewind.setOnClickListener {
             resetOsdAutoHide()
             seekByMillis(-10_000L)
+            showDoubleTapBadge("⏪ -10 sn")
         }
         binding.btnOsdForward.setOnClickListener {
             resetOsdAutoHide()
             seekByMillis(10_000L)
+            showDoubleTapBadge("⏩ +10 sn")
         }
         binding.btnOsdPlayPause.setOnClickListener {
             resetOsdAutoHide()
@@ -1118,6 +1242,7 @@ class MainActivity : AppCompatActivity() {
             persistSessionState()
             syncPlayerVisibility()
             updateOsdControlsState()
+            updateTimelineUi()
             currentChannel?.let { playChannel(it, persistSelection = false) }
         }
         binding.btnOsdLock.setOnClickListener {
@@ -1312,6 +1437,7 @@ class MainActivity : AppCompatActivity() {
         binding.tvCurrentChannel.text = "Bağlanıyor: $prefix${channel.name} (${channel.group})$modeSuffix"
         updateOsdControlsState()
         updateOsdStreamStats()
+        updateTimelineUi()
 
         if (persistSelection) {
             persistSessionState()
@@ -1344,6 +1470,7 @@ class MainActivity : AppCompatActivity() {
         exoPlayer?.let { exo ->
             val target = (exo.currentPosition + deltaMs).coerceAtLeast(0L)
             exo.seekTo(target)
+            updateTimelineUi()
         }
     }
 
@@ -1548,10 +1675,12 @@ class MainActivity : AppCompatActivity() {
             }
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
                 seekByMillis(10_000L)
+                showDoubleTapBadge("⏩ +10 sn")
                 true
             }
             KeyEvent.KEYCODE_MEDIA_REWIND -> {
                 seekByMillis(-10_000L)
+                showDoubleTapBadge("⏪ -10 sn")
                 true
             }
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
@@ -1576,6 +1705,7 @@ class MainActivity : AppCompatActivity() {
         super.onStop()
         cancelReconnect()
         reconnectHandler.removeCallbacks(hideOsdRunnable)
+        reconnectHandler.removeCallbacks(hideDoubleTapFeedbackRunnable)
         reconnectHandler.removeCallbacks(statsRefreshRunnable)
         numberInputHandler.removeCallbacks(submitNumberRunnable)
         persistSessionState()
@@ -1587,6 +1717,7 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
         cancelReconnect()
         reconnectHandler.removeCallbacks(hideOsdRunnable)
+        reconnectHandler.removeCallbacks(hideDoubleTapFeedbackRunnable)
         reconnectHandler.removeCallbacks(statsRefreshRunnable)
         numberInputHandler.removeCallbacks(submitNumberRunnable)
         keepScreenAwake(false)
