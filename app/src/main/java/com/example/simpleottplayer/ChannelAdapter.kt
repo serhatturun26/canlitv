@@ -100,6 +100,11 @@ class ChannelAdapter(
             )
         }
 
+        (holder.btnFav as? ImageView)?.setImageResource(
+            if (item.isFavorite) android.R.drawable.btn_star_big_on
+            else android.R.drawable.btn_star_big_off
+        )
+
         bindPoster(holder.ivPoster, item.posterUrl, item.streamUrl)
 
         holder.itemView.isSelected = isPlaying
@@ -123,7 +128,7 @@ class ChannelAdapter(
         imageView.tag = tagKey
 
         if (cleanUrl.isEmpty()) {
-            imageView.setImageDrawable(null)
+            imageView.setImageResource(android.R.drawable.ic_menu_gallery)
             imageView.setBackgroundColor(Color.parseColor("#161B22"))
             return
         }
@@ -134,7 +139,7 @@ class ChannelAdapter(
             return
         }
 
-        imageView.setImageDrawable(null)
+        imageView.setImageResource(android.R.drawable.ic_menu_gallery)
         imageView.setBackgroundColor(Color.parseColor("#161B22"))
 
         posterExecutor.execute {
