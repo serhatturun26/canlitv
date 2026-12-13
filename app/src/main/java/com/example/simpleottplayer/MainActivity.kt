@@ -305,16 +305,26 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        val qrBitmap = QrCodeGenerator.createBitmap(pairUrl, 520)
+        val qrBitmap = try {
+            QrCodeGenerator.createBitmap(pairUrl, 620)
+        } catch (_: Throwable) {
+            null
+        }
+
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(36, 24, 36, 16)
             gravity = android.view.Gravity.CENTER_HORIZONTAL
         }
 
-        val ivQr = ImageView(this).apply {
-            setImageBitmap(qrBitmap)
-            layoutParams = LinearLayout.LayoutParams(420, 420)
+        if (qrBitmap != null) {
+            val ivQr = ImageView(this).apply {
+                setBackgroundColor(Color.WHITE)
+                setPadding(16, 16, 16, 16)
+                setImageBitmap(qrBitmap)
+                layoutParams = LinearLayout.LayoutParams(480, 480)
+            }
+            container.addView(ivQr)
         }
 
         val tvInfo = TextView(this).apply {
@@ -324,13 +334,18 @@ class MainActivity : AppCompatActivity() {
             text = "1. Telefonunuz aynı modeme/Wi-Fi'ye bağlı olsun.\n" +
                 "2. QR kodu okutun veya tarayıcıdan şu adresi açın:\n$pairUrl"
         }
-
-        container.addView(ivQr)
         container.addView(tvInfo)
 
         AlertDialog.Builder(this)
             .setTitle("QR ile Telefondan Liste Gönder")
             .setView(container)
+            .setNeutralButton("Adresi Paylaş") { _, _ ->
+                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, pairUrl)
+                }
+                startActivity(Intent.createChooser(sendIntent, "Eşleşme Adresini Gönder"))
+            }
             .setPositiveButton("Kapat", null)
             .show()
     }
