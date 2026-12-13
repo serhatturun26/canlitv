@@ -243,13 +243,13 @@ class MainActivity : AppCompatActivity() {
         )
         tabs.forEach { (tab, btn) ->
             val selected = (tab == activeTab)
-            btn.setBackgroundResource(if (selected) R.drawable.bg_tab_active else R.drawable.bg_tab_idle)
+            btn.isSelected = selected
             btn.setTextColor(if (selected) Color.WHITE else Color.parseColor("#8B949E"))
             btn.setTypeface(null, if (selected) Typeface.BOLD else Typeface.NORMAL)
         }
 
         val catSelected = activeCategory != null
-        binding.btnCategory.setBackgroundResource(if (catSelected) R.drawable.bg_tab_active else R.drawable.bg_tab_idle)
+        binding.btnCategory.isSelected = catSelected
         binding.btnCategory.setTextColor(if (catSelected) Color.WHITE else Color.parseColor("#C9D1D9"))
         binding.btnCategory.text = activeCategory?.let { "Kat: $it" } ?: "Kategori"
 
