@@ -35,6 +35,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private lateinit var recyclerGrid: RecyclerView
+    private lateinit var layoutCenteredMenu: LinearLayout
     private lateinit var tvHeaderTitle: TextView
     private val client = OkHttpClient.Builder()
         .connectTimeout(25, TimeUnit.SECONDS)
@@ -54,6 +55,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         recyclerGrid = findViewById(R.id.recyclerGrid)
+        layoutCenteredMenu = findViewById(R.id.layoutCenteredMenu)
         tvHeaderTitle = findViewById(R.id.tvHeaderTitle)
 
         recyclerGrid.layoutManager = GridLayoutManager(this, 6)
@@ -99,20 +101,55 @@ class MainActivity : AppCompatActivity() {
         tvHeaderTitle.text = "IPTV Yöneticisi +"
         items.clear()
 
-        items.add(GridItem("1", "Canlı TV", "Xtream / M3U", android.R.drawable.ic_menu_slideshow, ItemType.CATEGORY_LIVE))
-        items.add(GridItem("2", "Filmler", "VOD Arşivi", android.R.drawable.ic_media_play, ItemType.CATEGORY_VOD))
-        items.add(GridItem("3", "Diziler", "Sezon & Bölüm", android.R.drawable.ic_menu_sort_by_size, ItemType.CATEGORY_SERIES))
+        val menuItems = listOf(
+            GridItem("1", "Canlı TV", "Xtream / M3U", android.R.drawable.ic_menu_slideshow, ItemType.CATEGORY_LIVE),
+            GridItem("2", "Filmler", "VOD Arşivi", android.R.drawable.ic_media_play, ItemType.CATEGORY_VOD),
+            GridItem("3", "Diziler", "Sezon & Bölüm", android.R.drawable.ic_menu_sort_by_size, ItemType.CATEGORY_SERIES)
+        )
+        items.addAll(menuItems)
 
-        recyclerGrid.adapter = GridAdapter(items) { item ->
-            when (item.type) {
-                ItemType.CATEGORY_LIVE -> loadCategory("live", forceRefresh = false)
-                ItemType.CATEGORY_VOD -> loadCategory("vod", forceRefresh = false)
-                ItemType.CATEGORY_SERIES -> loadCategory("series", forceRefresh = false)
-                ItemType.SERIES_ITEM -> loadSeriesSeasons(item.seriesId, item.title)
-                ItemType.SEASON_ITEM -> loadSeasonEpisodes(item.seasonNum)
-                ItemType.CHANNEL -> openPlayerForItem(item)
-                else -> Unit
+        recyclerGrid.visibility = View.GONE
+        layoutCenteredMenu.visibility = View.VISIBLE
+        layoutCenteredMenu.removeAllViews()
+
+        val inflater = LayoutInflater.from(this)
+        val density = resources.displayMetrics.density
+        val cardWidthPx = (150 * density).toInt()
+        val marginPx = (18 * density).toInt()
+
+        for ((index, menuItem) in menuItems.withIndex()) {
+            val cardView = inflater.inflate(R.layout.item_grid_card, layoutCenteredMenu, false)
+            val lp = LinearLayout.LayoutParams(cardWidthPx, ViewGroup.LayoutParams.WRAP_CONTENT)
+            lp.setMargins(marginPx, marginPx, marginPx, marginPx)
+            cardView.layoutParams = lp
+
+            cardView.findViewById<ImageView>(R.id.ivIcon).setImageResource(menuItem.iconRes)
+            cardView.findViewById<TextView>(R.id.tvTitle).text = menuItem.title
+            cardView.findViewById<TextView>(R.id.tvSubtitle).text = menuItem.subtitle
+
+            cardView.setOnClickListener { handleItemClick(menuItem) }
+            layoutCenteredMenu.addView(cardView)
+
+            if (index == 0) {
+                cardView.requestFocus()
             }
+        }
+    }
+
+    private fun showGridMode() {
+        layoutCenteredMenu.visibility = View.GONE
+        recyclerGrid.visibility = View.VISIBLE
+    }
+
+    private fun handleItemClick(item: GridItem) {
+        when (item.type) {
+            ItemType.CATEGORY_LIVE -> loadCategory("live", forceRefresh = false)
+            ItemType.CATEGORY_VOD -> loadCategory("vod", forceRefresh = false)
+            ItemType.CATEGORY_SERIES -> loadCategory("series", forceRefresh = false)
+            ItemType.SERIES_ITEM -> loadSeriesSeasons(item.seriesId, item.title)
+            ItemType.SEASON_ITEM -> loadSeasonEpisodes(item.seasonNum)
+            ItemType.CHANNEL -> openPlayerForItem(item)
+            else -> Unit
         }
     }
 
@@ -376,11 +413,12 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 withContext(Dispatchers.Main) {
+                    showGridMode()
                     navLevel = NavLevel.SEASONS_LIST
                     tvHeaderTitle.text = "$seriesTitle (${seasonList.size} Sezon)"
                     items.clear()
                     items.addAll(seasonList)
-                    recyclerGrid.adapter?.notifyDataSetChanged()
+                    recyclerGrid.adapter = GridAdapter(items) { handleItemClick(it) }
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
@@ -418,14 +456,16 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
+        showGridMode()
         navLevel = NavLevel.EPISODES_LIST
         tvHeaderTitle.text = "$activeSeriesTitle - $seasonNum. Sezon (${episodeList.size} Bölüm)"
         items.clear()
         items.addAll(episodeList)
-        recyclerGrid.adapter?.notifyDataSetChanged()
+        recyclerGrid.adapter = GridAdapter(items) { handleItemClick(it) }
     }
 
     private fun showGridList(list: List<GridItem>, type: String, fromCache: Boolean) {
+        showGridMode()
         navLevel = NavLevel.ITEMS_LIST
         val sourceTag = if (fromCache) "Önbellek" else "Sunucu"
         val label = when (type) {
@@ -436,7 +476,7 @@ class MainActivity : AppCompatActivity() {
         tvHeaderTitle.text = "$label (${list.size}) [$sourceTag]"
         items.clear()
         items.addAll(list)
-        recyclerGrid.adapter?.notifyDataSetChanged()
+        recyclerGrid.adapter = GridAdapter(items) { handleItemClick(it) }
     }
 
     @Deprecated("Deprecated in Java")
