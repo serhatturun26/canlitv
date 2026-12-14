@@ -11,6 +11,7 @@ class VlcPlayerManager(context: Context) {
 
     private val libVLC: LibVLC
     private val mediaPlayer: MediaPlayer
+    private var attachedLayout: VLCVideoLayout? = null
 
     init {
         val options = arrayListOf(
@@ -22,7 +23,7 @@ class VlcPlayerManager(context: Context) {
             "--file-caching=2500",
             "--clock-jitter=0",
             "--clock-synchro=0",
-            "--avcodec-hw=any",
+            "--avcodec-hw=none",
             "--avcodec-fast",
             "--audio-time-stretch",
             "--aout=opensles,android_audiotrack"
@@ -32,14 +33,27 @@ class VlcPlayerManager(context: Context) {
     }
 
     fun attachView(videoLayout: VLCVideoLayout) {
-        mediaPlayer.attachViews(videoLayout, null, false, false)
+        try {
+            if (attachedLayout === videoLayout && mediaPlayer.vlcVout.areViewsAttached()) {
+                return
+            }
+            if (mediaPlayer.vlcVout.areViewsAttached()) {
+                mediaPlayer.detachViews()
+            }
+            mediaPlayer.attachViews(videoLayout, null, false, false)
+            attachedLayout = videoLayout
+        } catch (_: Throwable) {
+        }
     }
 
     fun play(url: String) {
         try {
-            mediaPlayer.stop()
+            if (url.isBlank()) return
+            if (mediaPlayer.isPlaying || mediaPlayer.playerState != Media.State.NothingSpecial) {
+                mediaPlayer.stop()
+            }
             val media = Media(libVLC, Uri.parse(url)).apply {
-                setHWDecoderEnabled(true, false)
+                setHWDecoderEnabled(false, false)
                 addOption(":network-caching=2500")
                 addOption(":live-caching=2500")
                 addOption(":clock-jitter=0")
@@ -74,6 +88,7 @@ class VlcPlayerManager(context: Context) {
         try {
             mediaPlayer.stop()
             mediaPlayer.detachViews()
+            attachedLayout = null
             mediaPlayer.release()
             libVLC.release()
         } catch (_: Throwable) {
