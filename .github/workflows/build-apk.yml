@@ -9,22 +9,33 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
+      - name: Depoyu Klonla
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      - name: JDK 17 Kur
         uses: actions/setup-java@v4
         with:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Generate Gradle Wrapper and Build APK
+      - name: Gradle Wrapper Olustur
         run: |
           gradle wrapper --gradle-version 8.5
           chmod +x gradlew
-          ./gradlew assembleDebug
 
-      - name: Upload APK Artifact
+      - name: APK Derle (429 Retry ile)
+        run: |
+          for attempt in 1 2 3 4 5; do
+            echo "Derleme denemesi: $attempt"
+            if ./gradlew assembleDebug --refresh-dependencies; then
+              exit 0
+            fi
+            echo "429 veya gecici ag hatasi, 25 saniye bekleniyor..."
+            sleep 25
+          done
+          exit 1
+
+      - name: APK Dosyasini Yayinla
         uses: actions/upload-artifact@v4
         with:
           name: SimpleIPTV-debug-apk
