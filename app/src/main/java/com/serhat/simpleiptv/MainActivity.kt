@@ -102,13 +102,9 @@ class MainActivity : AppCompatActivity() {
         items.add(GridItem("1", "Canlı TV", "Xtream / M3U", android.R.drawable.ic_menu_slideshow, ItemType.CATEGORY_LIVE))
         items.add(GridItem("2", "Filmler", "VOD Arşivi", android.R.drawable.ic_media_play, ItemType.CATEGORY_VOD))
         items.add(GridItem("3", "Diziler", "Sezon & Bölüm", android.R.drawable.ic_menu_sort_by_size, ItemType.CATEGORY_SERIES))
-        items.add(GridItem("4", "Xtream Giriş", "Sunucu Ayarla", android.R.drawable.ic_menu_manage, ItemType.ADD_XTREAM))
-        items.add(GridItem("5", "M3U8 Linki", "URL Yükle", android.R.drawable.ic_menu_upload, ItemType.ADD_M3U))
 
         recyclerGrid.adapter = GridAdapter(items) { item ->
             when (item.type) {
-                ItemType.ADD_XTREAM -> showXtreamDialog()
-                ItemType.ADD_M3U -> showM3uDialog()
                 ItemType.CATEGORY_LIVE -> loadCategory("live", forceRefresh = false)
                 ItemType.CATEGORY_VOD -> loadCategory("vod", forceRefresh = false)
                 ItemType.CATEGORY_SERIES -> loadCategory("series", forceRefresh = false)
@@ -244,7 +240,7 @@ class MainActivity : AppCompatActivity() {
         val mode = prefs.getString("mode", "") ?: ""
 
         if (mode.isEmpty()) {
-            Toast.makeText(this, "Önce Xtream veya M3U bilgisi girin!", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Önce sağ üstten Xtream veya M3U ekleyin!", Toast.LENGTH_SHORT).show()
             return
         }
 
