@@ -10,21 +10,24 @@
         android:id="@+id/playerView"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        app:resize_mode="fit"
+        app:controller_show_timeout="4000"
+        app:resize_mode="fill"
         app:show_buffering="when_playing"
         app:show_next_button="true"
         app:show_previous_button="true"
         app:use_controller="true" />
 
-    <!-- Alt kısımda sıralanan kanal listesi -->
+    <!-- Sadece oynatıcı kontrolleri açıkken görünen alt kanal şeridi -->
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/recyclerPlayerChannels"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|start"
-        android:background="#B3000000"
+        android:layout_marginBottom="56dp"
+        android:background="#CC000000"
         android:clipToPadding="false"
         android:paddingHorizontal="16dp"
-        android:paddingVertical="8dp" />
+        android:paddingVertical="8dp"
+        android:visibility="gone" />
 
 </FrameLayout>
