@@ -49,9 +49,7 @@ class VlcPlayerManager(context: Context) {
     fun play(url: String) {
         try {
             if (url.isBlank()) return
-            if (mediaPlayer.isPlaying || mediaPlayer.playerState != Media.State.NothingSpecial) {
-                mediaPlayer.stop()
-            }
+            mediaPlayer.stop()
             val media = Media(libVLC, Uri.parse(url)).apply {
                 setHWDecoderEnabled(false, false)
                 addOption(":network-caching=2500")
