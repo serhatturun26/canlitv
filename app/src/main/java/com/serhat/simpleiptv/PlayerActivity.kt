@@ -1,11 +1,12 @@
 package com.serhat.simpleiptv
 
+import android.graphics.Color
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.view.KeyEvent
+import android.view.LayoutInflater
 import android.view.View
-import android.widget.Button
+import android.view.ViewGroup
+import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
@@ -17,8 +18,9 @@ import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 
 class PlayerActivity : AppCompatActivity() {
 
@@ -30,9 +32,8 @@ class PlayerActivity : AppCompatActivity() {
 
     private var player: ExoPlayer? = null
     private lateinit var playerView: PlayerView
-    private var resizeModeIndex = 0
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private var isInitialStartDone = false
+    private lateinit var recyclerChannels: RecyclerView
+    private var channelAdapter: BottomChannelAdapter? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,6 +41,7 @@ class PlayerActivity : AppCompatActivity() {
         setContentView(R.layout.activity_player)
 
         playerView = findViewById(R.id.playerView)
+        recyclerChannels = findViewById(R.id.recyclerPlayerChannels)
 
         val fallbackUrl = intent.getStringExtra("STREAM_URL") ?: ""
         if (playlistUrls.isEmpty() && fallbackUrl.isNotEmpty()) {
@@ -48,13 +50,7 @@ class PlayerActivity : AppCompatActivity() {
             currentIndex = 0
         }
 
-        val btnPrev = findViewById<Button>(R.id.btnPrevChannel)
-        val btnNext = findViewById<Button>(R.id.btnNextChannel)
-        val btnAspect = findViewById<Button>(R.id.btnAspectRatio)
-
-        btnPrev.setOnClickListener { switchChannel(-1) }
-        btnNext.setOnClickListener { switchChannel(1) }
-        btnAspect.setOnClickListener { toggleAspectRatio(btnAspect) }
+        setupBottomChannelList()
 
         val httpDataSourceFactory = DefaultHttpDataSource.Factory()
             .setUserAgent("IPTVSmartersPro")
@@ -63,12 +59,29 @@ class PlayerActivity : AppCompatActivity() {
             .setReadTimeoutMs(30000)
 
         player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(httpDataSourceFactory))
+            .setMediaSourceFactory(
+                DefaultMediaSourceFactory(this).setDataSourceFactory(httpDataSourceFactory)
+            )
             .build()
             .also { exo ->
                 playerView.player = exo
                 exo.playWhenReady = true
                 exo.addListener(object : Player.Listener {
+                    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                        val idx = exo.currentMediaItemIndex
+                        if (idx in playlistTitles.indices) {
+                            currentIndex = idx
+                            channelAdapter?.activeIndex = idx
+                            channelAdapter?.notifyDataSetChanged()
+                            recyclerChannels.scrollToPosition(idx)
+                            Toast.makeText(
+                                this@PlayerActivity,
+                                playlistTitles[idx],
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+
                     override fun onPlayerError(error: PlaybackException) {
                         Toast.makeText(
                             this@PlayerActivity,
@@ -77,15 +90,34 @@ class PlayerActivity : AppCompatActivity() {
                         ).show()
                     }
                 })
-            }
 
-        // Pencere ve tam ekran yerleşimi tamamlandıktan hemen sonra ilk yayını başlat
-        mainHandler.postDelayed({
-            if (!isFinishing && !isDestroyed && !isInitialStartDone) {
-                isInitialStartDone = true
-                playCurrentIndex()
+                if (playlistUrls.isNotEmpty()) {
+                    val mediaItems = playlistUrls.map { MediaItem.fromUri(it) }
+                    exo.setMediaItems(mediaItems, currentIndex.coerceIn(0, mediaItems.lastIndex), 0L)
+                    exo.prepare()
+                }
             }
-        }, 250)
+    }
+
+    private fun setupBottomChannelList() {
+        recyclerChannels.layoutManager =
+            LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
+
+        channelAdapter = BottomChannelAdapter(
+            titles = playlistTitles,
+            activeIndex = currentIndex,
+            onSelect = { selectedIdx ->
+                currentIndex = selectedIdx
+                player?.let { exo ->
+                    exo.seekTo(selectedIdx, 0L)
+                    exo.playWhenReady = true
+                }
+                channelAdapter?.activeIndex = selectedIdx
+                channelAdapter?.notifyDataSetChanged()
+            }
+        )
+        recyclerChannels.adapter = channelAdapter
+        recyclerChannels.scrollToPosition(currentIndex)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -111,51 +143,14 @@ class PlayerActivity : AppCompatActivity() {
             )
     }
 
-    private fun toggleAspectRatio(btn: Button) {
-        when (resizeModeIndex % 3) {
-            0 -> {
-                playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
-                btn.text = "Tam Ekran"
-            }
-            1 -> {
-                playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                btn.text = "Yakınlaştır"
-            }
-            else -> {
-                playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                btn.text = "Sığdır"
-            }
-        }
-        resizeModeIndex++
-    }
-
-    private fun switchChannel(delta: Int) {
-        if (playlistUrls.isEmpty()) return
-        currentIndex = (currentIndex + delta + playlistUrls.size) % playlistUrls.size
-        playCurrentIndex()
-    }
-
-    private fun playCurrentIndex() {
-        if (playlistUrls.isEmpty()) return
-        val exo = player ?: return
-        val url = playlistUrls[currentIndex]
-        val title = playlistTitles.getOrElse(currentIndex) { "Yayın" }
-        Toast.makeText(this, title, Toast.LENGTH_SHORT).show()
-        exo.stop()
-        exo.clearMediaItems()
-        exo.setMediaItem(MediaItem.fromUri(url))
-        exo.prepare()
-        exo.playWhenReady = true
-    }
-
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         when (keyCode) {
-            KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                switchChannel(1)
+            KeyEvent.KEYCODE_CHANNEL_UP -> {
+                player?.seekToNextMediaItem()
                 return true
             }
-            KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_DPAD_LEFT -> {
-                switchChannel(-1)
+            KeyEvent.KEYCODE_CHANNEL_DOWN -> {
+                player?.seekToPreviousMediaItem()
                 return true
             }
         }
@@ -163,9 +158,36 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        mainHandler.removeCallbacksAndMessages(null)
         player?.release()
         player = null
         super.onDestroy()
+    }
+
+    private class BottomChannelAdapter(
+        private val titles: List<String>,
+        var activeIndex: Int,
+        private val onSelect: (Int) -> Unit
+    ) : RecyclerView.Adapter<BottomChannelAdapter.VH>() {
+
+        class VH(v: View) : RecyclerView.ViewHolder(v) {
+            val tvTitle: TextView = v.findViewById(R.id.tvChannelPill)
+        }
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+            val v = LayoutInflater.from(parent.context)
+                .inflate(R.layout.item_player_channel, parent, false)
+            return VH(v)
+        }
+
+        override fun onBindViewHolder(holder: VH, position: Int) {
+            val isSelected = position == activeIndex
+            holder.tvTitle.text = titles.getOrElse(position) { "Kanal ${position + 1}" }
+            holder.tvTitle.setBackgroundColor(
+                if (isSelected) Color.parseColor("#1976D2") else Color.parseColor("#CC1E2229")
+            )
+            holder.itemView.setOnClickListener { onSelect(position) }
+        }
+
+        override fun getItemCount(): Int = titles.size
     }
 }
