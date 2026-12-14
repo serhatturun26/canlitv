@@ -6,7 +6,9 @@ data class GridItem(
     val subtitle: String,
     val iconRes: Int,
     val type: ItemType,
-    val streamUrl: String = ""
+    val streamUrl: String = "",
+    val seriesId: String = "",
+    val seasonNum: String = ""
 )
 
 enum class ItemType {
@@ -15,5 +17,7 @@ enum class ItemType {
     CATEGORY_SERIES,
     ADD_XTREAM,
     ADD_M3U,
+    SERIES_ITEM,
+    SEASON_ITEM,
     CHANNEL
 }
