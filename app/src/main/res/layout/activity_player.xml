@@ -12,45 +12,19 @@
         android:layout_height="match_parent"
         app:resize_mode="fit"
         app:show_buffering="when_playing"
+        app:show_next_button="true"
+        app:show_previous_button="true"
         app:use_controller="true" />
 
-    <LinearLayout
-        android:layout_width="wrap_content"
+    <!-- Alt kısımda sıralanan kanal listesi -->
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/recyclerPlayerChannels"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_gravity="top|end"
-        android:layout_margin="16dp"
-        android:background="#99000000"
-        android:orientation="horizontal"
-        android:padding="6dp">
-
-        <Button
-            android:id="@+id/btnPrevChannel"
-            android:layout_width="wrap_content"
-            android:layout_height="38dp"
-            android:backgroundTint="#263238"
-            android:text="Önceki"
-            android:textColor="#FFFFFF"
-            android:textSize="12sp" />
-
-        <Button
-            android:id="@+id/btnAspectRatio"
-            android:layout_width="wrap_content"
-            android:layout_height="38dp"
-            android:layout_marginStart="6dp"
-            android:backgroundTint="#1976D2"
-            android:text="Sığdır"
-            android:textColor="#FFFFFF"
-            android:textSize="12sp" />
-
-        <Button
-            android:id="@+id/btnNextChannel"
-            android:layout_width="wrap_content"
-            android:layout_height="38dp"
-            android:layout_marginStart="6dp"
-            android:backgroundTint="#263238"
-            android:text="Sonraki"
-            android:textColor="#FFFFFF"
-            android:textSize="12sp" />
-    </LinearLayout>
+        android:layout_gravity="bottom|start"
+        android:background="#B3000000"
+        android:clipToPadding="false"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="8dp" />
 
 </FrameLayout>
