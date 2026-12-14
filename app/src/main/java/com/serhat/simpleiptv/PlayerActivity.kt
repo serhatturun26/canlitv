@@ -1,6 +1,8 @@
 package com.serhat.simpleiptv
 
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.KeyEvent
 import android.view.View
 import android.widget.Button
@@ -12,7 +14,9 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 
@@ -27,6 +31,8 @@ class PlayerActivity : AppCompatActivity() {
     private var player: ExoPlayer? = null
     private lateinit var playerView: PlayerView
     private var resizeModeIndex = 0
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var isInitialStartDone = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -50,19 +56,36 @@ class PlayerActivity : AppCompatActivity() {
         btnNext.setOnClickListener { switchChannel(1) }
         btnAspect.setOnClickListener { toggleAspectRatio(btnAspect) }
 
-        player = ExoPlayer.Builder(this).build().also { exo ->
-            playerView.player = exo
-            exo.addListener(object : Player.Listener {
-                override fun onPlayerError(error: PlaybackException) {
-                    Toast.makeText(
-                        this@PlayerActivity,
-                        "Yayın açılamadı: ${error.errorCodeName}",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-            })
-            playCurrentIndex()
-        }
+        val httpDataSourceFactory = DefaultHttpDataSource.Factory()
+            .setUserAgent("IPTVSmartersPro")
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(20000)
+            .setReadTimeoutMs(30000)
+
+        player = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(httpDataSourceFactory))
+            .build()
+            .also { exo ->
+                playerView.player = exo
+                exo.playWhenReady = true
+                exo.addListener(object : Player.Listener {
+                    override fun onPlayerError(error: PlaybackException) {
+                        Toast.makeText(
+                            this@PlayerActivity,
+                            "Yayın açılamadı: ${error.errorCodeName}",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                })
+            }
+
+        // Pencere ve tam ekran yerleşimi tamamlandıktan hemen sonra ilk yayını başlat
+        mainHandler.postDelayed({
+            if (!isFinishing && !isDestroyed && !isInitialStartDone) {
+                isInitialStartDone = true
+                playCurrentIndex()
+            }
+        }, 250)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -114,12 +137,15 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun playCurrentIndex() {
         if (playlistUrls.isEmpty()) return
+        val exo = player ?: return
         val url = playlistUrls[currentIndex]
         val title = playlistTitles.getOrElse(currentIndex) { "Yayın" }
         Toast.makeText(this, title, Toast.LENGTH_SHORT).show()
-        player?.setMediaItem(MediaItem.fromUri(url))
-        player?.prepare()
-        player?.playWhenReady = true
+        exo.stop()
+        exo.clearMediaItems()
+        exo.setMediaItem(MediaItem.fromUri(url))
+        exo.prepare()
+        exo.playWhenReady = true
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
@@ -136,9 +162,10 @@ class PlayerActivity : AppCompatActivity() {
         return super.onKeyDown(keyCode, event)
     }
 
-    override fun onStop() {
-        super.onStop()
+    override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
         player?.release()
         player = null
+        super.onDestroy()
     }
 }
