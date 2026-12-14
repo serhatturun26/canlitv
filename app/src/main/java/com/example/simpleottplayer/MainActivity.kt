@@ -216,7 +216,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun switchToVlcAutomatically(target: ChannelItem) {
-        if (vlcManager == null) return
+        if (vlcManager == null || useVlc) return
         useVlc = true
         reconnectAttempts = 0
         stopBufferingWatchdog()
@@ -228,9 +228,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun shouldPreferVlcInitially(channel: ChannelItem): Boolean {
         if (vlcManager == null) return false
-        val text = "${channel.name} ${channel.streamUrl}".lowercase(Locale.ROOT)
-        val extraKeywords = listOf("ac3", "eac3", "ec-3", "dd+", "dts", "mpeg2", ".avi", ".mkv", "rtsp://")
-        return extraKeywords.any { text.contains(it) }
+        val urlLower = channel.streamUrl.lowercase(Locale.ROOT)
+        return urlLower.startsWith("rtsp://")
     }
 
     private fun hasUnsupportedAudioOrVideoTrack(tracks: Tracks): Boolean {
@@ -462,7 +461,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateOsdStreamStats() {
         if (useVlc) {
-            binding.tvOsdStreamInfo.text = "HD • Otomatik Kodek"
+            binding.tvOsdStreamInfo.text = "VLC • Otomatik Kodek"
             return
         }
         val exo = exoPlayer ?: return
@@ -525,6 +524,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun setPlayerFullscreen(fullscreen: Boolean) {
         if (!isPlayerOpen && fullscreen) return
+        if (isPlayerFullscreen == fullscreen) {
+            applySystemBarsVisibility(fullscreen)
+            updateBottomChannelStripVisibilityAndSelection()
+            return
+        }
         isPlayerFullscreen = fullscreen
         requestedOrientation = if (fullscreen) {
             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -921,7 +925,7 @@ class MainActivity : AppCompatActivity() {
                     override fun onTracksChanged(tracks: Tracks) {
                         val target = currentChannel
                         if (!useVlc && target != null && vlcManager != null && hasUnsupportedAudioOrVideoTrack(tracks)) {
-                            exo.stop()
+                            stopBufferingWatchdog()
                             switchToVlcAutomatically(target)
                             return
                         }
@@ -1134,12 +1138,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startStreamInternal(streamUrl: String) {
-        stopAllPlayersCompletely()
+        if (streamUrl.isBlank()) return
         syncPlayerVisibility()
         if (useVlc && vlcManager != null) {
+            try { exoPlayer?.stop(); exoPlayer?.clearMediaItems() } catch (_: Throwable) {}
             vlcManager?.play(streamUrl)
         } else {
+            try { vlcManager?.stop() } catch (_: Throwable) {}
             exoPlayer?.apply {
+                stop()
+                clearMediaItems()
                 setMediaItem(MediaItem.fromUri(streamUrl))
                 prepare()
                 playWhenReady = true
@@ -1156,6 +1164,7 @@ class MainActivity : AppCompatActivity() {
         if (currentChannel != null && currentChannel?.streamUrl != channel.streamUrl) {
             previousChannel = currentChannel
         }
+        cancelReconnect()
         stopAllPlayersCompletely()
         useVlc = shouldPreferVlcInitially(channel)
         markEpisodeWatched(channel.streamUrl)
@@ -1163,7 +1172,6 @@ class MainActivity : AppCompatActivity() {
         currentVideoHeight = 0
         currentVideoFps = 0f
         currentVideoCodec = ""
-        cancelReconnect()
         setPlayerVisible(true)
         currentChannel = channel
         categoryRowAdapter?.setActiveStreamUrl(channel.streamUrl)
