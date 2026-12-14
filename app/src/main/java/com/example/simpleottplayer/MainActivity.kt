@@ -126,7 +126,7 @@ class MainActivity : AppCompatActivity() {
 
     private var reconnectAttempts = 0
     private val maxExoReconnectAttempts = 1
-    private val bufferingTimeoutMs = 6_000L
+    private val bufferingTimeoutMs = 8_000L
     private val osdAutoHideMs = 10_000L
     private val uiHandler = Handler(Looper.getMainLooper())
 
@@ -150,10 +150,6 @@ class MainActivity : AppCompatActivity() {
     private val reconnectRunnable = Runnable {
         val target = currentChannel ?: return@Runnable
         if (!isPlayerOpen) return@Runnable
-        if (!useVlc && reconnectAttempts >= maxExoReconnectAttempts && vlcManager != null) {
-            switchToVlcAutomatically(target)
-            return@Runnable
-        }
         reconnectAttempts += 1
         binding.tvCurrentChannel.text = "Bağlantı yenileniyor: ${target.name}"
         startStreamInternal(target.streamUrl)
@@ -162,9 +158,11 @@ class MainActivity : AppCompatActivity() {
     private val bufferingWatchdogRunnable = Runnable {
         val exo = exoPlayer ?: return@Runnable
         val target = currentChannel ?: return@Runnable
-        if (!isPlayerOpen || useVlc) return@Runnable
-        if (exo.playbackState == Player.STATE_BUFFERING) {
-            if (vlcManager != null) switchToVlcAutomatically(target) else scheduleReconnect()
+        if (!isPlayerOpen) return@Runnable
+        if (exo.playbackState == Player.STATE_BUFFERING && reconnectAttempts < maxExoReconnectAttempts) {
+            reconnectAttempts += 1
+            binding.tvCurrentChannel.text = "Yayın tekrar deneniyor: ${target.name}"
+            startStreamInternal(target.streamUrl)
         }
     }
 
@@ -216,37 +214,18 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun switchToVlcAutomatically(target: ChannelItem) {
-        if (vlcManager == null || useVlc) return
-        useVlc = true
-        reconnectAttempts = 0
-        stopBufferingWatchdog()
+        // Native VLC geçişi çökme riskini artırdığı için ExoPlayer üzerinde kalıyoruz.
+        useVlc = false
         syncPlayerVisibility()
-        updateOsdControlsState()
-        updateTimelineUi()
-        startStreamInternal(target.streamUrl)
+        binding.tvCurrentChannel.text = "Yayın açılamadı: ${target.name}"
     }
 
     private fun shouldPreferVlcInitially(channel: ChannelItem): Boolean {
-        if (vlcManager == null) return false
-        val urlLower = channel.streamUrl.lowercase(Locale.ROOT)
-        return urlLower.startsWith("rtsp://")
+        return false
     }
 
     private fun hasUnsupportedAudioOrVideoTrack(tracks: Tracks): Boolean {
-        var hasAudio = false
-        var supportedAudio = false
-        var hasVideo = false
-        var supportedVideo = false
-        for (group in tracks.groups) {
-            if (group.type == C.TRACK_TYPE_AUDIO) {
-                hasAudio = true
-                if ((0 until group.length).any { group.isTrackSupported(it) }) supportedAudio = true
-            } else if (group.type == C.TRACK_TYPE_VIDEO) {
-                hasVideo = true
-                if ((0 until group.length).any { group.isTrackSupported(it) }) supportedVideo = true
-            }
-        }
-        return (hasAudio && !supportedAudio) || (hasVideo && !supportedVideo)
+        return false
     }
 
     private fun startLocalPairingServer() {
@@ -360,7 +339,7 @@ class MainActivity : AppCompatActivity() {
     private fun updateTimelineUi() {
         val exo = exoPlayer
         val isVodOrSeries = activeTab == SectionTab.VOD || activeTab == SectionTab.SERIES
-        if (useVlc || exo == null) {
+        if (exo == null) {
             binding.tvElapsedTime.text = "00:00"
             binding.tvTotalDuration.text = if (isVodOrSeries) "00:00" else "● CANLI"
             binding.sbPlaybackPosition.isEnabled = isVodOrSeries
@@ -397,7 +376,7 @@ class MainActivity : AppCompatActivity() {
             override fun onStopTrackingTouch(seekBar: SeekBar?) {
                 isUserScrubbing = false
                 val exo = exoPlayer
-                if (!useVlc && exo != null && exo.duration > 0L && exo.duration != C.TIME_UNSET) {
+                if (exo != null && exo.duration > 0L && exo.duration != C.TIME_UNSET) {
                     val target = (((seekBar?.progress ?: 0) / 1000.0) * exo.duration).toLong()
                     exo.seekTo(target)
                 }
@@ -454,16 +433,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateOsdControlsState() {
-        val isPlayingNow = if (useVlc) isPlayerOpen else (exoPlayer?.isPlaying == true || exoPlayer?.playWhenReady == true)
+        val isPlayingNow = exoPlayer?.isPlaying == true || exoPlayer?.playWhenReady == true
         binding.btnOsdPlayPause.text = if (isPlayingNow) "⏸ Duraklat" else "▶ Oynat"
         binding.btnOsdFullscreen.text = if (isPlayerFullscreen) "🗗" else "⛶"
     }
 
     private fun updateOsdStreamStats() {
-        if (useVlc) {
-            binding.tvOsdStreamInfo.text = "VLC • Otomatik Kodek"
-            return
-        }
         val exo = exoPlayer ?: return
         val res = if (currentVideoWidth > 0 && currentVideoHeight > 0) {
             when {
@@ -600,7 +575,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun startBufferingWatchdog() {
         uiHandler.removeCallbacks(bufferingWatchdogRunnable)
-        if (!useVlc && isPlayerOpen && currentChannel != null) {
+        if (isPlayerOpen && currentChannel != null) {
             uiHandler.postDelayed(bufferingWatchdogRunnable, bufferingTimeoutMs)
         }
     }
@@ -613,16 +588,12 @@ class MainActivity : AppCompatActivity() {
         stopBufferingWatchdog()
         val target = currentChannel ?: return
         if (!isPlayerOpen) return
-        if (!useVlc && vlcManager != null) {
-            switchToVlcAutomatically(target)
-            return
-        }
-        if (reconnectAttempts >= 1) {
+        if (reconnectAttempts >= maxExoReconnectAttempts) {
             binding.tvCurrentChannel.text = "Bağlantı koptu: ${target.name}"
             return
         }
         uiHandler.removeCallbacks(reconnectRunnable)
-        uiHandler.postDelayed(reconnectRunnable, 800L)
+        uiHandler.postDelayed(reconnectRunnable, 1_000L)
     }
 
     private fun cancelReconnect() {
@@ -720,11 +691,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun syncPlayerVisibility() {
-        binding.playerView.visibility = if (useVlc) View.GONE else View.VISIBLE
-        binding.vlcVideoLayout.visibility = if (useVlc) View.VISIBLE else View.GONE
-        if (useVlc) {
-            try { vlcManager?.attachView(binding.vlcVideoLayout) } catch (_: Throwable) {}
-        }
+        useVlc = false
+        binding.playerView.visibility = View.VISIBLE
+        binding.vlcVideoLayout.visibility = View.GONE
     }
 
     private fun updateTabVisuals() {
@@ -923,12 +892,6 @@ class MainActivity : AppCompatActivity() {
                     }
 
                     override fun onTracksChanged(tracks: Tracks) {
-                        val target = currentChannel
-                        if (!useVlc && target != null && vlcManager != null && hasUnsupportedAudioOrVideoTrack(tracks)) {
-                            stopBufferingWatchdog()
-                            switchToVlcAutomatically(target)
-                            return
-                        }
                         for (group in tracks.groups) {
                             if (group.type == C.TRACK_TYPE_VIDEO && group.isSelected) {
                                 for (i in 0 until group.length) {
@@ -968,22 +931,13 @@ class MainActivity : AppCompatActivity() {
 
                     override fun onPlayerError(error: PlaybackException) {
                         stopBufferingWatchdog()
-                        val target = currentChannel
-                        if (!useVlc && target != null && vlcManager != null) {
-                            switchToVlcAutomatically(target)
-                        } else {
-                            scheduleReconnect()
-                        }
+                        scheduleReconnect()
                     }
                 })
             }
 
-        try {
-            vlcManager = VlcPlayerManager(this).also { it.attachView(binding.vlcVideoLayout) }
-        } catch (_: Throwable) {
-            vlcManager = null
-            useVlc = false
-        }
+        vlcManager = null
+        useVlc = false
     }
 
     private fun setupButtons() {
@@ -1014,7 +968,7 @@ class MainActivity : AppCompatActivity() {
         }
         binding.btnOsdPlayPause.setOnClickListener {
             resetOsdAutoHide()
-            if (useVlc) vlcManager?.pause() else exoPlayer?.let { if (it.isPlaying) it.pause() else it.play() }
+            exoPlayer?.let { if (it.isPlaying) it.pause() else it.play() }
             updateOsdControlsState()
         }
         binding.btnOsdTracks.setOnClickListener { showAudioSubtitleTrackDialog() }
@@ -1140,18 +1094,12 @@ class MainActivity : AppCompatActivity() {
     private fun startStreamInternal(streamUrl: String) {
         if (streamUrl.isBlank()) return
         syncPlayerVisibility()
-        if (useVlc && vlcManager != null) {
-            try { exoPlayer?.stop(); exoPlayer?.clearMediaItems() } catch (_: Throwable) {}
-            vlcManager?.play(streamUrl)
-        } else {
-            try { vlcManager?.stop() } catch (_: Throwable) {}
-            exoPlayer?.apply {
-                stop()
-                clearMediaItems()
-                setMediaItem(MediaItem.fromUri(streamUrl))
-                prepare()
-                playWhenReady = true
-            }
+        exoPlayer?.apply {
+            stop()
+            clearMediaItems()
+            setMediaItem(MediaItem.fromUri(streamUrl))
+            prepare()
+            playWhenReady = true
         }
     }
 
@@ -1166,7 +1114,7 @@ class MainActivity : AppCompatActivity() {
         }
         cancelReconnect()
         stopAllPlayersCompletely()
-        useVlc = shouldPreferVlcInitially(channel)
+        useVlc = false
         markEpisodeWatched(channel.streamUrl)
         currentVideoWidth = 0
         currentVideoHeight = 0
