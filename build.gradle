@@ -2,8 +2,8 @@ buildscript {
     ext.kotlin_version = '1.9.22'
     repositories {
         google()
-        mavenCentral()
         gradlePluginPortal()
+        mavenCentral()
     }
     dependencies {
         classpath 'com.android.tools.build:gradle:8.2.2'
