@@ -2,6 +2,8 @@ package com.serhat.simpleiptv
 
 import android.graphics.Color
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
@@ -36,6 +38,22 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var recyclerChannels: RecyclerView
     private var channelAdapter: BottomChannelAdapter? = null
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var errorSkipCount = 0
+    private val maxAutoSkip = 5
+
+    private val stallTimeoutRunnable = Runnable {
+        val exo = player ?: return@Runnable
+        if (exo.playbackState == Player.STATE_BUFFERING && playlistUrls.size > 1) {
+            Toast.makeText(
+                this,
+                "Yayın yanıt vermiyor, sonraki kanala geçiliyor...",
+                Toast.LENGTH_SHORT
+            ).show()
+            switchChannel(1, fromAutoSkip = true)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableFullScreen()
@@ -62,8 +80,8 @@ class PlayerActivity : AppCompatActivity() {
         val httpDataSourceFactory = DefaultHttpDataSource.Factory()
             .setUserAgent("IPTVSmartersPro")
             .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(20000)
-            .setReadTimeoutMs(30000)
+            .setConnectTimeoutMs(12000)
+            .setReadTimeoutMs(15000)
 
         player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(
@@ -74,36 +92,88 @@ class PlayerActivity : AppCompatActivity() {
                 playerView.player = exo
                 exo.playWhenReady = true
                 exo.addListener(object : Player.Listener {
-                    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                        val idx = exo.currentMediaItemIndex
-                        if (idx in playlistTitles.indices) {
-                            currentIndex = idx
-                            channelAdapter?.activeIndex = idx
-                            channelAdapter?.notifyDataSetChanged()
-                            recyclerChannels.scrollToPosition(idx)
-                            Toast.makeText(
-                                this@PlayerActivity,
-                                playlistTitles[idx],
-                                Toast.LENGTH_SHORT
-                            ).show()
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        mainHandler.removeCallbacks(stallTimeoutRunnable)
+                        when (playbackState) {
+                            Player.STATE_BUFFERING -> {
+                                mainHandler.postDelayed(stallTimeoutRunnable, 12000L)
+                            }
+                            Player.STATE_READY -> {
+                                errorSkipCount = 0
+                            }
+                            Player.STATE_ENDED -> {
+                                if (playlistUrls.size > 1) {
+                                    switchChannel(1, fromAutoSkip = true)
+                                }
+                            }
                         }
                     }
 
                     override fun onPlayerError(error: PlaybackException) {
-                        Toast.makeText(
-                            this@PlayerActivity,
-                            "Yayın açılamadı: ${error.errorCodeName}",
-                            Toast.LENGTH_SHORT
-                        ).show()
+                        mainHandler.removeCallbacks(stallTimeoutRunnable)
+                        val title = playlistTitles.getOrElse(currentIndex) { "Kanal" }
+                        if (playlistUrls.size > 1 && errorSkipCount < maxAutoSkip) {
+                            errorSkipCount++
+                            Toast.makeText(
+                                this@PlayerActivity,
+                                "$title açılamadı (${error.errorCodeName}), sonraki deneniyor...",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            mainHandler.postDelayed({
+                                switchChannel(1, fromAutoSkip = true)
+                            }, 600L)
+                        } else {
+                            errorSkipCount = 0
+                            Toast.makeText(
+                                this@PlayerActivity,
+                                "$title açılamadı (${error.errorCodeName}). Başka kanal seçin.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                            playerView.showController()
+                        }
                     }
                 })
-
-                if (playlistUrls.isNotEmpty()) {
-                    val mediaItems = playlistUrls.map { MediaItem.fromUri(it) }
-                    exo.setMediaItems(mediaItems, currentIndex.coerceIn(0, mediaItems.lastIndex), 0L)
-                    exo.prepare()
-                }
             }
+
+        if (playlistUrls.isNotEmpty()) {
+            currentIndex = currentIndex.coerceIn(0, playlistUrls.lastIndex)
+            mainHandler.postDelayed({
+                if (!isFinishing && !isDestroyed) {
+                    playChannelAt(currentIndex, resetSkipCounter = true)
+                }
+            }, 200L)
+        }
+    }
+
+    private fun switchChannel(delta: Int, fromAutoSkip: Boolean) {
+        if (playlistUrls.isEmpty()) return
+        val nextIdx = (currentIndex + delta + playlistUrls.size) % playlistUrls.size
+        playChannelAt(nextIdx, resetSkipCounter = !fromAutoSkip)
+    }
+
+    private fun playChannelAt(index: Int, resetSkipCounter: Boolean) {
+        if (playlistUrls.isEmpty()) return
+        val exo = player ?: return
+        if (resetSkipCounter) {
+            errorSkipCount = 0
+        }
+        mainHandler.removeCallbacks(stallTimeoutRunnable)
+
+        currentIndex = index.coerceIn(0, playlistUrls.lastIndex)
+        val url = playlistUrls[currentIndex]
+        val title = playlistTitles.getOrElse(currentIndex) { "Yayın" }
+
+        channelAdapter?.activeIndex = currentIndex
+        channelAdapter?.notifyDataSetChanged()
+        recyclerChannels.scrollToPosition(currentIndex)
+
+        Toast.makeText(this, title, Toast.LENGTH_SHORT).show()
+
+        exo.stop()
+        exo.clearMediaItems()
+        exo.setMediaItem(MediaItem.fromUri(url))
+        exo.prepare()
+        exo.playWhenReady = true
     }
 
     private fun setupBottomChannelList() {
@@ -114,13 +184,7 @@ class PlayerActivity : AppCompatActivity() {
             titles = playlistTitles,
             activeIndex = currentIndex,
             onSelect = { selectedIdx ->
-                currentIndex = selectedIdx
-                player?.let { exo ->
-                    exo.seekTo(selectedIdx, 0L)
-                    exo.playWhenReady = true
-                }
-                channelAdapter?.activeIndex = selectedIdx
-                channelAdapter?.notifyDataSetChanged()
+                playChannelAt(selectedIdx, resetSkipCounter = true)
             }
         )
         recyclerChannels.adapter = channelAdapter
@@ -158,12 +222,12 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         when (keyCode) {
-            KeyEvent.KEYCODE_CHANNEL_UP -> {
-                player?.seekToNextMediaItem()
+            KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                switchChannel(1, fromAutoSkip = false)
                 return true
             }
-            KeyEvent.KEYCODE_CHANNEL_DOWN -> {
-                player?.seekToPreviousMediaItem()
+            KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                switchChannel(-1, fromAutoSkip = false)
                 return true
             }
         }
@@ -171,6 +235,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
         player?.release()
         player = null
         super.onDestroy()
