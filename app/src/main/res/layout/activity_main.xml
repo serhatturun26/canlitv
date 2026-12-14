@@ -44,6 +44,17 @@
             android:textSize="13sp" />
     </LinearLayout>
 
+    <!-- Ana menüdeki 3 kartı dikey ve yatayda ortalayan alan -->
+    <LinearLayout
+        android:id="@+id/layoutCenteredMenu"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:padding="24dp"
+        android:visibility="gone" />
+
+    <!-- Kanal / Film / Dizi / Sezon / Bölüm listeleri için ızgara -->
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/recyclerGrid"
         android:layout_width="match_parent"
