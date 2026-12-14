@@ -42,6 +42,7 @@ class PlayerActivity : AppCompatActivity() {
         setContentView(R.layout.activity_player)
 
         playerView = findViewById(R.id.playerView)
+        playerView.controllerShowTimeoutMs = 4000
         recyclerChannels = findViewById(R.id.recyclerPlayerChannels)
 
         val fallbackUrl = intent.getStringExtra("STREAM_URL") ?: ""
@@ -53,7 +54,6 @@ class PlayerActivity : AppCompatActivity() {
 
         setupBottomChannelList()
 
-        // Kontroller açılınca alt kanal şeridini göster, kapanınca gizle
         playerView.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visibility ->
             recyclerChannels.visibility =
                 if (visibility == View.VISIBLE && playlistTitles.size > 1) View.VISIBLE else View.GONE
