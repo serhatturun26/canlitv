@@ -18,20 +18,38 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
+      - name: Gradle Onbellegi
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
       - name: Gradle Wrapper Olustur
         run: |
-          gradle wrapper --gradle-version 8.5
-          chmod +x gradlew
+          for attempt in 1 2 3; do
+            if gradle wrapper --gradle-version 8.5; then
+              chmod +x gradlew
+              exit 0
+            fi
+            echo "Wrapper olusturulurken gecici hata (deneme $attempt), bekleniyor..."
+            sleep $((attempt * 15))
+          done
+          exit 1
 
-      - name: APK Derle (429 Retry ile)
+      - name: APK Derle (Cache + Retry ile)
         run: |
           for attempt in 1 2 3 4 5; do
             echo "Derleme denemesi: $attempt"
-            if ./gradlew assembleDebug --refresh-dependencies; then
+            if ./gradlew assembleDebug --build-cache; then
               exit 0
             fi
-            echo "429 veya gecici ag hatasi, 25 saniye bekleniyor..."
-            sleep 25
+            wait_sec=$((attempt * 20))
+            echo "429 veya gecici ag hatasi, $wait_sec saniye bekleniyor..."
+            sleep "$wait_sec"
           done
           exit 1
 
