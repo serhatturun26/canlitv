@@ -64,6 +64,10 @@ class MainActivity : AppCompatActivity() {
 
         recyclerGrid.layoutManager = GridLayoutManager(this, 6)
 
+        findViewById<Button>(R.id.btnBack).setOnClickListener {
+            navigateBack()
+        }
+
         findViewById<Button>(R.id.btnRefreshList).setOnClickListener {
             val cat = currentCategoryType ?: "live"
             loadCategory(cat, forceRefresh = true)
@@ -512,6 +516,15 @@ class MainActivity : AppCompatActivity() {
         items.clear()
         items.addAll(list)
         recyclerGrid.adapter = GridAdapter(items, client) { handleItemClick(it) }
+    }
+
+    private fun navigateBack() {
+        when (navLevel) {
+            NavLevel.EPISODES_LIST -> loadSeriesSeasons(activeSeriesId, activeSeriesTitle, activeSeriesCover)
+            NavLevel.SEASONS_LIST -> loadCategory("series", forceRefresh = false)
+            NavLevel.ITEMS_LIST -> loadMainMenu()
+            NavLevel.MAIN_MENU -> finish()
+        }
     }
 
     @Deprecated("Deprecated in Java")
