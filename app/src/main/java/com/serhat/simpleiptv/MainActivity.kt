@@ -79,8 +79,9 @@ class MainActivity : AppCompatActivity() {
                     .putString("m3u_url", m3uUrl)
             }
             editor.apply()
+            tvHeaderTitle.text = "IPTV Yöneticisi + (Veri alındı, çekiliyor...)"
             Toast.makeText(this, "Telefondan liste alındı! Güncelleniyor...", Toast.LENGTH_SHORT).show()
-            syncAllListsOnStartup()
+            syncAllListsOnStartup(forceStart = true)
         }
 
         findViewById<Button>(R.id.btnBack).setOnClickListener {
@@ -97,7 +98,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         loadMainMenu()
-        syncAllListsOnStartup()
+        syncAllListsOnStartup(forceStart = false)
     }
 
     override fun onDestroy() {
@@ -129,13 +130,14 @@ class MainActivity : AppCompatActivity() {
             )
     }
 
-    private fun syncAllListsOnStartup() {
+    private fun syncAllListsOnStartup(forceStart: Boolean = false) {
         val prefs = getSharedPreferences("iptv", Context.MODE_PRIVATE)
         val mode = prefs.getString("mode", "") ?: ""
-        if (mode.isEmpty() || isStartupSyncRunning) return
+        if (mode.isEmpty()) return
+        if (isStartupSyncRunning && !forceStart) return
 
         isStartupSyncRunning = true
-        Toast.makeText(this, "Listeler sunucudan çekiliyor...", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Listeler çekiliyor...", Toast.LENGTH_SHORT).show()
 
         lifecycleScope.launch(Dispatchers.IO) {
             try {
@@ -151,11 +153,9 @@ class MainActivity : AppCompatActivity() {
 
                     withContext(Dispatchers.Main) {
                         isStartupSyncRunning = false
-                        Toast.makeText(
-                            this@MainActivity,
-                            "Hazır -> Canlı: ${liveList.size}, Film: ${vodList.size}, Dizi: ${seriesList.size}",
-                            Toast.LENGTH_LONG
-                        ).show()
+                        val msg = "Canlı:${liveList.size} | Film:${vodList.size} | Dizi:${seriesList.size}"
+                        tvHeaderTitle.text = "IPTV Yöneticisi + ($msg)"
+                        Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
                     }
                 } else if (mode == "m3u") {
                     val liveList = fetchCategoryFromServer("live", prefs)
@@ -163,11 +163,9 @@ class MainActivity : AppCompatActivity() {
 
                     withContext(Dispatchers.Main) {
                         isStartupSyncRunning = false
-                        Toast.makeText(
-                            this@MainActivity,
-                            "M3U Hazır -> Kanal: ${liveList.size}",
-                            Toast.LENGTH_LONG
-                        ).show()
+                        val msg = "M3U Kanal: ${liveList.size}"
+                        tvHeaderTitle.text = "IPTV Yöneticisi + ($msg)"
+                        Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
                     }
                 } else {
                     withContext(Dispatchers.Main) {
@@ -177,11 +175,9 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
                     isStartupSyncRunning = false
-                    Toast.makeText(
-                        this@MainActivity,
-                        "Liste çekme hatası: ${e.message ?: "Bilinmeyen hata"}",
-                        Toast.LENGTH_LONG
-                    ).show()
+                    val err = e.message ?: e.javaClass.simpleName
+                    tvHeaderTitle.text = "Hata: $err"
+                    Toast.makeText(this@MainActivity, "Hata: $err", Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -433,7 +429,7 @@ class MainActivity : AppCompatActivity() {
                     .putString("user", etUser.text.toString().trim())
                     .putString("pass", etPass.text.toString().trim())
                     .apply()
-                syncAllListsOnStartup()
+                syncAllListsOnStartup(forceStart = true)
             }
             .setNegativeButton("İptal", null)
             .show()
@@ -449,7 +445,7 @@ class MainActivity : AppCompatActivity() {
                     .putString("mode", "m3u")
                     .putString("m3u_url", etUrl.text.toString().trim())
                     .apply()
-                syncAllListsOnStartup()
+                syncAllListsOnStartup(forceStart = true)
             }
             .setNegativeButton("İptal", null)
             .show()
