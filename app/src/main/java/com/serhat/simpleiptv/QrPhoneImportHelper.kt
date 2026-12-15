@@ -1,10 +1,8 @@
 package com.serhat.simpleiptv
 
 import android.app.AlertDialog
-import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
-import android.net.URLDecoder
 import android.view.Gravity
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -23,6 +21,7 @@ import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.URLDecoder
 
 class QrPhoneImportHelper(
     private val activity: AppCompatActivity,
@@ -321,8 +320,8 @@ class QrPhoneImportHelper(
     }
 
     /**
-     * Harici kütüphane olmadan sabit boyutlu, tarayıcıların okumasını kolaylaştıracak
-     * hizalama kareli (finder pattern) deterministik matris Bitmap üretir.
+     * Harici kütüphane olmadan sabit boyutlu, hizalama kareli
+     * deterministik matris Bitmap üretir.
      */
     private fun generateQrLikeMatrixBitmap(content: String, sizePx: Int): Bitmap {
         val gridSize = 29
