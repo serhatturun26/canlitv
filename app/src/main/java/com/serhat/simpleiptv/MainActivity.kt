@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -767,6 +768,19 @@ class MainActivity : AppCompatActivity() {
             holder.title.text = item.title
             holder.sub.text = item.subtitle
             PosterLoader.load(this@MainActivity, holder.icon, item.posterUrl, item.iconRes, httpClient)
+
+            holder.itemView.setOnFocusChangeListener { v, hasFocus ->
+                if (hasFocus) {
+                    v.scaleX = 1.06f
+                    v.scaleY = 1.06f
+                    holder.title.setTextColor(Color.parseColor("#B8860B"))
+                } else {
+                    v.scaleX = 1.0f
+                    v.scaleY = 1.0f
+                    holder.title.setTextColor(Color.parseColor("#1C1E21"))
+                }
+            }
+
             holder.itemView.setOnClickListener { onClick(item) }
         }
 
