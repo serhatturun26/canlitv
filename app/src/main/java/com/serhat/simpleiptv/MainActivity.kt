@@ -52,6 +52,7 @@ class MainActivity : AppCompatActivity() {
     private var activeSeriesTitle: String = ""
     private var activeSeriesCover: String = ""
     private var seasonsCache: JSONObject? = null
+    private var isStartupSyncRunning = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -78,6 +79,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         loadMainMenu()
+        syncAllListsOnStartup()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -101,6 +103,43 @@ class MainActivity : AppCompatActivity() {
                 or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                 or View.SYSTEM_UI_FLAG_FULLSCREEN
             )
+    }
+
+    private fun syncAllListsOnStartup() {
+        val prefs = getSharedPreferences("iptv", Context.MODE_PRIVATE)
+        val mode = prefs.getString("mode", "") ?: ""
+        if (mode.isEmpty() || isStartupSyncRunning) return
+
+        isStartupSyncRunning = true
+        clearCacheFiles()
+        Toast.makeText(this, "Listeler güncelleniyor...", Toast.LENGTH_SHORT).show()
+
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                if (mode == "xtream") {
+                    val liveList = fetchCategoryFromServer("live", prefs)
+                    saveItemsToCache("live", liveList)
+
+                    val vodList = fetchCategoryFromServer("vod", prefs)
+                    saveItemsToCache("vod", vodList)
+
+                    val seriesList = fetchCategoryFromServer("series", prefs)
+                    saveItemsToCache("series", seriesList)
+                } else if (mode == "m3u") {
+                    val liveList = fetchCategoryFromServer("live", prefs)
+                    saveItemsToCache("live", liveList)
+                }
+
+                withContext(Dispatchers.Main) {
+                    isStartupSyncRunning = false
+                    Toast.makeText(this@MainActivity, "Listeler hazır", Toast.LENGTH_SHORT).show()
+                }
+            } catch (_: Exception) {
+                withContext(Dispatchers.Main) {
+                    isStartupSyncRunning = false
+                }
+            }
+        }
     }
 
     private fun loadMainMenu() {
@@ -314,14 +353,13 @@ class MainActivity : AppCompatActivity() {
             .setTitle("Xtream Codes Girişi")
             .setView(layout)
             .setPositiveButton("Kaydet") { _, _ ->
-                clearCacheFiles()
                 getSharedPreferences("iptv", Context.MODE_PRIVATE).edit()
                     .putString("mode", "xtream")
                     .putString("host", etHost.text.toString().trim().removeSuffix("/"))
                     .putString("user", etUser.text.toString().trim())
                     .putString("pass", etPass.text.toString().trim())
                     .apply()
-                Toast.makeText(this, "Xtream kaydedildi! Canlı TV / Film / Dizi seçin.", Toast.LENGTH_SHORT).show()
+                syncAllListsOnStartup()
             }
             .setNegativeButton("İptal", null)
             .show()
@@ -333,12 +371,11 @@ class MainActivity : AppCompatActivity() {
             .setTitle("M3U8 Linki Yapıştır")
             .setView(etUrl)
             .setPositiveButton("Kaydet") { _, _ ->
-                clearCacheFiles()
                 getSharedPreferences("iptv", Context.MODE_PRIVATE).edit()
                     .putString("mode", "m3u")
                     .putString("m3u_url", etUrl.text.toString().trim())
                     .apply()
-                Toast.makeText(this, "M3U kaydedildi! Canlı TV'ye tıklayın.", Toast.LENGTH_SHORT).show()
+                syncAllListsOnStartup()
             }
             .setNegativeButton("İptal", null)
             .show()
@@ -360,6 +397,99 @@ class MainActivity : AppCompatActivity() {
         return if (parts.isEmpty()) fallback else parts.joinToString(" • ")
     }
 
+    private fun fetchCategoryFromServer(type: String, prefs: android.content.SharedPreferences): List<GridItem> {
+        val mode = prefs.getString("mode", "") ?: ""
+        val loaded = mutableListOf<GridItem>()
+
+        if (mode == "xtream") {
+            val host = prefs.getString("host", "") ?: ""
+            val user = prefs.getString("user", "") ?: ""
+            val pass = prefs.getString("pass", "") ?: ""
+            val action = when (type) {
+                "live" -> "get_live_streams"
+                "vod" -> "get_vod_streams"
+                else -> "get_series"
+            }
+            val apiUrl = "$host/player_api.php?username=$user&password=$pass&action=$action"
+            val body = client.newCall(Request.Builder().url(apiUrl).build()).execute().body?.string() ?: "[]"
+            val jsonArr = JSONArray(body)
+
+            for (i in 0 until jsonArr.length()) {
+                val obj = jsonArr.getJSONObject(i)
+                if (type == "series") {
+                    val seriesId = obj.optString("series_id")
+                    val name = obj.optString("name", "Dizi ${i + 1}")
+                    val cover = obj.optString("cover").ifBlank { obj.optString("stream_icon") }
+                    val sub = formatMetaSubtitle(obj, "Dizi")
+                    val plot = obj.optString("plot").trim()
+                    val genre = obj.optString("genre").trim()
+                    val info = listOf(sub, genre, plot).filter { it.isNotBlank() }.joinToString("\n")
+                    loaded.add(
+                        GridItem(
+                            id = seriesId,
+                            title = name,
+                            subtitle = sub,
+                            iconRes = android.R.drawable.ic_menu_sort_by_size,
+                            type = ItemType.SERIES_ITEM,
+                            seriesId = seriesId,
+                            posterUrl = cover,
+                            infoText = info
+                        )
+                    )
+                } else {
+                    val name = obj.optString("name", "Kanal ${i + 1}")
+                    val streamId = obj.optString("stream_id")
+                    val ext = obj.optString("container_extension", "m3u8")
+                    val poster = obj.optString("stream_icon").ifBlank { obj.optString("cover") }
+                    val sub = if (type == "live") "Canlı" else formatMetaSubtitle(obj, "Film")
+                    val plot = obj.optString("plot").trim()
+                    val playUrl = if (type == "live") "$host/live/$user/$pass/$streamId.m3u8"
+                    else "$host/movie/$user/$pass/$streamId.$ext"
+
+                    loaded.add(
+                        GridItem(
+                            id = streamId,
+                            title = name,
+                            subtitle = sub,
+                            iconRes = android.R.drawable.ic_media_play,
+                            type = ItemType.CHANNEL,
+                            streamUrl = playUrl,
+                            posterUrl = poster,
+                            infoText = listOf(sub, plot).filter { it.isNotBlank() }.joinToString("\n\n")
+                        )
+                    )
+                }
+            }
+        } else if (mode == "m3u") {
+            val m3uUrl = prefs.getString("m3u_url", "") ?: ""
+            val body = client.newCall(Request.Builder().url(m3uUrl).build()).execute().body?.string() ?: ""
+            val lines = body.lines()
+            var currentName = "Kanal"
+            var currentLogo = ""
+            for (line in lines) {
+                if (line.startsWith("#EXTINF:")) {
+                    currentName = line.substringAfterLast(",").trim().ifEmpty { "Kanal" }
+                    currentLogo = extractM3uLogo(line)
+                } else if (line.startsWith("http")) {
+                    loaded.add(
+                        GridItem(
+                            id = loaded.size.toString(),
+                            title = currentName,
+                            subtitle = "M3U8",
+                            iconRes = android.R.drawable.ic_media_play,
+                            type = ItemType.CHANNEL,
+                            streamUrl = line.trim(),
+                            posterUrl = currentLogo
+                        )
+                    )
+                    currentLogo = ""
+                }
+            }
+        }
+
+        return loaded
+    }
+
     private fun loadCategory(type: String, forceRefresh: Boolean) {
         currentCategoryType = type
         val prefs = getSharedPreferences("iptv", Context.MODE_PRIVATE)
@@ -378,97 +508,11 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        Toast.makeText(this, "Tüm liste sunucudan çekiliyor...", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Liste sunucudan çekiliyor...", Toast.LENGTH_SHORT).show()
 
         lifecycleScope.launch(Dispatchers.IO) {
             try {
-                val loaded = mutableListOf<GridItem>()
-                if (mode == "xtream") {
-                    val host = prefs.getString("host", "") ?: ""
-                    val user = prefs.getString("user", "") ?: ""
-                    val pass = prefs.getString("pass", "") ?: ""
-                    val action = when (type) {
-                        "live" -> "get_live_streams"
-                        "vod" -> "get_vod_streams"
-                        else -> "get_series"
-                    }
-                    val apiUrl = "$host/player_api.php?username=$user&password=$pass&action=$action"
-                    val body = client.newCall(Request.Builder().url(apiUrl).build()).execute().body?.string() ?: "[]"
-                    val jsonArr = JSONArray(body)
-
-                    for (i in 0 until jsonArr.length()) {
-                        val obj = jsonArr.getJSONObject(i)
-                        if (type == "series") {
-                            val seriesId = obj.optString("series_id")
-                            val name = obj.optString("name", "Dizi ${i + 1}")
-                            val cover = obj.optString("cover").ifBlank { obj.optString("stream_icon") }
-                            val sub = formatMetaSubtitle(obj, "Dizi")
-                            val plot = obj.optString("plot").trim()
-                            val genre = obj.optString("genre").trim()
-                            val info = listOf(sub, genre, plot).filter { it.isNotBlank() }.joinToString("\n")
-                            loaded.add(
-                                GridItem(
-                                    id = seriesId,
-                                    title = name,
-                                    subtitle = sub,
-                                    iconRes = android.R.drawable.ic_menu_sort_by_size,
-                                    type = ItemType.SERIES_ITEM,
-                                    seriesId = seriesId,
-                                    posterUrl = cover,
-                                    infoText = info
-                                )
-                            )
-                        } else {
-                            val name = obj.optString("name", "Kanal ${i + 1}")
-                            val streamId = obj.optString("stream_id")
-                            val ext = obj.optString("container_extension", "m3u8")
-                            val poster = obj.optString("stream_icon").ifBlank { obj.optString("cover") }
-                            val sub = if (type == "live") "Canlı" else formatMetaSubtitle(obj, "Film")
-                            val plot = obj.optString("plot").trim()
-                            val playUrl = if (type == "live") "$host/live/$user/$pass/$streamId.m3u8"
-                            else "$host/movie/$user/$pass/$streamId.$ext"
-
-                            loaded.add(
-                                GridItem(
-                                    id = streamId,
-                                    title = name,
-                                    subtitle = sub,
-                                    iconRes = android.R.drawable.ic_media_play,
-                                    type = ItemType.CHANNEL,
-                                    streamUrl = playUrl,
-                                    posterUrl = poster,
-                                    infoText = listOf(sub, plot).filter { it.isNotBlank() }.joinToString("\n\n")
-                                )
-                            )
-                        }
-                    }
-                } else if (mode == "m3u") {
-                    val m3uUrl = prefs.getString("m3u_url", "") ?: ""
-                    val body = client.newCall(Request.Builder().url(m3uUrl).build()).execute().body?.string() ?: ""
-                    val lines = body.lines()
-                    var currentName = "Kanal"
-                    var currentLogo = ""
-                    for (line in lines) {
-                        if (line.startsWith("#EXTINF:")) {
-                            currentName = line.substringAfterLast(",").trim().ifEmpty { "Kanal" }
-                            currentLogo = extractM3uLogo(line)
-                        } else if (line.startsWith("http")) {
-                            loaded.add(
-                                GridItem(
-                                    id = loaded.size.toString(),
-                                    title = currentName,
-                                    subtitle = "M3U8",
-                                    iconRes = android.R.drawable.ic_media_play,
-                                    type = ItemType.CHANNEL,
-                                    streamUrl = line.trim(),
-                                    posterUrl = currentLogo
-                                )
-                            )
-                            currentLogo = ""
-                        }
-                    }
-                }
-
+                val loaded = fetchCategoryFromServer(type, prefs)
                 saveItemsToCache(type, loaded)
 
                 withContext(Dispatchers.Main) {
