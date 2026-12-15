@@ -9,6 +9,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -35,6 +36,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private var player: ExoPlayer? = null
     private lateinit var playerView: PlayerView
+    private lateinit var btnPlayerBack: Button
     private lateinit var recyclerChannels: RecyclerView
     private var channelAdapter: BottomChannelAdapter? = null
 
@@ -61,7 +63,12 @@ class PlayerActivity : AppCompatActivity() {
 
         playerView = findViewById(R.id.playerView)
         playerView.controllerShowTimeoutMs = 4000
+        btnPlayerBack = findViewById(R.id.btnPlayerBack)
         recyclerChannels = findViewById(R.id.recyclerPlayerChannels)
+
+        btnPlayerBack.setOnClickListener {
+            finish()
+        }
 
         val fallbackUrl = intent.getStringExtra("STREAM_URL") ?: ""
         if (playlistUrls.isEmpty() && fallbackUrl.isNotEmpty()) {
@@ -73,8 +80,10 @@ class PlayerActivity : AppCompatActivity() {
         setupBottomChannelList()
 
         playerView.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visibility ->
+            val showOverlay = visibility == View.VISIBLE
+            btnPlayerBack.visibility = if (showOverlay) View.VISIBLE else View.GONE
             recyclerChannels.visibility =
-                if (visibility == View.VISIBLE && playlistTitles.size > 1) View.VISIBLE else View.GONE
+                if (showOverlay && playlistTitles.size > 1) View.VISIBLE else View.GONE
         })
 
         val httpDataSourceFactory = DefaultHttpDataSource.Factory()
@@ -222,11 +231,11 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         when (keyCode) {
-            KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_MEDIA_NEXT -> {
+            KeyEvent.KEYCODE_CHANNEL_UP -> {
                 switchChannel(1, fromAutoSkip = false)
                 return true
             }
-            KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+            KeyEvent.KEYCODE_CHANNEL_DOWN -> {
                 switchChannel(-1, fromAutoSkip = false)
                 return true
             }
