@@ -540,7 +540,7 @@ class MainActivity : AppCompatActivity() {
         ) {
             imageView.tag = url
             imageView.setImageResource(fallbackRes)
-            imageView.scaleType = ImageView.ScaleType.fitCenter
+            imageView.scaleType = ImageView.ScaleType.FIT_CENTER
 
             val trimmed = url.trim()
             if (trimmed.isEmpty() || (!trimmed.startsWith("http://") && !trimmed.startsWith("https://"))) {
@@ -549,7 +549,7 @@ class MainActivity : AppCompatActivity() {
 
             memoryCache[trimmed]?.let { cachedBmp ->
                 imageView.setImageBitmap(cachedBmp)
-                imageView.scaleType = ImageView.ScaleType.centerCrop
+                imageView.scaleType = ImageView.ScaleType.CENTER_CROP
                 return
             }
 
@@ -567,7 +567,7 @@ class MainActivity : AppCompatActivity() {
                         withContext(Dispatchers.Main) {
                             if (imageView.tag == url) {
                                 imageView.setImageBitmap(bmp)
-                                imageView.scaleType = ImageView.ScaleType.centerCrop
+                                imageView.scaleType = ImageView.ScaleType.CENTER_CROP
                             }
                         }
                     }
