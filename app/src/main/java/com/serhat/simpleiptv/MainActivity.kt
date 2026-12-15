@@ -70,17 +70,20 @@ class MainActivity : AppCompatActivity() {
         qrPhoneImportHelper = QrPhoneImportHelper(this, lifecycleScope) { mode, host, user, pass, m3uUrl ->
             val editor = getSharedPreferences("iptv", Context.MODE_PRIVATE).edit()
             if (mode == "xtream") {
-                editor.putString("mode", "xtream")
+                editor.clear()
+                    .putString("mode", "xtream")
                     .putString("host", host)
                     .putString("user", user)
                     .putString("pass", pass)
             } else if (mode == "m3u") {
-                editor.putString("mode", "m3u")
+                editor.clear()
+                    .putString("mode", "m3u")
                     .putString("m3u_url", m3uUrl)
             }
-            editor.apply()
-            tvHeaderTitle.text = "IPTV Yöneticisi + (Veri alındı, çekiliyor...)"
-            Toast.makeText(this, "Telefondan liste alındı! Güncelleniyor...", Toast.LENGTH_SHORT).show()
+            editor.commit()
+            clearAllCacheFiles()
+            tvHeaderTitle.text = "IPTV Yöneticisi + (Veri alındı, listeler çekiliyor...)"
+            Toast.makeText(this, "Telefondan liste alındı! Çekiliyor...", Toast.LENGTH_SHORT).show()
             syncAllListsOnStartup(forceStart = true)
         }
 
@@ -128,6 +131,13 @@ class MainActivity : AppCompatActivity() {
                 or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                 or View.SYSTEM_UI_FLAG_FULLSCREEN
             )
+    }
+
+    private fun clearAllCacheFiles() {
+        listOf("live", "vod", "series").forEach { type ->
+            val f = File(cacheDir, "channels_$type.json")
+            if (f.exists()) f.delete()
+        }
     }
 
     private fun syncAllListsOnStartup(forceStart: Boolean = false) {
@@ -424,11 +434,13 @@ class MainActivity : AppCompatActivity() {
             .setView(layout)
             .setPositiveButton("Kaydet") { _, _ ->
                 getSharedPreferences("iptv", Context.MODE_PRIVATE).edit()
+                    .clear()
                     .putString("mode", "xtream")
                     .putString("host", etHost.text.toString().trim().removeSuffix("/"))
                     .putString("user", etUser.text.toString().trim())
                     .putString("pass", etPass.text.toString().trim())
-                    .apply()
+                    .commit()
+                clearAllCacheFiles()
                 syncAllListsOnStartup(forceStart = true)
             }
             .setNegativeButton("İptal", null)
@@ -442,9 +454,11 @@ class MainActivity : AppCompatActivity() {
             .setView(etUrl)
             .setPositiveButton("Kaydet") { _, _ ->
                 getSharedPreferences("iptv", Context.MODE_PRIVATE).edit()
+                    .clear()
                     .putString("mode", "m3u")
                     .putString("m3u_url", etUrl.text.toString().trim())
-                    .apply()
+                    .commit()
+                clearAllCacheFiles()
                 syncAllListsOnStartup(forceStart = true)
             }
             .setNegativeButton("İptal", null)
