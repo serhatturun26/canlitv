@@ -118,6 +118,7 @@ class MainActivity : AppCompatActivity() {
         controller.hide(WindowInsetsCompat.Type.systemBars())
         controller.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = (
             View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
                 or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
@@ -134,7 +135,6 @@ class MainActivity : AppCompatActivity() {
         if (mode.isEmpty() || isStartupSyncRunning) return
 
         isStartupSyncRunning = true
-        clearCacheFiles()
         Toast.makeText(this, "Listeler güncelleniyor...", Toast.LENGTH_SHORT).show()
 
         lifecycleScope.launch(Dispatchers.IO) {
@@ -162,6 +162,24 @@ class MainActivity : AppCompatActivity() {
                     isStartupSyncRunning = false
                 }
             }
+        }
+    }
+
+    private fun applyFocusVisual(view: View, titleTv: TextView, subTv: TextView, hasFocus: Boolean) {
+        if (hasFocus) {
+            view.setBackgroundColor(Color.parseColor("#FFD700"))
+            view.scaleX = 1.08f
+            view.scaleY = 1.08f
+            view.translationZ = 12f
+            titleTv.setTextColor(Color.parseColor("#111111"))
+            subTv.setTextColor(Color.parseColor("#3E2723"))
+        } else {
+            view.setBackgroundResource(R.drawable.card_selector)
+            view.scaleX = 1.0f
+            view.scaleY = 1.0f
+            view.translationZ = 2f
+            titleTv.setTextColor(Color.parseColor("#FFFFFF"))
+            subTv.setTextColor(Color.parseColor("#CFD8DC"))
         }
     }
 
@@ -193,10 +211,19 @@ class MainActivity : AppCompatActivity() {
             lp.setMargins(marginPx, marginPx, marginPx, marginPx)
             cardView.layoutParams = lp
 
-            cardView.findViewById<ImageView>(R.id.ivIcon).setImageResource(menuItem.iconRes)
-            cardView.findViewById<TextView>(R.id.tvTitle).text = menuItem.title
-            cardView.findViewById<TextView>(R.id.tvSubtitle).text = menuItem.subtitle
+            cardView.isFocusable = true
+            cardView.isFocusableInTouchMode = true
+            cardView.setBackgroundResource(R.drawable.card_selector)
 
+            val titleTv = cardView.findViewById<TextView>(R.id.tvTitle)
+            val subTv = cardView.findViewById<TextView>(R.id.tvSubtitle)
+            cardView.findViewById<ImageView>(R.id.ivIcon).setImageResource(menuItem.iconRes)
+            titleTv.text = menuItem.title
+            subTv.text = menuItem.subtitle
+
+            cardView.setOnFocusChangeListener { v, hasFocus ->
+                applyFocusVisual(v, titleTv, subTv, hasFocus)
+            }
             cardView.setOnClickListener { handleItemClick(menuItem) }
             layoutCenteredMenu.addView(cardView)
 
@@ -296,14 +323,8 @@ class MainActivity : AppCompatActivity() {
         startActivity(intent)
     }
 
-    private fun clearCacheFiles() {
-        listOf("channels_live.json", "channels_vod.json", "channels_series.json").forEach {
-            File(cacheDir, it).delete()
-        }
-        PosterLoader.clearMemoryCache()
-    }
-
     private fun saveItemsToCache(type: String, list: List<GridItem>) {
+        if (list.isEmpty()) return
         val arr = JSONArray()
         for (item in list) {
             val obj = JSONObject()
@@ -442,11 +463,13 @@ class MainActivity : AppCompatActivity() {
                 else -> "get_series"
             }
             val apiUrl = "$host/player_api.php?username=$user&password=$pass&action=$action"
-            val body = client.newCall(Request.Builder().url(apiUrl).build()).execute().body?.string() ?: "[]"
-            val jsonArr = JSONArray(body)
+            val body = client.newCall(Request.Builder().url(apiUrl).build()).execute().body?.string().orEmpty()
+            val trimmed = body.trim()
+            if (!trimmed.startsWith("[")) return emptyList()
+            val jsonArr = JSONArray(trimmed)
 
             for (i in 0 until jsonArr.length()) {
-                val obj = jsonArr.getJSONObject(i)
+                val obj = jsonArr.optJSONObject(i) ?: continue
                 if (type == "series") {
                     val seriesId = obj.optString("series_id")
                     val name = obj.optString("name", "Dizi ${i + 1}")
@@ -493,7 +516,7 @@ class MainActivity : AppCompatActivity() {
             }
         } else if (mode == "m3u") {
             val m3uUrl = prefs.getString("m3u_url", "") ?: ""
-            val body = client.newCall(Request.Builder().url(m3uUrl).build()).execute().body?.string() ?: ""
+            val body = client.newCall(Request.Builder().url(m3uUrl).build()).execute().body?.string().orEmpty()
             val lines = body.lines()
             var currentName = "Kanal"
             var currentLogo = ""
@@ -702,6 +725,9 @@ class MainActivity : AppCompatActivity() {
         items.clear()
         items.addAll(list)
         recyclerGrid.adapter = GridAdapter(items, client) { handleItemClick(it) }
+        recyclerGrid.post {
+            recyclerGrid.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus()
+        }
     }
 
     private fun navigateBack() {
@@ -719,16 +745,12 @@ class MainActivity : AppCompatActivity() {
             NavLevel.EPISODES_LIST -> loadSeriesSeasons(activeSeriesId, activeSeriesTitle, activeSeriesCover, "")
             NavLevel.SEASONS_LIST -> loadCategory("series", forceRefresh = false)
             NavLevel.ITEMS_LIST -> loadMainMenu()
-            NavLevel.MAIN_MENU -> super.onBackPressed()
+            NavLevel.MAIN_MENU -> @Suppress("DEPRECATION") super.onBackPressed()
         }
     }
 
     private object PosterLoader {
         private val memoryCache = ConcurrentHashMap<String, Bitmap>()
-
-        fun clearMemoryCache() {
-            memoryCache.clear()
-        }
 
         fun load(
             owner: AppCompatActivity,
@@ -747,8 +769,10 @@ class MainActivity : AppCompatActivity() {
             }
 
             memoryCache[trimmed]?.let { cachedBmp ->
-                imageView.setImageBitmap(cachedBmp)
-                imageView.scaleType = ImageView.ScaleType.CENTER_CROP
+                if (!cachedBmp.isRecycled) {
+                    imageView.setImageBitmap(cachedBmp)
+                    imageView.scaleType = ImageView.ScaleType.CENTER_CROP
+                }
                 return
             }
 
@@ -762,9 +786,11 @@ class MainActivity : AppCompatActivity() {
                             inSampleSize = 2
                         }
                         val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return@launch
-                        memoryCache[trimmed] = bmp
+                        if (memoryCache.size < 400) {
+                            memoryCache[trimmed] = bmp
+                        }
                         withContext(Dispatchers.Main) {
-                            if (imageView.tag == url) {
+                            if (imageView.tag == url && !bmp.isRecycled) {
                                 imageView.setImageBitmap(bmp)
                                 imageView.scaleType = ImageView.ScaleType.CENTER_CROP
                             }
@@ -799,20 +825,10 @@ class MainActivity : AppCompatActivity() {
             holder.sub.text = item.subtitle
             PosterLoader.load(this@MainActivity, holder.icon, item.posterUrl, item.iconRes, httpClient)
 
+            applyFocusVisual(holder.itemView, holder.title, holder.sub, holder.itemView.hasFocus())
+
             holder.itemView.setOnFocusChangeListener { v, hasFocus ->
-                if (hasFocus) {
-                    v.scaleX = 1.07f
-                    v.scaleY = 1.07f
-                    v.translationZ = 8f
-                    holder.title.setTextColor(Color.parseColor("#111111"))
-                    holder.sub.setTextColor(Color.parseColor("#3E2723"))
-                } else {
-                    v.scaleX = 1.0f
-                    v.scaleY = 1.0f
-                    v.translationZ = 0f
-                    holder.title.setTextColor(Color.parseColor("#1C1E21"))
-                    holder.sub.setTextColor(Color.parseColor("#455A64"))
-                }
+                applyFocusVisual(v, holder.title, holder.sub, hasFocus)
             }
 
             holder.itemView.setOnClickListener { onClick(item) }
