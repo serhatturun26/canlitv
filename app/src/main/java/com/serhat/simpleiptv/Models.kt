@@ -8,7 +8,8 @@ data class GridItem(
     val type: ItemType,
     val streamUrl: String = "",
     val seriesId: String = "",
-    val seasonNum: String = ""
+    val seasonNum: String = "",
+    val posterUrl: String = ""
 )
 
 enum class ItemType {
