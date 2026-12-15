@@ -32,6 +32,7 @@ class QrPhoneImportHelper(
     private var serverSocket: ServerSocket? = null
     private var serverJob: Job? = null
     private var dialog: AlertDialog? = null
+    private var tvStatus: TextView? = null
 
     fun startImportDialog() {
         stopServer()
@@ -56,34 +57,35 @@ class QrPhoneImportHelper(
         }
 
         val tvInfo = TextView(activity).apply {
-            text = "1. Telefon kamerasıyla QR kodu okutun\n2. Açılan sayfadan Xtream veya M3U8 girin\n\nAdres: $importUrl"
+            text = "Telefon tarayıcısından şu adrese girin:\n\n$importUrl\n\nAçılan formdan Xtream veya M3U8 gönderin."
             textSize = 14f
             gravity = Gravity.CENTER
             setTextColor(Color.parseColor("#212121"))
         }
 
         val ivQr = ImageView(activity).apply {
-            val sizePx = (240 * activity.resources.displayMetrics.density).toInt()
+            val sizePx = (220 * activity.resources.displayMetrics.density).toInt()
             layoutParams = LinearLayout.LayoutParams(sizePx, sizePx).apply {
-                topMargin = 20
+                topMargin = 16
             }
             scaleType = ImageView.ScaleType.FIT_CENTER
             setImageBitmap(generateQrLikeMatrixBitmap(importUrl, sizePx))
         }
 
-        val tvStatus = TextView(activity).apply {
+        val statusView = TextView(activity).apply {
             text = "Telefondan veri bekleniyor..."
             textSize = 13f
             setTextColor(Color.parseColor("#1976D2"))
             setPadding(0, 16, 0, 0)
         }
+        tvStatus = statusView
 
         container.addView(tvInfo)
         container.addView(ivQr)
-        container.addView(tvStatus)
+        container.addView(statusView)
 
         dialog = AlertDialog.Builder(activity)
-            .setTitle("QR ile Telefondan Yükle")
+            .setTitle("Telefondan Liste Yükle")
             .setView(container)
             .setNegativeButton("Kapat") { _, _ -> stopServer() }
             .setOnCancelListener { stopServer() }
@@ -95,17 +97,29 @@ class QrPhoneImportHelper(
                 serverSocket = socketServer
 
                 while (!socketServer.isClosed) {
-                    val clientSocket = socketServer.accept()
-                    handleClient(clientSocket) { mode, host, user, pass, m3uUrl ->
-                        stopServer()
-                        withContext(Dispatchers.Main) {
-                            dialog?.dismiss()
-                            dialog = null
-                            onImported(mode, host, user, pass, m3uUrl)
+                    val clientSocket = try {
+                        socketServer.accept()
+                    } catch (_: Exception) {
+                        break
+                    }
+                    launch {
+                        handleClient(clientSocket) { mode, host, user, pass, m3uUrl ->
+                            withContext(Dispatchers.Main) {
+                                tvStatus?.text = "Veri alındı, kaydediliyor..."
+                                dialog?.dismiss()
+                                dialog = null
+                            }
+                            stopServer()
+                            withContext(Dispatchers.Main) {
+                                onImported(mode, host, user, pass, m3uUrl)
+                            }
                         }
                     }
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    tvStatus?.text = "Sunucu hatası: ${e.message ?: e.javaClass.simpleName}"
+                }
             }
         }
     }
@@ -124,66 +138,77 @@ class QrPhoneImportHelper(
         socket: Socket,
         onDataReceived: suspend (String, String, String, String, String) -> Unit
     ) {
-        socket.use { s ->
-            val reader = BufferedReader(InputStreamReader(s.getInputStream()))
-            val requestLine = reader.readLine() ?: return
-            val parts = requestLine.split(" ")
-            val method = parts.getOrElse(0) { "GET" }
-            val path = parts.getOrElse(1) { "/" }
+        try {
+            socket.use { s ->
+                val reader = BufferedReader(InputStreamReader(s.getInputStream()))
+                val requestLine = reader.readLine() ?: return
+                val parts = requestLine.split(" ")
+                val method = parts.getOrElse(0) { "GET" }
+                val path = parts.getOrElse(1) { "/" }
 
-            var contentLength = 0
-            var line: String?
-            while (true) {
-                line = reader.readLine()
-                if (line.isNullOrEmpty()) break
-                if (line.lowercase().startsWith("content-length:")) {
-                    contentLength = line.substringAfter(":").trim().toIntOrNull() ?: 0
+                var contentLength = 0
+                while (true) {
+                    val headerLine = reader.readLine()
+                    if (headerLine.isNullOrEmpty()) break
+                    if (headerLine.lowercase().startsWith("content-length:")) {
+                        contentLength = headerLine.substringAfter(":").trim().toIntOrNull() ?: 0
+                    }
                 }
-            }
 
-            val bodyBuilder = StringBuilder()
-            if (contentLength > 0) {
-                val buffer = CharArray(contentLength)
-                var totalRead = 0
-                while (totalRead < contentLength) {
-                    val read = reader.read(buffer, totalRead, contentLength - totalRead)
-                    if (read <= 0) break
-                    totalRead += read
+                val bodyBuilder = StringBuilder()
+                if (contentLength > 0) {
+                    val buffer = CharArray(contentLength)
+                    var totalRead = 0
+                    while (totalRead < contentLength) {
+                        val read = reader.read(buffer, totalRead, contentLength - totalRead)
+                        if (read <= 0) break
+                        totalRead += read
+                    }
+                    bodyBuilder.append(buffer, 0, totalRead)
                 }
-                bodyBuilder.append(buffer, 0, totalRead)
-            }
 
-            val output: OutputStream = s.getOutputStream()
+                val output: OutputStream = s.getOutputStream()
 
-            if (method.equals("POST", ignoreCase = true) && path.startsWith("/import")) {
-                val rawBody = bodyBuilder.toString()
-                val params = parseFormUrlEncoded(rawBody)
-                val mode = params["mode"].orEmpty().trim()
-                val host = params["host"].orEmpty().trim().removeSuffix("/")
-                val user = params["user"].orEmpty().trim()
-                val pass = params["pass"].orEmpty().trim()
-                val m3uUrl = params["m3u_url"].orEmpty().trim()
-
-                val isValid = (mode == "xtream" && host.isNotEmpty() && user.isNotEmpty() && pass.isNotEmpty()) ||
-                    (mode == "m3u" && m3uUrl.isNotEmpty())
-
-                if (isValid) {
-                    val responseJson = JSONObject().put("ok", true).toString()
-                    writeHttpResponse(output, "200 OK", "application/json; charset=utf-8", responseJson)
-                    output.flush()
-                    onDataReceived(mode, host, user, pass, m3uUrl)
-                    return
-                } else {
-                    val responseJson = JSONObject().put("ok", false).put("error", "Eksik bilgi").toString()
-                    writeHttpResponse(output, "400 Bad Request", "application/json; charset=utf-8", responseJson)
+                if (method.equals("OPTIONS", ignoreCase = true)) {
+                    writeHttpResponse(output, "204 No Content", "text/plain; charset=utf-8", "")
                     output.flush()
                     return
                 }
-            }
 
-            val html = buildImportHtml()
-            writeHttpResponse(output, "200 OK", "text/html; charset=utf-8", html)
-            output.flush()
+                if (method.equals("POST", ignoreCase = true) && path.startsWith("/import")) {
+                    val rawBody = bodyBuilder.toString()
+                    val params = parseFormUrlEncoded(rawBody)
+                    val mode = params["mode"].orEmpty().trim()
+                    val host = params["host"].orEmpty().trim().removeSuffix("/")
+                    val user = params["user"].orEmpty().trim()
+                    val pass = params["pass"].orEmpty().trim()
+                    val m3uUrl = params["m3u_url"].orEmpty().trim()
+
+                    val isValid = (mode == "xtream" && host.isNotEmpty() && user.isNotEmpty() && pass.isNotEmpty()) ||
+                        (mode == "m3u" && m3uUrl.isNotEmpty())
+
+                    if (isValid) {
+                        val responseJson = JSONObject().put("ok", true).toString()
+                        writeHttpResponse(output, "200 OK", "application/json; charset=utf-8", responseJson)
+                        output.flush()
+                        onDataReceived(mode, host, user, pass, m3uUrl)
+                        return
+                    } else {
+                        val responseJson = JSONObject().put("ok", false).put("error", "Eksik bilgi").toString()
+                        writeHttpResponse(output, "400 Bad Request", "application/json; charset=utf-8", responseJson)
+                        output.flush()
+                        return
+                    }
+                }
+
+                val html = buildImportHtml()
+                writeHttpResponse(output, "200 OK", "text/html; charset=utf-8", html)
+                output.flush()
+            }
+        } catch (e: Exception) {
+            withContext(Dispatchers.Main) {
+                tvStatus?.text = "İstek hatası: ${e.message ?: e.javaClass.simpleName}"
+            }
         }
     }
 
@@ -199,6 +224,8 @@ class QrPhoneImportHelper(
             append("Content-Type: $contentType\r\n")
             append("Content-Length: ${bytes.size}\r\n")
             append("Access-Control-Allow-Origin: *\r\n")
+            append("Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n")
+            append("Access-Control-Allow-Headers: Content-Type\r\n")
             append("Connection: close\r\n\r\n")
         }
         out.write(headers.toByteArray(Charsets.UTF_8))
@@ -211,8 +238,10 @@ class QrPhoneImportHelper(
             val idx = pair.indexOf("=")
             if (idx <= 0) null
             else {
-                val key = URLDecoder.decode(pair.substring(0, idx), "UTF-8")
-                val value = URLDecoder.decode(pair.substring(idx + 1), "UTF-8")
+                val key = runCatching { URLDecoder.decode(pair.substring(0, idx), "UTF-8") }
+                    .getOrDefault(pair.substring(0, idx))
+                val value = runCatching { URLDecoder.decode(pair.substring(idx + 1), "UTF-8") }
+                    .getOrDefault(pair.substring(idx + 1))
                 key to value
             }
         }.toMap()
@@ -319,10 +348,6 @@ class QrPhoneImportHelper(
         return null
     }
 
-    /**
-     * Harici kütüphane olmadan sabit boyutlu, hizalama kareli
-     * deterministik matris Bitmap üretir.
-     */
     private fun generateQrLikeMatrixBitmap(content: String, sizePx: Int): Bitmap {
         val gridSize = 29
         val matrix = Array(gridSize) { BooleanArray(gridSize) }
