@@ -54,6 +54,7 @@ class MainActivity : AppCompatActivity() {
     private var activeSeriesCover: String = ""
     private var seasonsCache: JSONObject? = null
     private var isStartupSyncRunning = false
+    private lateinit var qrPhoneImportHelper: QrPhoneImportHelper
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -65,6 +66,22 @@ class MainActivity : AppCompatActivity() {
         tvHeaderTitle = findViewById(R.id.tvHeaderTitle)
 
         recyclerGrid.layoutManager = GridLayoutManager(this, 6)
+
+        qrPhoneImportHelper = QrPhoneImportHelper(this, lifecycleScope) { mode, host, user, pass, m3uUrl ->
+            val editor = getSharedPreferences("iptv", Context.MODE_PRIVATE).edit()
+            if (mode == "xtream") {
+                editor.putString("mode", "xtream")
+                    .putString("host", host)
+                    .putString("user", user)
+                    .putString("pass", pass)
+            } else if (mode == "m3u") {
+                editor.putString("mode", "m3u")
+                    .putString("m3u_url", m3uUrl)
+            }
+            editor.apply()
+            Toast.makeText(this, "Telefondan liste alındı! Güncelleniyor...", Toast.LENGTH_SHORT).show()
+            syncAllListsOnStartup()
+        }
 
         findViewById<Button>(R.id.btnBack).setOnClickListener {
             navigateBack()
@@ -81,6 +98,11 @@ class MainActivity : AppCompatActivity() {
 
         loadMainMenu()
         syncAllListsOnStartup()
+    }
+
+    override fun onDestroy() {
+        qrPhoneImportHelper.stopServer()
+        super.onDestroy()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -329,11 +351,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showAddDialog() {
-        val options = arrayOf("Xtream Codes API Ekle", "M3U / M3U8 Linki Ekle")
+        val options = arrayOf(
+            "Xtream Codes API Ekle",
+            "M3U / M3U8 Linki Ekle",
+            "QR Kod ile Telefondan Yükle"
+        )
         AlertDialog.Builder(this)
             .setTitle("Kaynak Seçin")
             .setItems(options) { _, which ->
-                if (which == 0) showXtreamDialog() else showM3uDialog()
+                when (which) {
+                    0 -> showXtreamDialog()
+                    1 -> showM3uDialog()
+                    2 -> qrPhoneImportHelper.startImportDialog()
+                }
             }
             .show()
     }
