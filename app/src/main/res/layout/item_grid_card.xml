@@ -2,46 +2,47 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_margin="10dp"
+    android:layout_margin="8dp"
+    android:background="@drawable/card_selector"
     android:clickable="true"
+    android:elevation="4dp"
     android:focusable="true"
+    android:focusableInTouchMode="true"
     android:gravity="center"
-    android:orientation="vertical">
+    android:orientation="vertical"
+    android:padding="10dp">
 
-    <FrameLayout
-        android:layout_width="110dp"
-        android:layout_height="110dp"
-        android:background="@drawable/card_selector"
-        android:padding="24dp">
-
-        <ImageView
-            android:id="@+id/ivIcon"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:scaleType="fitCenter"
-            android:src="@android:drawable/ic_media_play" />
-    </FrameLayout>
+    <ImageView
+        android:id="@+id/ivIcon"
+        android:layout_width="match_parent"
+        android:layout_height="104dp"
+        android:contentDescription="@null"
+        android:duplicateParentState="true"
+        android:scaleType="fitCenter" />
 
     <TextView
         android:id="@+id/tvTitle"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
+        android:duplicateParentState="true"
         android:ellipsize="end"
         android:gravity="center"
-        android:maxLines="1"
-        android:text="Canlı TV"
-        android:textColor="#1C1E21"
-        android:textSize="15sp"
+        android:maxLines="2"
+        android:textColor="#FFFFFF"
+        android:textSize="14sp"
         android:textStyle="bold" />
 
     <TextView
         android:id="@+id/tvSubtitle"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:duplicateParentState="true"
+        android:ellipsize="end"
         android:gravity="center"
-        android:text="0 Kanal"
-        android:textColor="#5F6368"
+        android:maxLines="1"
+        android:textColor="#CFD8DC"
         android:textSize="12sp" />
 
 </LinearLayout>
