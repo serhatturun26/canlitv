@@ -57,19 +57,19 @@ class QrPhoneImportHelper(
         }
 
         val tvInfo = TextView(activity).apply {
-            text = "Telefon tarayıcısından şu adrese girin:\n\n$importUrl\n\nAçılan formdan Xtream veya M3U8 gönderin."
+            text = "Telefon kamerasıyla QR kodu okutun veya şu adrese girin:\n\n$importUrl"
             textSize = 14f
             gravity = Gravity.CENTER
             setTextColor(Color.parseColor("#212121"))
         }
 
         val ivQr = ImageView(activity).apply {
-            val sizePx = (220 * activity.resources.displayMetrics.density).toInt()
+            val sizePx = (260 * activity.resources.displayMetrics.density).toInt()
             layoutParams = LinearLayout.LayoutParams(sizePx, sizePx).apply {
                 topMargin = 16
             }
             scaleType = ImageView.ScaleType.FIT_CENTER
-            setImageBitmap(generateQrLikeMatrixBitmap(importUrl, sizePx))
+            setImageBitmap(QrCodeGenerator.encode(importUrl, sizePx))
         }
 
         val statusView = TextView(activity).apply {
@@ -85,7 +85,7 @@ class QrPhoneImportHelper(
         container.addView(statusView)
 
         dialog = AlertDialog.Builder(activity)
-            .setTitle("Telefondan Liste Yükle")
+            .setTitle("QR ile Telefondan Yükle")
             .setView(container)
             .setNegativeButton("Kapat") { _, _ -> stopServer() }
             .setOnCancelListener { stopServer() }
@@ -102,17 +102,15 @@ class QrPhoneImportHelper(
                     } catch (_: Exception) {
                         break
                     }
-                    launch {
-                        handleClient(clientSocket) { mode, host, user, pass, m3uUrl ->
-                            withContext(Dispatchers.Main) {
-                                tvStatus?.text = "Veri alındı, kaydediliyor..."
+                    handleClient(clientSocket) { mode, host, user, pass, m3uUrl ->
+                        withContext(Dispatchers.Main) {
+                            try {
                                 dialog?.dismiss()
-                                dialog = null
+                            } catch (_: Exception) {
                             }
+                            dialog = null
                             stopServer()
-                            withContext(Dispatchers.Main) {
-                                onImported(mode, host, user, pass, m3uUrl)
-                            }
+                            onImported(mode, host, user, pass, m3uUrl)
                         }
                     }
                 }
@@ -140,7 +138,7 @@ class QrPhoneImportHelper(
     ) {
         try {
             socket.use { s ->
-                val reader = BufferedReader(InputStreamReader(s.getInputStream()))
+                val reader = BufferedReader(InputStreamReader(s.getInputStream(), Charsets.UTF_8))
                 val requestLine = reader.readLine() ?: return
                 val parts = requestLine.split(" ")
                 val method = parts.getOrElse(0) { "GET" }
@@ -165,6 +163,12 @@ class QrPhoneImportHelper(
                         totalRead += read
                     }
                     bodyBuilder.append(buffer, 0, totalRead)
+                } else if (method.equals("POST", ignoreCase = true) && reader.ready()) {
+                    while (reader.ready()) {
+                        val ch = reader.read()
+                        if (ch == -1) break
+                        bodyBuilder.append(ch.toChar())
+                    }
                 }
 
                 val output: OutputStream = s.getOutputStream()
@@ -178,7 +182,7 @@ class QrPhoneImportHelper(
                 if (method.equals("POST", ignoreCase = true) && path.startsWith("/import")) {
                     val rawBody = bodyBuilder.toString()
                     val params = parseFormUrlEncoded(rawBody)
-                    val mode = params["mode"].orEmpty().trim()
+                    val mode = params["mode"].orEmpty().trim().lowercase()
                     val host = params["host"].orEmpty().trim().removeSuffix("/")
                     val user = params["user"].orEmpty().trim()
                     val pass = params["pass"].orEmpty().trim()
@@ -348,66 +352,257 @@ class QrPhoneImportHelper(
         return null
     }
 
-    private fun generateQrLikeMatrixBitmap(content: String, sizePx: Int): Bitmap {
-        val gridSize = 29
-        val matrix = Array(gridSize) { BooleanArray(gridSize) }
+    /**
+     * Harici kütüphane olmadan QR Version 3 (29x29, ECC Level L) Byte-mode QR kod üretir.
+     */
+    private object QrCodeGenerator {
+        private const val SIZE = 29
+        private const val TOTAL_DATA_CODEWORDS = 55
+        private const val EC_CODEWORDS = 15
 
-        fun drawFinder(top: Int, left: Int) {
-            for (r in -1..7) {
-                for (c in -1..7) {
-                    val rr = top + r
-                    val cc = left + c
-                    if (rr !in 0 until gridSize || cc !in 0 until gridSize) continue
-                    val isBorder = r == -1 || r == 7 || c == -1 || c == 7
-                    val isOuter = r == 0 || r == 6 || c == 0 || c == 6
-                    val isInner = r in 2..4 && c in 2..4
-                    matrix[rr][cc] = !isBorder && (isOuter || isInner)
+        private val GF_EXP = IntArray(512)
+        private val GF_LOG = IntArray(256)
+
+        init {
+            var x = 1
+            for (i in 0 until 255) {
+                GF_EXP[i] = x
+                GF_LOG[x] = i
+                x = x shl 1
+                if ((x and 0x100) != 0) {
+                    x = x xor 0x11D
                 }
             }
-        }
-
-        drawFinder(1, 1)
-        drawFinder(1, gridSize - 8)
-        drawFinder(gridSize - 8, 1)
-
-        val bytes = content.toByteArray(Charsets.UTF_8)
-        var bitCursor = 0
-        for (r in 0 until gridSize) {
-            for (c in 0 until gridSize) {
-                if (matrix[r][c]) continue
-                val inTopLeft = r in 0..8 && c in 0..8
-                val inTopRight = r in 0..8 && c in (gridSize - 9) until gridSize
-                val inBottomLeft = r in (gridSize - 9) until gridSize && c in 0..8
-                if (inTopLeft || inTopRight || inBottomLeft) continue
-
-                val byteVal = bytes[bitCursor % bytes.size].toInt()
-                val bit = ((byteVal + r * 31 + c * 17) shr (bitCursor % 8)) and 1
-                matrix[r][c] = bit == 1
-                bitCursor++
+            for (i in 255 until 512) {
+                GF_EXP[i] = GF_EXP[i - 255]
             }
         }
 
-        val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-        val cell = (sizePx / gridSize).coerceAtLeast(1)
-        val offsetX = ((sizePx - cell * gridSize) / 2).coerceAtLeast(0)
-        val offsetY = ((sizePx - cell * gridSize) / 2).coerceAtLeast(0)
+        private fun gfMul(a: Int, b: Int): Int {
+            if (a == 0 || b == 0) return 0
+            return GF_EXP[(GF_LOG[a] + GF_LOG[b]) % 255]
+        }
 
-        bmp.eraseColor(Color.WHITE)
-        for (r in 0 until gridSize) {
-            for (c in 0 until gridSize) {
-                if (matrix[r][c]) {
-                    val x0 = offsetX + c * cell
-                    val y0 = offsetY + r * cell
-                    for (dy in 0 until cell) {
-                        for (dx in 0 until cell) {
-                            if (x0 + dx < sizePx && y0 + dy < sizePx) {
-                                bmp.setPixel(x0 + dx, y0 + dy, Color.BLACK)
+        private fun buildGeneratorPoly(ecCount: Int): IntArray {
+            var poly = intArrayOf(1)
+            for (i in 0 until ecCount) {
+                val next = IntArray(poly.size + 1)
+                val factor = GF_EXP[i]
+                for (j in poly.indices) {
+                    next[j] = next[j] xor poly[j]
+                    next[j + 1] = next[j + 1] xor gfMul(poly[j], factor)
+                }
+                poly = next
+            }
+            return poly
+        }
+
+        private fun computeReedSolomon(data: IntArray, ecCount: Int): IntArray {
+            val gen = buildGeneratorPoly(ecCount)
+            val ec = IntArray(ecCount)
+            for (b in data) {
+                val factor = b xor ec[0]
+                for (i in 0 until ecCount - 1) {
+                    ec[i] = ec[i + 1] xor gfMul(gen[i + 1], factor)
+                }
+                ec[ecCount - 1] = gfMul(gen[ecCount], factor)
+            }
+            return ec
+        }
+
+        private fun buildDataCodewords(text: String): IntArray {
+            val rawBytes = text.toByteArray(Charsets.ISO_8859_1)
+                .take(TOTAL_DATA_CODEWORDS - 3)
+                .map { it.toInt() and 0xFF }
+
+            val bits = ArrayList<Int>(TOTAL_DATA_CODEWORDS * 8)
+            fun addBits(value: Int, count: Int) {
+                for (i in count - 1 downTo 0) {
+                    bits.add((value ushr i) and 1)
+                }
+            }
+
+            // Byte mode indicator (0100) + 8-bit character count for Version 1-9
+            addBits(0b0100, 4)
+            addBits(rawBytes.size, 8)
+            for (b in rawBytes) {
+                addBits(b, 8)
+            }
+
+            // Terminator (up to 4 zero bits)
+            val maxBits = TOTAL_DATA_CODEWORDS * 8
+            val terminatorLen = minOf(4, maxBits - bits.size)
+            if (terminatorLen > 0) {
+                addBits(0, terminatorLen)
+            }
+
+            // Pad to byte boundary
+            while (bits.size % 8 != 0) {
+                bits.add(0)
+            }
+
+            val codewords = IntArray(TOTAL_DATA_CODEWORDS)
+            var idx = 0
+            var cwIndex = 0
+            while (idx + 7 < bits.size && cwIndex < TOTAL_DATA_CODEWORDS) {
+                var byteVal = 0
+                for (b in 0 until 8) {
+                    byteVal = (byteVal shl 1) or bits[idx + b]
+                }
+                codewords[cwIndex++] = byteVal
+                idx += 8
+            }
+
+            val padBytes = intArrayOf(0xEC, 0x11)
+            var padIdx = 0
+            while (cwIndex < TOTAL_DATA_CODEWORDS) {
+                codewords[cwIndex++] = padBytes[padIdx % 2]
+                padIdx++
+            }
+            return codewords
+        }
+
+        fun encode(content: String, sizePx: Int): Bitmap {
+            val dataCw = buildDataCodewords(content)
+            val ecCw = computeReedSolomon(dataCw, EC_CODEWORDS)
+            val finalCw = IntArray(dataCw.size + ecCw.size)
+            dataCw.copyInto(finalCw, 0)
+            ecCw.copyInto(finalCw, dataCw.size)
+
+            val dark = Array(SIZE) { BooleanArray(SIZE) }
+            val reserved = Array(SIZE) { BooleanArray(SIZE) }
+
+            fun setModule(r: Int, c: Int, isDark: Boolean, isReserved: Boolean) {
+                if (r in 0 until SIZE && c in 0 until SIZE) {
+                    dark[r][c] = isDark
+                    if (isReserved) reserved[r][c] = true
+                }
+            }
+
+            fun placeFinder(top: Int, left: Int) {
+                for (r in -1..7) {
+                    for (c in -1..7) {
+                        val rr = top + r
+                        val cc = left + c
+                        if (rr !in 0 until SIZE || cc !in 0 until SIZE) continue
+                        val isOuter = r == 0 || r == 6 || c == 0 || c == 6
+                        val isInner = r in 2..4 && c in 2..4
+                        val isSep = r == -1 || r == 7 || c == -1 || c == 7
+                        setModule(rr, cc, !isSep && (isOuter || isInner), true)
+                    }
+                }
+            }
+
+            placeFinder(0, 0)
+            placeFinder(0, SIZE - 7)
+            placeFinder(SIZE - 7, 0)
+
+            // Alignment pattern at (22, 22) for Version 3
+            val alignCenter = 22
+            for (r in -2..2) {
+                for (c in -2..2) {
+                    val rr = alignCenter + r
+                    val cc = alignCenter + c
+                    val isDark = maxOf(kotlin.math.abs(r), kotlin.math.abs(c)) != 1
+                    setModule(rr, cc, isDark, true)
+                }
+            }
+
+            // Timing patterns
+            for (i in 8 until SIZE - 8) {
+                val isDark = (i % 2) == 0
+                if (!reserved[6][i]) setModule(6, i, isDark, true)
+                if (!reserved[i][6]) setModule(i, 6, isDark, true)
+            }
+
+            // Dark module at (4 * 3 + 9, 8) = (21, 8)
+            setModule(21, 8, true, true)
+
+            // Reserve format info areas
+            for (i in 0 until 9) {
+                if (i < SIZE) {
+                    reserved[8][i] = true
+                    reserved[i][8] = true
+                }
+            }
+            for (i in 0 until 8) {
+                reserved[8][SIZE - 1 - i] = true
+                reserved[SIZE - 1 - i][8] = true
+            }
+
+            // Place data bits in zigzag order (Mask 0: (r + c) % 2 == 0)
+            val totalBits = finalCw.size * 8
+            var bitIndex = 0
+            var col = SIZE - 1
+            var upward = true
+
+            while (col > 0) {
+                if (col == 6) col--
+                val rowRange = if (upward) (SIZE - 1 downTo 0) else (0 until SIZE)
+                for (r in rowRange) {
+                    for (cOffset in 0..1) {
+                        val c = col - cOffset
+                        if (reserved[r][c]) continue
+                        val rawBit = if (bitIndex < totalBits) {
+                            ((finalCw[bitIndex / 8] ushr (7 - (bitIndex % 8))) and 1) == 1
+                        } else {
+                            false
+                        }
+                        bitIndex++
+                        val masked = if (((r + c) % 2) == 0) !rawBit else rawBit
+                        dark[r][c] = masked
+                    }
+                }
+                col -= 2
+                upward = !upward
+            }
+
+            // Format info for ECC Level L (01) and Mask 0 (000) -> data bits = 01000 -> BCH(15,5) masked with 101010000010010 = 0x5412
+            // Standard format bits for Level L, Mask 0 is 0x77C4 (111011111000100)
+            val formatBits = 0x77C4
+            for (i in 0 until 15) {
+                val bit = ((formatBits ushr (14 - i)) and 1) == 1
+                // Around top-left finder
+                when {
+                    i < 6 -> setModule(8, i, bit, false)
+                    i == 6 -> setModule(8, 7, bit, false)
+                    i == 7 -> setModule(8, 8, bit, false)
+                    i == 8 -> setModule(7, 8, bit, false)
+                    else -> setModule(14 - i, 8, bit, false)
+                }
+                // Top-right and bottom-left copies
+                if (i < 8) {
+                    setModule(8, SIZE - 1 - i, bit, false)
+                } else {
+                    setModule(SIZE - 15 + i, 8, bit, false)
+                }
+            }
+
+            // Quiet zone (2 modules border)
+            val quiet = 2
+            val fullModules = SIZE + quiet * 2
+            val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+            val cell = (sizePx / fullModules).coerceAtLeast(1)
+            val offsetX = ((sizePx - cell * fullModules) / 2).coerceAtLeast(0)
+            val offsetY = ((sizePx - cell * fullModules) / 2).coerceAtLeast(0)
+
+            bmp.eraseColor(Color.WHITE)
+            for (r in 0 until SIZE) {
+                for (c in 0 until SIZE) {
+                    if (dark[r][c]) {
+                        val x0 = offsetX + (c + quiet) * cell
+                        val y0 = offsetY + (r + quiet) * cell
+                        for (dy in 0 until cell) {
+                            for (dx in 0 until cell) {
+                                if (x0 + dx < sizePx && y0 + dy < sizePx) {
+                                    bmp.setPixel(x0 + dx, y0 + dy, Color.BLACK)
+                                }
                             }
                         }
                     }
                 }
             }
+            return bmp
         }
-        return bmp
     }
 }
