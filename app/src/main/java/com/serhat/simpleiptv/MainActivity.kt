@@ -20,6 +20,8 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -66,6 +68,8 @@ class MainActivity : AppCompatActivity() {
         tvHeaderTitle = findViewById(R.id.tvHeaderTitle)
 
         recyclerGrid.layoutManager = GridLayoutManager(this, 6)
+        recyclerGrid.setHasFixedSize(true)
+        recyclerGrid.setItemViewCacheSize(24)
 
         qrPhoneImportHelper = QrPhoneImportHelper(this, lifecycleScope) { mode, host, user, pass, m3uUrl ->
             val editor = getSharedPreferences("iptv", Context.MODE_PRIVATE).edit()
@@ -369,14 +373,14 @@ class MainActivity : AppCompatActivity() {
         File(cacheDir, "channels_$type.json").writeText(arr.toString())
     }
 
-    private fun loadItemsFromCache(type: String): List<GridItem>? {
+    private suspend fun loadItemsFromCache(type: String): List<GridItem>? = withContext(Dispatchers.Default) {
         val file = File(cacheDir, "channels_$type.json")
-        if (!file.exists()) return null
-        return try {
+        if (!file.exists()) return@withContext null
+        try {
             val arr = JSONArray(file.readText())
-            val list = mutableListOf<GridItem>()
+            val list = ArrayList<GridItem>(arr.length())
             for (i in 0 until arr.length()) {
-                val obj = arr.getJSONObject(i)
+                val obj = arr.optJSONObject(i) ?: continue
                 val parsedType = runCatching { ItemType.valueOf(obj.optString("type")) }
                     .getOrDefault(ItemType.CHANNEL)
                 list.add(
@@ -481,99 +485,113 @@ class MainActivity : AppCompatActivity() {
         return if (parts.isEmpty()) fallback else parts.joinToString(" • ")
     }
 
-    private fun fetchCategoryFromServer(type: String, prefs: android.content.SharedPreferences): List<GridItem> {
+    private suspend fun fetchCategoryFromServer(
+        type: String,
+        prefs: android.content.SharedPreferences
+    ): List<GridItem> {
         val mode = prefs.getString("mode", "") ?: ""
-        val loaded = mutableListOf<GridItem>()
-
-        if (mode == "xtream") {
-            val host = prefs.getString("host", "") ?: ""
-            val user = prefs.getString("user", "") ?: ""
-            val pass = prefs.getString("pass", "") ?: ""
-            val action = when (type) {
-                "live" -> "get_live_streams"
-                "vod" -> "get_vod_streams"
-                else -> "get_series"
-            }
-            val apiUrl = "$host/player_api.php?username=$user&password=$pass&action=$action"
-            val body = client.newCall(Request.Builder().url(apiUrl).build()).execute().body?.string().orEmpty()
-            val trimmed = body.trim()
-            if (!trimmed.startsWith("[")) return emptyList()
-            val jsonArr = JSONArray(trimmed)
-
-            for (i in 0 until jsonArr.length()) {
-                val obj = jsonArr.optJSONObject(i) ?: continue
-                if (type == "series") {
-                    val seriesId = obj.optString("series_id")
-                    val name = obj.optString("name", "Dizi ${i + 1}")
-                    val cover = obj.optString("cover").ifBlank { obj.optString("stream_icon") }
-                    val sub = formatMetaSubtitle(obj, "Dizi")
-                    val plot = obj.optString("plot").trim()
-                    val genre = obj.optString("genre").trim()
-                    val info = listOf(sub, genre, plot).filter { it.isNotBlank() }.joinToString("\n")
-                    loaded.add(
-                        GridItem(
-                            id = seriesId,
-                            title = name,
-                            subtitle = sub,
-                            iconRes = android.R.drawable.ic_menu_sort_by_size,
-                            type = ItemType.SERIES_ITEM,
-                            seriesId = seriesId,
-                            posterUrl = cover,
-                            infoText = info
-                        )
-                    )
-                } else {
-                    val name = obj.optString("name", "Kanal ${i + 1}")
-                    val streamId = obj.optString("stream_id")
-                    val ext = obj.optString("container_extension", "m3u8")
-                    val poster = obj.optString("stream_icon").ifBlank { obj.optString("cover") }
-                    val sub = if (type == "live") "Canlı" else formatMetaSubtitle(obj, "Film")
-                    val plot = obj.optString("plot").trim()
-                    val playUrl = if (type == "live") "$host/live/$user/$pass/$streamId.m3u8"
-                    else "$host/movie/$user/$pass/$streamId.$ext"
-
-                    loaded.add(
-                        GridItem(
-                            id = streamId,
-                            title = name,
-                            subtitle = sub,
-                            iconRes = android.R.drawable.ic_media_play,
-                            type = ItemType.CHANNEL,
-                            streamUrl = playUrl,
-                            posterUrl = poster,
-                            infoText = listOf(sub, plot).filter { it.isNotBlank() }.joinToString("\n\n")
-                        )
-                    )
+        val body = withContext(Dispatchers.IO) {
+            if (mode == "xtream") {
+                val host = prefs.getString("host", "") ?: ""
+                val user = prefs.getString("user", "") ?: ""
+                val pass = prefs.getString("pass", "") ?: ""
+                val action = when (type) {
+                    "live" -> "get_live_streams"
+                    "vod" -> "get_vod_streams"
+                    else -> "get_series"
                 }
-            }
-        } else if (mode == "m3u") {
-            val m3uUrl = prefs.getString("m3u_url", "") ?: ""
-            val body = client.newCall(Request.Builder().url(m3uUrl).build()).execute().body?.string().orEmpty()
-            val lines = body.lines()
-            var currentName = "Kanal"
-            var currentLogo = ""
-            for (line in lines) {
-                if (line.startsWith("#EXTINF:")) {
-                    currentName = line.substringAfterLast(",").trim().ifEmpty { "Kanal" }
-                    currentLogo = extractM3uLogo(line)
-                } else if (line.startsWith("http")) {
-                    loaded.add(
-                        GridItem(
-                            id = loaded.size.toString(),
-                            title = currentName,
-                            subtitle = "M3U8",
-                            iconRes = android.R.drawable.ic_media_play,
-                            type = ItemType.CHANNEL,
-                            streamUrl = line.trim(),
-                            posterUrl = currentLogo
-                        )
-                    )
-                    currentLogo = ""
-                }
+                val apiUrl = "$host/player_api.php?username=$user&password=$pass&action=$action"
+                client.newCall(Request.Builder().url(apiUrl).build()).execute().body?.string().orEmpty()
+            } else if (mode == "m3u") {
+                val m3uUrl = prefs.getString("m3u_url", "") ?: ""
+                client.newCall(Request.Builder().url(m3uUrl).build()).execute().body?.string().orEmpty()
+            } else {
+                ""
             }
         }
 
-        return loaded
+        return withContext(Dispatchers.Default) {
+            val loaded = mutableListOf<GridItem>()
+            if (mode == "xtream") {
+                val host = prefs.getString("host", "") ?: ""
+                val user = prefs.getString("user", "") ?: ""
+                val pass = prefs.getString("pass", "") ?: ""
+                val trimmed = body.trim()
+                if (!trimmed.startsWith("[")) return@withContext emptyList()
+                val jsonArr = JSONArray(trimmed)
+
+                for (i in 0 until jsonArr.length()) {
+                    val obj = jsonArr.optJSONObject(i) ?: continue
+                    if (type == "series") {
+                        val seriesId = obj.optString("series_id")
+                        val name = obj.optString("name", "Dizi ${i + 1}")
+                        val cover = obj.optString("cover").ifBlank { obj.optString("stream_icon") }
+                        val sub = formatMetaSubtitle(obj, "Dizi")
+                        val plot = obj.optString("plot").trim()
+                        val genre = obj.optString("genre").trim()
+                        val info = listOf(sub, genre, plot).filter { it.isNotBlank() }.joinToString("\n")
+                        loaded.add(
+                            GridItem(
+                                id = seriesId,
+                                title = name,
+                                subtitle = sub,
+                                iconRes = android.R.drawable.ic_menu_sort_by_size,
+                                type = ItemType.SERIES_ITEM,
+                                seriesId = seriesId,
+                                posterUrl = cover,
+                                infoText = info
+                            )
+                        )
+                    } else {
+                        val name = obj.optString("name", "Kanal ${i + 1}")
+                        val streamId = obj.optString("stream_id")
+                        val ext = obj.optString("container_extension", "m3u8")
+                        val poster = obj.optString("stream_icon").ifBlank { obj.optString("cover") }
+                        val sub = if (type == "live") "Canlı" else formatMetaSubtitle(obj, "Film")
+                        val plot = obj.optString("plot").trim()
+                        val playUrl = if (type == "live") "$host/live/$user/$pass/$streamId.m3u8"
+                        else "$host/movie/$user/$pass/$streamId.$ext"
+
+                        loaded.add(
+                            GridItem(
+                                id = streamId,
+                                title = name,
+                                subtitle = sub,
+                                iconRes = android.R.drawable.ic_media_play,
+                                type = ItemType.CHANNEL,
+                                streamUrl = playUrl,
+                                posterUrl = poster,
+                                infoText = listOf(sub, plot).filter { it.isNotBlank() }.joinToString("\n\n")
+                            )
+                        )
+                    }
+                }
+            } else if (mode == "m3u") {
+                val lines = body.lines()
+                var currentName = "Kanal"
+                var currentLogo = ""
+                for (line in lines) {
+                    if (line.startsWith("#EXTINF:")) {
+                        currentName = line.substringAfterLast(",").trim().ifEmpty { "Kanal" }
+                        currentLogo = extractM3uLogo(line)
+                    } else if (line.startsWith("http")) {
+                        loaded.add(
+                            GridItem(
+                                id = loaded.size.toString(),
+                                title = currentName,
+                                subtitle = "M3U8",
+                                iconRes = android.R.drawable.ic_media_play,
+                                type = ItemType.CHANNEL,
+                                streamUrl = line.trim(),
+                                posterUrl = currentLogo
+                            )
+                        )
+                        currentLogo = ""
+                    }
+                }
+            }
+            loaded
+        }
     }
 
     private fun loadCategory(type: String, forceRefresh: Boolean) {
@@ -586,28 +604,25 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        if (!forceRefresh) {
-            val cached = loadItemsFromCache(type)
-            if (cached != null) {
-                showGridList(cached, type, fromCache = true)
-                return
+        lifecycleScope.launch {
+            if (!forceRefresh) {
+                val cached = loadItemsFromCache(type)
+                if (cached != null) {
+                    showGridList(cached, type, fromCache = true)
+                    return@launch
+                }
             }
-        }
 
-        Toast.makeText(this, "Liste sunucudan çekiliyor...", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this@MainActivity, "Liste sunucudan çekiliyor...", Toast.LENGTH_SHORT).show()
 
-        lifecycleScope.launch(Dispatchers.IO) {
             try {
                 val loaded = fetchCategoryFromServer(type, prefs)
-                saveItemsToCache(type, loaded)
-
-                withContext(Dispatchers.Main) {
-                    showGridList(loaded, type, fromCache = false)
+                withContext(Dispatchers.IO) {
+                    saveItemsToCache(type, loaded)
                 }
+                showGridList(loaded, type, fromCache = false)
             } catch (e: Exception) {
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(this@MainActivity, "Hata: ${e.message}", Toast.LENGTH_LONG).show()
-                }
+                Toast.makeText(this@MainActivity, "Hata: ${e.message}", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -783,6 +798,7 @@ class MainActivity : AppCompatActivity() {
 
     private object PosterLoader {
         private val memoryCache = ConcurrentHashMap<String, Bitmap>()
+        private val downloadSemaphore = Semaphore(4)
 
         fun load(
             owner: AppCompatActivity,
@@ -809,26 +825,28 @@ class MainActivity : AppCompatActivity() {
             }
 
             owner.lifecycleScope.launch(Dispatchers.IO) {
-                try {
-                    val req = Request.Builder().url(trimmed).build()
-                    client.newCall(req).execute().use { resp ->
-                        if (!resp.isSuccessful) return@launch
-                        val bytes = resp.body?.bytes() ?: return@launch
-                        val options = BitmapFactory.Options().apply {
-                            inSampleSize = 2
-                        }
-                        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return@launch
-                        if (memoryCache.size < 400) {
-                            memoryCache[trimmed] = bmp
-                        }
-                        withContext(Dispatchers.Main) {
-                            if (imageView.tag == url && !bmp.isRecycled) {
-                                imageView.setImageBitmap(bmp)
-                                imageView.scaleType = ImageView.ScaleType.CENTER_CROP
+                downloadSemaphore.withPermit {
+                    try {
+                        val req = Request.Builder().url(trimmed).build()
+                        client.newCall(req).execute().use { resp ->
+                            if (!resp.isSuccessful) return@launch
+                            val bytes = resp.body?.bytes() ?: return@launch
+                            val options = BitmapFactory.Options().apply {
+                                inSampleSize = 4
+                            }
+                            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return@launch
+                            if (memoryCache.size < 250) {
+                                memoryCache[trimmed] = bmp
+                            }
+                            withContext(Dispatchers.Main) {
+                                if (imageView.tag == url && !bmp.isRecycled) {
+                                    imageView.setImageBitmap(bmp)
+                                    imageView.scaleType = ImageView.ScaleType.CENTER_CROP
+                                }
                             }
                         }
+                    } catch (_: Exception) {
                     }
-                } catch (_: Exception) {
                 }
             }
         }
