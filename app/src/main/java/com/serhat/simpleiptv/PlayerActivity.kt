@@ -41,20 +41,6 @@ class PlayerActivity : AppCompatActivity() {
     private var channelAdapter: BottomChannelAdapter? = null
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private var errorSkipCount = 0
-    private val maxAutoSkip = 5
-
-    private val stallTimeoutRunnable = Runnable {
-        val exo = player ?: return@Runnable
-        if (exo.playbackState == Player.STATE_BUFFERING && playlistUrls.size > 1) {
-            Toast.makeText(
-                this,
-                "Yayın yanıt vermiyor, sonraki kanala geçiliyor...",
-                Toast.LENGTH_SHORT
-            ).show()
-            switchChannel(1, fromAutoSkip = true)
-        }
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -89,8 +75,8 @@ class PlayerActivity : AppCompatActivity() {
         val httpDataSourceFactory = DefaultHttpDataSource.Factory()
             .setUserAgent("IPTVSmartersPro")
             .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(12000)
-            .setReadTimeoutMs(15000)
+            .setConnectTimeoutMs(15000)
+            .setReadTimeoutMs(25000)
 
         player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(
@@ -102,44 +88,33 @@ class PlayerActivity : AppCompatActivity() {
                 exo.playWhenReady = true
                 exo.addListener(object : Player.Listener {
                     override fun onPlaybackStateChanged(playbackState: Int) {
-                        mainHandler.removeCallbacks(stallTimeoutRunnable)
                         when (playbackState) {
                             Player.STATE_BUFFERING -> {
-                                mainHandler.postDelayed(stallTimeoutRunnable, 12000L)
+                                // Yayın tamponlanırken kanal değiştirme, mevcut kanalda bekle
                             }
                             Player.STATE_READY -> {
-                                errorSkipCount = 0
+                                // Yayın hazır
                             }
                             Player.STATE_ENDED -> {
-                                if (playlistUrls.size > 1) {
-                                    switchChannel(1, fromAutoSkip = true)
-                                }
+                                // Akış kesilse bile otomatik kanal değiştirme
+                                Toast.makeText(
+                                    this@PlayerActivity,
+                                    "Yayın sonlandı veya bağlantı kesildi.",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                playerView.showController()
                             }
                         }
                     }
 
                     override fun onPlayerError(error: PlaybackException) {
-                        mainHandler.removeCallbacks(stallTimeoutRunnable)
                         val title = playlistTitles.getOrElse(currentIndex) { "Kanal" }
-                        if (playlistUrls.size > 1 && errorSkipCount < maxAutoSkip) {
-                            errorSkipCount++
-                            Toast.makeText(
-                                this@PlayerActivity,
-                                "$title açılamadı (${error.errorCodeName}), sonraki deneniyor...",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                            mainHandler.postDelayed({
-                                switchChannel(1, fromAutoSkip = true)
-                            }, 600L)
-                        } else {
-                            errorSkipCount = 0
-                            Toast.makeText(
-                                this@PlayerActivity,
-                                "$title açılamadı (${error.errorCodeName}). Başka kanal seçin.",
-                                Toast.LENGTH_LONG
-                            ).show()
-                            playerView.showController()
-                        }
+                        Toast.makeText(
+                            this@PlayerActivity,
+                            "$title açılamadı (${error.errorCodeName}). Başka kanal seçin.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        playerView.showController()
                     }
                 })
             }
@@ -148,25 +123,21 @@ class PlayerActivity : AppCompatActivity() {
             currentIndex = currentIndex.coerceIn(0, playlistUrls.lastIndex)
             mainHandler.postDelayed({
                 if (!isFinishing && !isDestroyed) {
-                    playChannelAt(currentIndex, resetSkipCounter = true)
+                    playChannelAt(currentIndex)
                 }
             }, 200L)
         }
     }
 
-    private fun switchChannel(delta: Int, fromAutoSkip: Boolean) {
+    private fun switchChannel(delta: Int) {
         if (playlistUrls.isEmpty()) return
         val nextIdx = (currentIndex + delta + playlistUrls.size) % playlistUrls.size
-        playChannelAt(nextIdx, resetSkipCounter = !fromAutoSkip)
+        playChannelAt(nextIdx)
     }
 
-    private fun playChannelAt(index: Int, resetSkipCounter: Boolean) {
+    private fun playChannelAt(index: Int) {
         if (playlistUrls.isEmpty()) return
         val exo = player ?: return
-        if (resetSkipCounter) {
-            errorSkipCount = 0
-        }
-        mainHandler.removeCallbacks(stallTimeoutRunnable)
 
         currentIndex = index.coerceIn(0, playlistUrls.lastIndex)
         val url = playlistUrls[currentIndex]
@@ -193,7 +164,7 @@ class PlayerActivity : AppCompatActivity() {
             titles = playlistTitles,
             activeIndex = currentIndex,
             onSelect = { selectedIdx ->
-                playChannelAt(selectedIdx, resetSkipCounter = true)
+                playChannelAt(selectedIdx)
             }
         )
         recyclerChannels.adapter = channelAdapter
@@ -219,6 +190,7 @@ class PlayerActivity : AppCompatActivity() {
         controller.hide(WindowInsetsCompat.Type.systemBars())
         controller.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = (
             View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
                 or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
@@ -232,11 +204,11 @@ class PlayerActivity : AppCompatActivity() {
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         when (keyCode) {
             KeyEvent.KEYCODE_CHANNEL_UP -> {
-                switchChannel(1, fromAutoSkip = false)
+                switchChannel(1)
                 return true
             }
             KeyEvent.KEYCODE_CHANNEL_DOWN -> {
-                switchChannel(-1, fromAutoSkip = false)
+                switchChannel(-1)
                 return true
             }
         }
