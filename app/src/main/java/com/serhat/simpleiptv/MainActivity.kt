@@ -27,7 +27,9 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.BufferedWriter
 import java.io.File
+import java.io.FileWriter
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -144,6 +146,23 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private suspend fun syncSingleCategorySafely(
+        type: String,
+        prefs: android.content.SharedPreferences
+    ): Int {
+        return try {
+            val list = fetchCategoryFromServer(type, prefs)
+            if (list.isNotEmpty()) {
+                withContext(Dispatchers.IO) {
+                    saveItemsToCache(type, list)
+                }
+            }
+            list.size
+        } catch (_: Throwable) {
+            -1
+        }
+    }
+
     private fun syncAllListsOnStartup(forceStart: Boolean = false) {
         val prefs = getSharedPreferences("iptv", Context.MODE_PRIVATE)
         val mode = prefs.getString("mode", "") ?: ""
@@ -156,28 +175,25 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch(Dispatchers.IO) {
             try {
                 if (mode == "xtream") {
-                    val liveList = fetchCategoryFromServer("live", prefs)
-                    saveItemsToCache("live", liveList)
-
-                    val vodList = fetchCategoryFromServer("vod", prefs)
-                    saveItemsToCache("vod", vodList)
-
-                    val seriesList = fetchCategoryFromServer("series", prefs)
-                    saveItemsToCache("series", seriesList)
+                    val liveCount = syncSingleCategorySafely("live", prefs)
+                    val vodCount = syncSingleCategorySafely("vod", prefs)
+                    val seriesCount = syncSingleCategorySafely("series", prefs)
 
                     withContext(Dispatchers.Main) {
                         isStartupSyncRunning = false
-                        val msg = "Canlı:${liveList.size} | Film:${vodList.size} | Dizi:${seriesList.size}"
+                        val liveStr = if (liveCount >= 0) liveCount.toString() else "Hata"
+                        val vodStr = if (vodCount >= 0) vodCount.toString() else "Hata"
+                        val seriesStr = if (seriesCount >= 0) seriesCount.toString() else "Hata"
+                        val msg = "Canlı:$liveStr | Film:$vodStr | Dizi:$seriesStr"
                         tvHeaderTitle.text = "IPTV Yöneticisi + ($msg)"
                         Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
                     }
                 } else if (mode == "m3u") {
-                    val liveList = fetchCategoryFromServer("live", prefs)
-                    saveItemsToCache("live", liveList)
+                    val liveCount = syncSingleCategorySafely("live", prefs)
 
                     withContext(Dispatchers.Main) {
                         isStartupSyncRunning = false
-                        val msg = "M3U Kanal: ${liveList.size}"
+                        val msg = if (liveCount >= 0) "M3U Kanal: $liveCount" else "M3U yüklenemedi"
                         tvHeaderTitle.text = "IPTV Yöneticisi + ($msg)"
                         Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
                     }
@@ -186,10 +202,10 @@ class MainActivity : AppCompatActivity() {
                         isStartupSyncRunning = false
                     }
                 }
-            } catch (e: Exception) {
+            } catch (t: Throwable) {
                 withContext(Dispatchers.Main) {
                     isStartupSyncRunning = false
-                    val err = e.message ?: e.javaClass.simpleName
+                    val err = t.message ?: t.javaClass.simpleName
                     tvHeaderTitle.text = "Hata: $err"
                     Toast.makeText(this@MainActivity, "Hata: $err", Toast.LENGTH_LONG).show()
                 }
@@ -327,7 +343,7 @@ class MainActivity : AppCompatActivity() {
                         detailText = listOf(header, plot).filter { it.isNotBlank() }.joinToString("\n\n")
                     }
                 }
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
             }
 
             withContext(Dispatchers.Main) {
@@ -357,20 +373,28 @@ class MainActivity : AppCompatActivity() {
 
     private fun saveItemsToCache(type: String, list: List<GridItem>) {
         if (list.isEmpty()) return
-        val arr = JSONArray()
-        for (item in list) {
-            val obj = JSONObject()
-            obj.put("id", item.id)
-            obj.put("title", item.title)
-            obj.put("subtitle", item.subtitle)
-            obj.put("type", item.type.name)
-            obj.put("streamUrl", item.streamUrl)
-            obj.put("seriesId", item.seriesId)
-            obj.put("posterUrl", item.posterUrl)
-            obj.put("infoText", item.infoText)
-            arr.put(obj)
+        try {
+            val file = File(cacheDir, "channels_$type.json")
+            BufferedWriter(FileWriter(file, false)).use { writer ->
+                writer.write("[")
+                for (i in list.indices) {
+                    val item = list[i]
+                    val obj = JSONObject()
+                    obj.put("id", item.id)
+                    obj.put("title", item.title)
+                    obj.put("subtitle", item.subtitle)
+                    obj.put("type", item.type.name)
+                    obj.put("streamUrl", item.streamUrl)
+                    obj.put("seriesId", item.seriesId)
+                    obj.put("posterUrl", item.posterUrl)
+                    obj.put("infoText", item.infoText)
+                    if (i > 0) writer.write(",")
+                    writer.write(obj.toString())
+                }
+                writer.write("]")
+            }
+        } catch (_: Throwable) {
         }
-        File(cacheDir, "channels_$type.json").writeText(arr.toString())
     }
 
     private suspend fun loadItemsFromCache(type: String): List<GridItem>? = withContext(Dispatchers.Default) {
@@ -378,8 +402,9 @@ class MainActivity : AppCompatActivity() {
         if (!file.exists()) return@withContext null
         try {
             val arr = JSONArray(file.readText())
-            val list = ArrayList<GridItem>(arr.length())
-            for (i in 0 until arr.length()) {
+            val maxCount = minOf(arr.length(), 4000)
+            val list = ArrayList<GridItem>(maxCount)
+            for (i in 0 until maxCount) {
                 val obj = arr.optJSONObject(i) ?: continue
                 val parsedType = runCatching { ItemType.valueOf(obj.optString("type")) }
                     .getOrDefault(ItemType.CHANNEL)
@@ -398,7 +423,7 @@ class MainActivity : AppCompatActivity() {
                 )
             }
             if (list.isEmpty()) null else list
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             null
         }
     }
@@ -501,10 +526,14 @@ class MainActivity : AppCompatActivity() {
                     else -> "get_series"
                 }
                 val apiUrl = "$host/player_api.php?username=$user&password=$pass&action=$action"
-                client.newCall(Request.Builder().url(apiUrl).build()).execute().body?.string().orEmpty()
+                client.newCall(Request.Builder().url(apiUrl).build()).execute().use { resp ->
+                    resp.body?.string().orEmpty()
+                }
             } else if (mode == "m3u") {
                 val m3uUrl = prefs.getString("m3u_url", "") ?: ""
-                client.newCall(Request.Builder().url(m3uUrl).build()).execute().body?.string().orEmpty()
+                client.newCall(Request.Builder().url(m3uUrl).build()).execute().use { resp ->
+                    resp.body?.string().orEmpty()
+                }
             } else {
                 ""
             }
@@ -519,15 +548,16 @@ class MainActivity : AppCompatActivity() {
                 val trimmed = body.trim()
                 if (!trimmed.startsWith("[")) return@withContext emptyList()
                 val jsonArr = JSONArray(trimmed)
+                val maxItems = minOf(jsonArr.length(), 4000)
 
-                for (i in 0 until jsonArr.length()) {
+                for (i in 0 until maxItems) {
                     val obj = jsonArr.optJSONObject(i) ?: continue
                     if (type == "series") {
                         val seriesId = obj.optString("series_id")
                         val name = obj.optString("name", "Dizi ${i + 1}")
                         val cover = obj.optString("cover").ifBlank { obj.optString("stream_icon") }
                         val sub = formatMetaSubtitle(obj, "Dizi")
-                        val plot = obj.optString("plot").trim()
+                        val plot = obj.optString("plot").trim().take(240)
                         val genre = obj.optString("genre").trim()
                         val info = listOf(sub, genre, plot).filter { it.isNotBlank() }.joinToString("\n")
                         loaded.add(
@@ -548,7 +578,7 @@ class MainActivity : AppCompatActivity() {
                         val ext = obj.optString("container_extension", "m3u8")
                         val poster = obj.optString("stream_icon").ifBlank { obj.optString("cover") }
                         val sub = if (type == "live") "Canlı" else formatMetaSubtitle(obj, "Film")
-                        val plot = obj.optString("plot").trim()
+                        val plot = obj.optString("plot").trim().take(240)
                         val playUrl = if (type == "live") "$host/live/$user/$pass/$streamId.m3u8"
                         else "$host/movie/$user/$pass/$streamId.$ext"
 
@@ -571,6 +601,7 @@ class MainActivity : AppCompatActivity() {
                 var currentName = "Kanal"
                 var currentLogo = ""
                 for (line in lines) {
+                    if (loaded.size >= 4000) break
                     if (line.startsWith("#EXTINF:")) {
                         currentName = line.substringAfterLast(",").trim().ifEmpty { "Kanal" }
                         currentLogo = extractM3uLogo(line)
@@ -621,8 +652,8 @@ class MainActivity : AppCompatActivity() {
                     saveItemsToCache(type, loaded)
                 }
                 showGridList(loaded, type, fromCache = false)
-            } catch (e: Exception) {
-                Toast.makeText(this@MainActivity, "Hata: ${e.message}", Toast.LENGTH_LONG).show()
+            } catch (t: Throwable) {
+                Toast.makeText(this@MainActivity, "Hata: ${t.message}", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -646,7 +677,9 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch(Dispatchers.IO) {
             try {
                 val url = "$host/player_api.php?username=$user&password=$pass&action=get_series_info&series_id=$seriesId"
-                val body = client.newCall(Request.Builder().url(url).build()).execute().body?.string() ?: "{}"
+                val body = client.newCall(Request.Builder().url(url).build()).execute().use { resp ->
+                    resp.body?.string() ?: "{}"
+                }
                 val root = JSONObject(body)
                 val infoObj = root.optJSONObject("info")
                 val resolvedCover = infoObj?.optString("cover").orEmpty().ifBlank { seriesCover }
@@ -702,9 +735,9 @@ class MainActivity : AppCompatActivity() {
                     items.addAll(seasonList)
                     recyclerGrid.adapter = GridAdapter(items, client) { handleItemClick(it) }
                 }
-            } catch (e: Exception) {
+            } catch (t: Throwable) {
                 withContext(Dispatchers.Main) {
-                    Toast.makeText(this@MainActivity, "Dizi detayı alınamadı: ${e.message}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@MainActivity, "Dizi detayı alınamadı: ${t.message}", Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -719,7 +752,7 @@ class MainActivity : AppCompatActivity() {
 
         val episodeList = mutableListOf<GridItem>()
         for (i in 0 until epArr.length()) {
-            val ep = epArr.getJSONObject(i)
+            val ep = epArr.optJSONObject(i) ?: continue
             val epId = ep.optString("id")
             val epNum = ep.optString("episode_num", "${i + 1}")
             val title = ep.optString("title").ifBlank { "$epNum. Bölüm" }
@@ -835,7 +868,7 @@ class MainActivity : AppCompatActivity() {
                                 inSampleSize = 4
                             }
                             val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return@launch
-                            if (memoryCache.size < 250) {
+                            if (memoryCache.size < 200) {
                                 memoryCache[trimmed] = bmp
                             }
                             withContext(Dispatchers.Main) {
@@ -845,7 +878,7 @@ class MainActivity : AppCompatActivity() {
                                 }
                             }
                         }
-                    } catch (_: Exception) {
+                    } catch (_: Throwable) {
                     }
                 }
             }
