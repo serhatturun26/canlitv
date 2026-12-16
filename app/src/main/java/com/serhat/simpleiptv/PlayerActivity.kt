@@ -1,6 +1,7 @@
 package com.serhat.simpleiptv
 
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -25,6 +26,10 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import org.videolan.libvlc.LibVLC
+import org.videolan.libvlc.Media
+import org.videolan.libvlc.MediaPlayer
+import org.videolan.libvlc.util.VLCVideoLayout
 
 class PlayerActivity : AppCompatActivity() {
 
@@ -34,9 +39,22 @@ class PlayerActivity : AppCompatActivity() {
         var currentIndex: Int = 0
     }
 
+    private enum class Engine {
+        MEDIA3,
+        VLC
+    }
+
+    private var currentEngine = Engine.MEDIA3
+    private var triedTsFallbackForCurrentUrl = false
+
     private var player: ExoPlayer? = null
+    private var libVlc: LibVLC? = null
+    private var vlcPlayer: MediaPlayer? = null
+
     private lateinit var playerView: PlayerView
+    private lateinit var vlcVideoLayout: VLCVideoLayout
     private lateinit var btnPlayerBack: Button
+    private lateinit var btnSwitchEngine: Button
     private lateinit var recyclerChannels: RecyclerView
     private var channelAdapter: BottomChannelAdapter? = null
 
@@ -49,11 +67,20 @@ class PlayerActivity : AppCompatActivity() {
 
         playerView = findViewById(R.id.playerView)
         playerView.controllerShowTimeoutMs = 4000
+        vlcVideoLayout = findViewById(R.id.vlcVideoLayout)
         btnPlayerBack = findViewById(R.id.btnPlayerBack)
+        btnSwitchEngine = findViewById(R.id.btnSwitchEngine)
         recyclerChannels = findViewById(R.id.recyclerPlayerChannels)
+
+        updateEngineButtonLabel()
 
         btnPlayerBack.setOnClickListener {
             finish()
+        }
+
+        btnSwitchEngine.setOnClickListener {
+            val target = if (currentEngine == Engine.MEDIA3) Engine.VLC else Engine.MEDIA3
+            switchEngine(target)
         }
 
         val fallbackUrl = intent.getStringExtra("STREAM_URL") ?: ""
@@ -68,12 +95,34 @@ class PlayerActivity : AppCompatActivity() {
         playerView.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visibility ->
             val showOverlay = visibility == View.VISIBLE
             btnPlayerBack.visibility = if (showOverlay) View.VISIBLE else View.GONE
+            btnSwitchEngine.visibility = if (showOverlay) View.VISIBLE else View.GONE
             recyclerChannels.visibility =
                 if (showOverlay && playlistTitles.size > 1) View.VISIBLE else View.GONE
         })
 
+        initMedia3Player()
+        initVlcPlayer()
+
+        if (playlistUrls.isNotEmpty()) {
+            currentIndex = currentIndex.coerceIn(0, playlistUrls.lastIndex)
+            mainHandler.postDelayed({
+                if (!isFinishing && !isDestroyed) {
+                    playChannelAt(currentIndex)
+                }
+            }, 200L)
+        }
+    }
+
+    private fun updateEngineButtonLabel() {
+        btnSwitchEngine.text = when (currentEngine) {
+            Engine.MEDIA3 -> "Motor: Media3 (VLC'ye Geç)"
+            Engine.VLC -> "Motor: VLC (Media3'e Geç)"
+        }
+    }
+
+    private fun initMedia3Player() {
         val httpDataSourceFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent("IPTVSmartersPro")
+            .setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15000)
             .setReadTimeoutMs(25000)
@@ -88,56 +137,137 @@ class PlayerActivity : AppCompatActivity() {
                 exo.playWhenReady = true
                 exo.addListener(object : Player.Listener {
                     override fun onPlaybackStateChanged(playbackState: Int) {
-                        when (playbackState) {
-                            Player.STATE_BUFFERING -> {
-                                // Yayın tamponlanırken kanal değiştirme, mevcut kanalda bekle
-                            }
-                            Player.STATE_READY -> {
-                                // Yayın hazır
-                            }
-                            Player.STATE_ENDED -> {
-                                // Akış kesilse bile otomatik kanal değiştirme
-                                Toast.makeText(
-                                    this@PlayerActivity,
-                                    "Yayın sonlandı veya bağlantı kesildi.",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                                playerView.showController()
-                            }
+                        if (currentEngine != Engine.MEDIA3) return
+                        if (playbackState == Player.STATE_ENDED) {
+                            Toast.makeText(
+                                this@PlayerActivity,
+                                "Yayın sonlandı veya bağlantı kesildi.",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            showControlsOverlay(true)
                         }
                     }
 
                     override fun onPlayerError(error: PlaybackException) {
+                        if (currentEngine != Engine.MEDIA3) return
+                        val currentUrl = playlistUrls.getOrElse(currentIndex) { "" }
+                        if (!triedTsFallbackForCurrentUrl && currentUrl.endsWith(".m3u8", ignoreCase = true)) {
+                            triedTsFallbackForCurrentUrl = true
+                            val tsUrl = currentUrl.dropLast(5) + ".ts"
+                            Toast.makeText(
+                                this@PlayerActivity,
+                                ".m3u8 açılmadı, .ts akışı deneniyor...",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            startMedia3Url(tsUrl)
+                            return
+                        }
+
                         val title = playlistTitles.getOrElse(currentIndex) { "Kanal" }
                         Toast.makeText(
                             this@PlayerActivity,
-                            "$title açılamadı (${error.errorCodeName}). Başka kanal seçin.",
+                            "$title (${error.errorCodeName}) açılamadı. VLC motoruna geçebilirsiniz.",
                             Toast.LENGTH_LONG
                         ).show()
-                        playerView.showController()
+                        showControlsOverlay(true)
                     }
                 })
             }
+    }
+
+    private fun initVlcPlayer() {
+        val options = arrayListOf(
+            "--http-reconnect",
+            "--network-caching=1500",
+            "--live-caching=1500",
+            "--http-user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+        )
+        val vlc = LibVLC(this, options)
+        libVlc = vlc
+        val mp = MediaPlayer(vlc)
+        vlcPlayer = mp
+        mp.attachViews(vlcVideoLayout, null, false, false)
+        mp.setEventListener { event ->
+            if (currentEngine != Engine.VLC) return@setEventListener
+            when (event.type) {
+                MediaPlayer.Event.EncounteredError -> {
+                    mainHandler.post {
+                        val title = playlistTitles.getOrElse(currentIndex) { "Kanal" }
+                        Toast.makeText(
+                            this@PlayerActivity,
+                            "$title VLC ile de açılamadı.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        showControlsOverlay(true)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun switchEngine(target: Engine) {
+        if (currentEngine == target) return
+        currentEngine = target
+        updateEngineButtonLabel()
+
+        if (target == Engine.VLC) {
+            player?.stop()
+            playerView.visibility = View.GONE
+            vlcVideoLayout.visibility = View.VISIBLE
+        } else {
+            vlcPlayer?.stop()
+            vlcVideoLayout.visibility = View.GONE
+            playerView.visibility = View.VISIBLE
+        }
 
         if (playlistUrls.isNotEmpty()) {
-            currentIndex = currentIndex.coerceIn(0, playlistUrls.lastIndex)
-            mainHandler.postDelayed({
-                if (!isFinishing && !isDestroyed) {
-                    playChannelAt(currentIndex)
-                }
-            }, 200L)
+            playChannelAt(currentIndex, keepEngine = true)
+        }
+    }
+
+    private fun showControlsOverlay(visible: Boolean) {
+        val vis = if (visible) View.VISIBLE else View.GONE
+        btnPlayerBack.visibility = vis
+        btnSwitchEngine.visibility = vis
+        recyclerChannels.visibility =
+            if (visible && playlistTitles.size > 1) View.VISIBLE else View.GONE
+        if (visible) {
+            playerView.showController()
         }
     }
 
     private fun switchChannel(delta: Int) {
         if (playlistUrls.isEmpty()) return
         val nextIdx = (currentIndex + delta + playlistUrls.size) % playlistUrls.size
-        playChannelAt(nextIdx)
+        playChannelAt(nextIdx, keepEngine = true)
     }
 
-    private fun playChannelAt(index: Int) {
-        if (playlistUrls.isEmpty()) return
+    private fun startMedia3Url(url: String) {
         val exo = player ?: return
+        exo.stop()
+        exo.clearMediaItems()
+        exo.setMediaItem(MediaItem.fromUri(url))
+        exo.prepare()
+        exo.playWhenReady = true
+    }
+
+    private fun startVlcUrl(url: String) {
+        val vlc = libVlc ?: return
+        val mp = vlcPlayer ?: return
+        mp.stop()
+        val media = Media(vlc, Uri.parse(url)).apply {
+            setHWDecoderEnabled(true, false)
+            addOption(":network-caching=1500")
+            addOption(":live-caching=1500")
+        }
+        mp.media = media
+        media.release()
+        mp.play()
+    }
+
+    private fun playChannelAt(index: Int, keepEngine: Boolean = true) {
+        if (playlistUrls.isEmpty()) return
+        triedTsFallbackForCurrentUrl = false
 
         currentIndex = index.coerceIn(0, playlistUrls.lastIndex)
         val url = playlistUrls[currentIndex]
@@ -147,13 +277,20 @@ class PlayerActivity : AppCompatActivity() {
         channelAdapter?.notifyDataSetChanged()
         recyclerChannels.scrollToPosition(currentIndex)
 
-        Toast.makeText(this, title, Toast.LENGTH_SHORT).show()
+        val engineTag = if (currentEngine == Engine.VLC) " [VLC]" else ""
+        Toast.makeText(this, "$title$engineTag", Toast.LENGTH_SHORT).show()
 
-        exo.stop()
-        exo.clearMediaItems()
-        exo.setMediaItem(MediaItem.fromUri(url))
-        exo.prepare()
-        exo.playWhenReady = true
+        if (currentEngine == Engine.VLC) {
+            player?.stop()
+            playerView.visibility = View.GONE
+            vlcVideoLayout.visibility = View.VISIBLE
+            startVlcUrl(url)
+        } else {
+            vlcPlayer?.stop()
+            vlcVideoLayout.visibility = View.GONE
+            playerView.visibility = View.VISIBLE
+            startMedia3Url(url)
+        }
     }
 
     private fun setupBottomChannelList() {
@@ -164,7 +301,7 @@ class PlayerActivity : AppCompatActivity() {
             titles = playlistTitles,
             activeIndex = currentIndex,
             onSelect = { selectedIdx ->
-                playChannelAt(selectedIdx)
+                playChannelAt(selectedIdx, keepEngine = true)
             }
         )
         recyclerChannels.adapter = channelAdapter
@@ -219,6 +356,12 @@ class PlayerActivity : AppCompatActivity() {
         mainHandler.removeCallbacksAndMessages(null)
         player?.release()
         player = null
+        vlcPlayer?.stop()
+        vlcPlayer?.detachViews()
+        vlcPlayer?.release()
+        vlcPlayer = null
+        libVlc?.release()
+        libVlc = null
         super.onDestroy()
     }
 
