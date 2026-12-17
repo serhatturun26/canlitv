@@ -46,6 +46,16 @@
             android:text="Motor: Media3"
             android:textColor="#FFFFFF"
             android:visibility="gone" />
+
+        <Button
+            android:id="@+id/btnReconnect"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:backgroundTint="#CC2E7D32"
+            android:text="Yeniden Bağlan"
+            android:textColor="#FFFFFF"
+            android:visibility="gone" />
     </LinearLayout>
 
     <androidx.recyclerview.widget.RecyclerView
