@@ -2,74 +2,81 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#DCE0E6"
+    android:background="#10141C"
     android:orientation="vertical">
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="56dp"
-        android:background="#0F0F0F"
+        android:layout_height="wrap_content"
+        android:background="#181E29"
         android:gravity="center_vertical"
-        android:paddingHorizontal="20dp">
+        android:orientation="horizontal"
+        android:padding="12dp">
 
         <Button
             android:id="@+id/btnBack"
             android:layout_width="wrap_content"
-            android:layout_height="40dp"
-            android:layout_marginEnd="10dp"
-            android:backgroundTint="#263238"
-            android:text="Geri"
-            android:textColor="#FFFFFF"
-            android:textSize="13sp" />
+            android:layout_height="wrap_content"
+            android:text="Geri" />
 
         <TextView
             android:id="@+id/tvHeaderTitle"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:layout_marginEnd="12dp"
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
             android:text="IPTV Yöneticisi +"
             android:textColor="#FFFFFF"
-            android:textSize="18sp"
+            android:textSize="16sp"
             android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btnSearch"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Ara" />
+
+        <Button
+            android:id="@+id/btnFilterGroup"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:text="Grup" />
 
         <Button
             android:id="@+id/btnRefreshList"
             android:layout_width="wrap_content"
-            android:layout_height="40dp"
-            android:layout_marginEnd="8dp"
-            android:backgroundTint="#37474F"
-            android:text="Yenile"
-            android:textColor="#FFFFFF"
-            android:textSize="13sp" />
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:text="Yenile" />
 
         <Button
             android:id="@+id/btnAddPlaylist"
             android:layout_width="wrap_content"
-            android:layout_height="40dp"
-            android:backgroundTint="#1976D2"
-            android:text="+ Liste / Xtream"
-            android:textColor="#FFFFFF"
-            android:textSize="13sp" />
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:text="Ekle" />
     </LinearLayout>
 
-    <!-- Ana menüdeki 3 kartı dikey ve yatayda ortalayan alan -->
     <LinearLayout
         android:id="@+id/layoutCenteredMenu"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
         android:gravity="center"
         android:orientation="horizontal"
-        android:padding="24dp"
-        android:visibility="gone" />
+        android:padding="16dp" />
 
-    <!-- Kanal / Film / Dizi / Sezon / Bölüm listeleri için ızgara -->
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/recyclerGrid"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
         android:clipToPadding="false"
-        android:padding="20dp" />
+        android:padding="12dp"
+        android:visibility="gone" />
 
 </LinearLayout>
