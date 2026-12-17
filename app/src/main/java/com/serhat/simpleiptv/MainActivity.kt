@@ -3,8 +3,6 @@ package com.serhat.simpleiptv
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -20,8 +18,6 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -30,7 +26,6 @@ import org.json.JSONObject
 import java.io.BufferedWriter
 import java.io.File
 import java.io.FileWriter
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 class MainActivity : AppCompatActivity() {
@@ -45,17 +40,23 @@ class MainActivity : AppCompatActivity() {
     private lateinit var recyclerGrid: RecyclerView
     private lateinit var layoutCenteredMenu: LinearLayout
     private lateinit var tvHeaderTitle: TextView
+    private lateinit var btnSearch: Button
+    private lateinit var btnFilterGroup: Button
+
     private val client = OkHttpClient.Builder()
         .connectTimeout(25, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
         .build()
 
+    private val allCategoryItems = mutableListOf<GridItem>()
     private val items = mutableListOf<GridItem>()
     private var navLevel = NavLevel.MAIN_MENU
     private var currentCategoryType: String? = null
+    private var activeGroupFilter: String = "Tümü"
+    private var activeSearchQuery: String = ""
+
     private var activeSeriesId: String = ""
     private var activeSeriesTitle: String = ""
-    private var activeSeriesCover: String = ""
     private var seasonsCache: JSONObject? = null
     private var isStartupSyncRunning = false
     private lateinit var qrPhoneImportHelper: QrPhoneImportHelper
@@ -68,6 +69,8 @@ class MainActivity : AppCompatActivity() {
         recyclerGrid = findViewById(R.id.recyclerGrid)
         layoutCenteredMenu = findViewById(R.id.layoutCenteredMenu)
         tvHeaderTitle = findViewById(R.id.tvHeaderTitle)
+        btnSearch = findViewById(R.id.btnSearch)
+        btnFilterGroup = findViewById(R.id.btnFilterGroup)
 
         recyclerGrid.layoutManager = GridLayoutManager(this, 6)
         recyclerGrid.setHasFixedSize(true)
@@ -97,9 +100,21 @@ class MainActivity : AppCompatActivity() {
             navigateBack()
         }
 
+        btnSearch.setOnClickListener {
+            showSearchDialog()
+        }
+
+        btnFilterGroup.setOnClickListener {
+            showGroupFilterDialog()
+        }
+
         findViewById<Button>(R.id.btnRefreshList).setOnClickListener {
             val cat = currentCategoryType ?: "live"
-            loadCategory(cat, forceRefresh = true)
+            if (cat == "favorites" || cat == "continue") {
+                loadSpecialList(cat)
+            } else {
+                loadCategory(cat, forceRefresh = true)
+            }
         }
 
         findViewById<Button>(R.id.btnAddPlaylist).setOnClickListener {
@@ -145,6 +160,257 @@ class MainActivity : AppCompatActivity() {
             if (f.exists()) f.delete()
         }
     }
+
+    // --- FAVORİLER & KALDIĞIM YER ---
+
+    private fun isFavorite(item: GridItem): Boolean {
+        val prefs = getSharedPreferences("iptv_favs", Context.MODE_PRIVATE)
+        val raw = prefs.getString("fav_json", "[]") ?: "[]"
+        return try {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                if (obj.optString("title") == item.title && obj.optString("streamUrl") == item.streamUrl && item.streamUrl.isNotBlank()) {
+                    return true
+                }
+            }
+            false
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun toggleFavorite(item: GridItem) {
+        if (item.streamUrl.isBlank() && item.type != ItemType.SERIES_ITEM) {
+            Toast.makeText(this, "Bu öğe favorilere eklenemez.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val prefs = getSharedPreferences("iptv_favs", Context.MODE_PRIVATE)
+        val raw = prefs.getString("fav_json", "[]") ?: "[]"
+        val nextArr = JSONArray()
+        var removed = false
+        try {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val same = obj.optString("title") == item.title && obj.optString("streamUrl") == item.streamUrl
+                if (same) {
+                    removed = true
+                } else {
+                    nextArr.put(obj)
+                }
+            }
+        } catch (_: Throwable) {
+        }
+
+        if (!removed) {
+            val obj = JSONObject()
+            obj.put("id", item.id)
+            obj.put("title", item.title)
+            obj.put("subtitle", item.subtitle)
+            obj.put("type", item.type.name)
+            obj.put("streamUrl", item.streamUrl)
+            obj.put("seriesId", item.seriesId)
+            obj.put("infoText", item.infoText)
+            nextArr.put(obj)
+        }
+
+        prefs.edit().putString("fav_json", nextArr.toString()).commit()
+        Toast.makeText(
+            this,
+            if (removed) "Favorilerden çıkarıldı: ${item.title}" else "Favorilere eklendi: ${item.title}",
+            Toast.LENGTH_SHORT
+        ).show()
+
+        if (currentCategoryType == "favorites") {
+            loadSpecialList("favorites")
+        }
+    }
+
+    private fun saveContinueWatching(item: GridItem, positionMs: Long) {
+        if (currentCategoryType != "vod" && navLevel != NavLevel.EPISODES_LIST) return
+        if (item.streamUrl.isBlank()) return
+
+        val prefs = getSharedPreferences("iptv_continue", Context.MODE_PRIVATE)
+        val raw = prefs.getString("continue_json", "[]") ?: "[]"
+        val nextArr = JSONArray()
+
+        val currentObj = JSONObject()
+        currentObj.put("id", item.id)
+        currentObj.put("title", item.title)
+        val mins = (positionMs / 60000L).coerceAtLeast(0L)
+        val sub = if (mins > 0) "${item.subtitle} • $mins. dk" else item.subtitle
+        currentObj.put("subtitle", sub)
+        currentObj.put("type", ItemType.CHANNEL.name)
+        currentObj.put("streamUrl", item.streamUrl)
+        currentObj.put("positionMs", positionMs)
+        currentObj.put("infoText", item.infoText)
+        nextArr.put(currentObj)
+
+        try {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                if (nextArr.length() >= 30) break
+                val obj = arr.optJSONObject(i) ?: continue
+                if (obj.optString("streamUrl") != item.streamUrl) {
+                    nextArr.put(obj)
+                }
+            }
+        } catch (_: Throwable) {
+        }
+
+        prefs.edit().putString("continue_json", nextArr.toString()).commit()
+    }
+
+    private fun getSavedPositionMs(streamUrl: String): Long {
+        if (streamUrl.isBlank()) return 0L
+        val prefs = getSharedPreferences("iptv_continue", Context.MODE_PRIVATE)
+        val raw = prefs.getString("continue_json", "[]") ?: "[]"
+        return try {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                if (obj.optString("streamUrl") == streamUrl) {
+                    return obj.optLong("positionMs", 0L).coerceAtLeast(0L)
+                }
+            }
+            0L
+        } catch (_: Throwable) {
+            0L
+        }
+    }
+
+    private fun loadSpecialList(specialType: String) {
+        currentCategoryType = specialType
+        activeGroupFilter = "Tümü"
+        activeSearchQuery = ""
+
+        val prefsName = if (specialType == "favorites") "iptv_favs" else "iptv_continue"
+        val keyName = if (specialType == "favorites") "fav_json" else "continue_json"
+        val label = if (specialType == "favorites") "Favoriler" else "Kaldığım Yer"
+
+        val raw = getSharedPreferences(prefsName, Context.MODE_PRIVATE).getString(keyName, "[]") ?: "[]"
+        val list = mutableListOf<GridItem>()
+        try {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val parsedType = runCatching { ItemType.valueOf(obj.optString("type")) }
+                    .getOrDefault(ItemType.CHANNEL)
+                list.add(
+                    GridItem(
+                        id = obj.optString("id"),
+                        title = obj.optString("title"),
+                        subtitle = obj.optString("subtitle"),
+                        iconRes = android.R.drawable.ic_media_play,
+                        type = parsedType,
+                        streamUrl = obj.optString("streamUrl"),
+                        seriesId = obj.optString("seriesId"),
+                        posterUrl = "",
+                        infoText = obj.optString("infoText")
+                    )
+                )
+            }
+        } catch (_: Throwable) {
+        }
+
+        allCategoryItems.clear()
+        allCategoryItems.addAll(list)
+        applyFiltersAndShow(label, "Yerel")
+    }
+
+    // --- ARAMA & GRUP FİLTRELEME ---
+
+    private fun showSearchDialog() {
+        if (navLevel != NavLevel.ITEMS_LIST) {
+            Toast.makeText(this, "Önce bir liste açın.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val et = EditText(this).apply {
+            hint = "Kanal, film veya dizi adı yazın..."
+            setText(activeSearchQuery)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Ara")
+            .setView(et)
+            .setPositiveButton("Filtrele") { _, _ ->
+                activeSearchQuery = et.text.toString().trim()
+                val label = categoryLabel(currentCategoryType)
+                applyFiltersAndShow(label, "Filtreli")
+            }
+            .setNeutralButton("Temizle") { _, _ ->
+                activeSearchQuery = ""
+                val label = categoryLabel(currentCategoryType)
+                applyFiltersAndShow(label, "Liste")
+            }
+            .setNegativeButton("İptal", null)
+            .show()
+    }
+
+    private fun showGroupFilterDialog() {
+        if (navLevel != NavLevel.ITEMS_LIST || allCategoryItems.isEmpty()) {
+            Toast.makeText(this, "Grup seçmek için önce bir liste açın.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val groups = linkedSetOf("Tümü")
+        for (item in allCategoryItems) {
+            val part = item.subtitle.substringBefore("•").trim()
+            if (part.isNotEmpty() && part.length <= 28) {
+                groups.add(part)
+            }
+        }
+        val groupArr = groups.toList().toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Grup / Tür Seçin")
+            .setItems(groupArr) { _, which ->
+                activeGroupFilter = groupArr[which]
+                val label = categoryLabel(currentCategoryType)
+                applyFiltersAndShow(label, "Grup")
+            }
+            .show()
+    }
+
+    private fun applyFiltersAndShow(label: String, sourceTag: String) {
+        val filtered = allCategoryItems.filter { item ->
+            val matchGroup = activeGroupFilter == "Tümü" ||
+                item.subtitle.contains(activeGroupFilter, ignoreCase = true)
+            val matchQuery = activeSearchQuery.isBlank() ||
+                item.title.contains(activeSearchQuery, ignoreCase = true) ||
+                item.subtitle.contains(activeSearchQuery, ignoreCase = true)
+            matchGroup && matchQuery
+        }
+
+        showGridMode()
+        navLevel = NavLevel.ITEMS_LIST
+        val extra = buildList {
+            if (activeGroupFilter != "Tümü") add("Grup:$activeGroupFilter")
+            if (activeSearchQuery.isNotBlank()) add("Ara:$activeSearchQuery")
+        }.joinToString(", ")
+        val suffix = if (extra.isNotBlank()) " ($extra)" else ""
+        tvHeaderTitle.text = "$label (${filtered.size}/${allCategoryItems.size}) [$sourceTag]$suffix"
+
+        items.clear()
+        items.addAll(filtered)
+        recyclerGrid.adapter = GridAdapter(
+            list = items,
+            onClick = { handleItemClick(it) },
+            onLongClick = { toggleFavorite(it) }
+        )
+        recyclerGrid.post {
+            recyclerGrid.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus()
+        }
+    }
+
+    private fun categoryLabel(type: String?): String = when (type) {
+        "live" -> "Canlı TV"
+        "vod" -> "Filmler"
+        "series" -> "Diziler"
+        "favorites" -> "Favoriler"
+        "continue" -> "Kaldığım Yer"
+        else -> "Liste"
+    }
+
+    // --- SENKRONİZASYON ---
 
     private suspend fun syncSingleCategorySafely(
         type: String,
@@ -234,13 +500,17 @@ class MainActivity : AppCompatActivity() {
     private fun loadMainMenu() {
         navLevel = NavLevel.MAIN_MENU
         currentCategoryType = null
+        activeGroupFilter = "Tümü"
+        activeSearchQuery = ""
         tvHeaderTitle.text = "IPTV Yöneticisi +"
         items.clear()
 
         val menuItems = listOf(
             GridItem("1", "Canlı TV", "Xtream / M3U", android.R.drawable.ic_menu_slideshow, ItemType.CATEGORY_LIVE),
             GridItem("2", "Filmler", "VOD Arşivi", android.R.drawable.ic_media_play, ItemType.CATEGORY_VOD),
-            GridItem("3", "Diziler", "Sezon & Bölüm", android.R.drawable.ic_menu_sort_by_size, ItemType.CATEGORY_SERIES)
+            GridItem("3", "Diziler", "Sezon & Bölüm", android.R.drawable.ic_menu_sort_by_size, ItemType.CATEGORY_SERIES),
+            GridItem("4", "Favoriler", "Uzun Bas: Ekle", android.R.drawable.btn_star_big_on, ItemType.CATEGORY_FAVORITES),
+            GridItem("5", "Kaldığım Yer", "Devam Et", android.R.drawable.ic_menu_recent_history, ItemType.CATEGORY_CONTINUE)
         )
         items.addAll(menuItems)
 
@@ -250,8 +520,8 @@ class MainActivity : AppCompatActivity() {
 
         val inflater = LayoutInflater.from(this)
         val density = resources.displayMetrics.density
-        val cardWidthPx = (150 * density).toInt()
-        val marginPx = (18 * density).toInt()
+        val cardWidthPx = (138 * density).toInt()
+        val marginPx = (12 * density).toInt()
 
         for ((index, menuItem) in menuItems.withIndex()) {
             val cardView = inflater.inflate(R.layout.item_grid_card, layoutCenteredMenu, false)
@@ -291,7 +561,9 @@ class MainActivity : AppCompatActivity() {
             ItemType.CATEGORY_LIVE -> loadCategory("live", forceRefresh = false)
             ItemType.CATEGORY_VOD -> loadCategory("vod", forceRefresh = false)
             ItemType.CATEGORY_SERIES -> loadCategory("series", forceRefresh = false)
-            ItemType.SERIES_ITEM -> loadSeriesSeasons(item.seriesId, item.title, item.posterUrl, item.infoText)
+            ItemType.CATEGORY_FAVORITES -> loadSpecialList("favorites")
+            ItemType.CATEGORY_CONTINUE -> loadSpecialList("continue")
+            ItemType.SERIES_ITEM -> loadSeriesSeasons(item.seriesId, item.title, item.infoText)
             ItemType.SEASON_ITEM -> loadSeasonEpisodes(item.seasonNum)
             ItemType.CHANNEL -> {
                 if (currentCategoryType == "vod") {
@@ -300,7 +572,6 @@ class MainActivity : AppCompatActivity() {
                     openPlayerForItem(item)
                 }
             }
-            else -> Unit
         }
     }
 
@@ -320,7 +591,9 @@ class MainActivity : AppCompatActivity() {
             var detailText = vodItem.infoText
             try {
                 val infoUrl = "$host/player_api.php?username=$user&password=$pass&action=get_vod_info&vod_id=${vodItem.id}"
-                val body = client.newCall(Request.Builder().url(infoUrl).build()).execute().body?.string().orEmpty()
+                val body = client.newCall(Request.Builder().url(infoUrl).build()).execute().use { resp ->
+                    resp.body?.string().orEmpty()
+                }
                 if (body.isNotBlank()) {
                     val root = JSONObject(body)
                     val info = root.optJSONObject("info")
@@ -347,11 +620,20 @@ class MainActivity : AppCompatActivity() {
             }
 
             withContext(Dispatchers.Main) {
+                val savedMs = getSavedPositionMs(vodItem.streamUrl)
+                val playLabel = if (savedMs > 5000L) {
+                    "Kaldığı Yerden İzle (${savedMs / 60000L}. dk)"
+                } else {
+                    "İzle"
+                }
                 val message = detailText.ifBlank { "Film bilgisi bulunamadı." }
                 AlertDialog.Builder(this@MainActivity)
                     .setTitle(vodItem.title)
                     .setMessage(message)
-                    .setPositiveButton("İzle") { _, _ -> openPlayerForItem(vodItem) }
+                    .setPositiveButton(playLabel) { _, _ -> openPlayerForItem(vodItem) }
+                    .setNeutralButton(if (isFavorite(vodItem)) "Favoriden Çıkar" else "Favoriye Ekle") { _, _ ->
+                        toggleFavorite(vodItem)
+                    }
                     .setNegativeButton("Kapat", null)
                     .show()
             }
@@ -364,6 +646,11 @@ class MainActivity : AppCompatActivity() {
         PlayerActivity.playlistUrls = playables.map { it.streamUrl }
         PlayerActivity.playlistTitles = playables.map { it.title }
         PlayerActivity.currentIndex = idx
+        PlayerActivity.resumePositionMs = getSavedPositionMs(clickedItem.streamUrl)
+        PlayerActivity.onPlaybackProgress = { playedIdx, posMs ->
+            val targetItem = playables.getOrNull(playedIdx) ?: clickedItem
+            saveContinueWatching(targetItem, posMs)
+        }
 
         val intent = Intent(this, PlayerActivity::class.java)
         intent.putExtra("STREAM_URL", clickedItem.streamUrl)
@@ -386,7 +673,6 @@ class MainActivity : AppCompatActivity() {
                     obj.put("type", item.type.name)
                     obj.put("streamUrl", item.streamUrl)
                     obj.put("seriesId", item.seriesId)
-                    obj.put("posterUrl", item.posterUrl)
                     obj.put("infoText", item.infoText)
                     if (i > 0) writer.write(",")
                     writer.write(obj.toString())
@@ -417,7 +703,7 @@ class MainActivity : AppCompatActivity() {
                         type = parsedType,
                         streamUrl = obj.optString("streamUrl"),
                         seriesId = obj.optString("seriesId"),
-                        posterUrl = obj.optString("posterUrl"),
+                        posterUrl = "",
                         infoText = obj.optString("infoText")
                     )
                 )
@@ -494,9 +780,9 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun extractM3uLogo(extinfLine: String): String {
-        val match = Regex("""tvg-logo="([^"]*)"""").find(extinfLine)
-        return match?.groupValues?.getOrNull(1)?.trim().orEmpty()
+    private fun extractM3uGroup(extinfLine: String): String {
+        val match = Regex("""group-title="([^"]*)"""").find(extinfLine)
+        return match?.groupValues?.getOrNull(1)?.trim().orEmpty().ifEmpty { "M3U8" }
     }
 
     private fun formatMetaSubtitle(obj: JSONObject, fallback: String): String {
@@ -504,9 +790,9 @@ class MainActivity : AppCompatActivity() {
         val year = obj.optString("releasedate").ifBlank { obj.optString("year") }.trim()
         val genre = obj.optString("genre").trim()
         val parts = mutableListOf<String>()
+        if (genre.isNotEmpty()) parts.add(genre.substringBefore(",").trim())
         if (rating.isNotEmpty() && rating != "0") parts.add("★ $rating")
         if (year.isNotEmpty()) parts.add(year)
-        if (genre.isNotEmpty()) parts.add(genre.substringBefore(",").trim())
         return if (parts.isEmpty()) fallback else parts.joinToString(" • ")
     }
 
@@ -555,7 +841,6 @@ class MainActivity : AppCompatActivity() {
                     if (type == "series") {
                         val seriesId = obj.optString("series_id")
                         val name = obj.optString("name", "Dizi ${i + 1}")
-                        val cover = obj.optString("cover").ifBlank { obj.optString("stream_icon") }
                         val sub = formatMetaSubtitle(obj, "Dizi")
                         val plot = obj.optString("plot").trim().take(240)
                         val genre = obj.optString("genre").trim()
@@ -568,7 +853,7 @@ class MainActivity : AppCompatActivity() {
                                 iconRes = android.R.drawable.ic_menu_sort_by_size,
                                 type = ItemType.SERIES_ITEM,
                                 seriesId = seriesId,
-                                posterUrl = cover,
+                                posterUrl = "",
                                 infoText = info
                             )
                         )
@@ -576,7 +861,6 @@ class MainActivity : AppCompatActivity() {
                         val name = obj.optString("name", "Kanal ${i + 1}")
                         val streamId = obj.optString("stream_id")
                         val ext = obj.optString("container_extension", "m3u8")
-                        val poster = obj.optString("stream_icon").ifBlank { obj.optString("cover") }
                         val sub = if (type == "live") "Canlı" else formatMetaSubtitle(obj, "Film")
                         val plot = obj.optString("plot").trim().take(240)
                         val playUrl = if (type == "live") "$host/live/$user/$pass/$streamId.m3u8"
@@ -590,7 +874,7 @@ class MainActivity : AppCompatActivity() {
                                 iconRes = android.R.drawable.ic_media_play,
                                 type = ItemType.CHANNEL,
                                 streamUrl = playUrl,
-                                posterUrl = poster,
+                                posterUrl = "",
                                 infoText = listOf(sub, plot).filter { it.isNotBlank() }.joinToString("\n\n")
                             )
                         )
@@ -599,25 +883,25 @@ class MainActivity : AppCompatActivity() {
             } else if (mode == "m3u") {
                 val lines = body.lines()
                 var currentName = "Kanal"
-                var currentLogo = ""
+                var currentGroup = "M3U8"
                 for (line in lines) {
                     if (loaded.size >= 4000) break
                     if (line.startsWith("#EXTINF:")) {
                         currentName = line.substringAfterLast(",").trim().ifEmpty { "Kanal" }
-                        currentLogo = extractM3uLogo(line)
+                        currentGroup = extractM3uGroup(line)
                     } else if (line.startsWith("http")) {
                         loaded.add(
                             GridItem(
                                 id = loaded.size.toString(),
                                 title = currentName,
-                                subtitle = "M3U8",
+                                subtitle = currentGroup,
                                 iconRes = android.R.drawable.ic_media_play,
                                 type = ItemType.CHANNEL,
                                 streamUrl = line.trim(),
-                                posterUrl = currentLogo
+                                posterUrl = ""
                             )
                         )
-                        currentLogo = ""
+                        currentGroup = "M3U8"
                     }
                 }
             }
@@ -627,6 +911,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun loadCategory(type: String, forceRefresh: Boolean) {
         currentCategoryType = type
+        activeGroupFilter = "Tümü"
+        activeSearchQuery = ""
+
         val prefs = getSharedPreferences("iptv", Context.MODE_PRIVATE)
         val mode = prefs.getString("mode", "") ?: ""
 
@@ -639,7 +926,9 @@ class MainActivity : AppCompatActivity() {
             if (!forceRefresh) {
                 val cached = loadItemsFromCache(type)
                 if (cached != null) {
-                    showGridList(cached, type, fromCache = true)
+                    allCategoryItems.clear()
+                    allCategoryItems.addAll(cached)
+                    applyFiltersAndShow(categoryLabel(type), "Önbellek")
                     return@launch
                 }
             }
@@ -651,7 +940,9 @@ class MainActivity : AppCompatActivity() {
                 withContext(Dispatchers.IO) {
                     saveItemsToCache(type, loaded)
                 }
-                showGridList(loaded, type, fromCache = false)
+                allCategoryItems.clear()
+                allCategoryItems.addAll(loaded)
+                applyFiltersAndShow(categoryLabel(type), "Sunucu")
             } catch (t: Throwable) {
                 Toast.makeText(this@MainActivity, "Hata: ${t.message}", Toast.LENGTH_LONG).show()
             }
@@ -661,7 +952,6 @@ class MainActivity : AppCompatActivity() {
     private fun loadSeriesSeasons(
         seriesId: String,
         seriesTitle: String,
-        seriesCover: String,
         seriesInfo: String
     ) {
         val prefs = getSharedPreferences("iptv", Context.MODE_PRIVATE)
@@ -670,7 +960,6 @@ class MainActivity : AppCompatActivity() {
         val pass = prefs.getString("pass", "") ?: ""
         activeSeriesId = seriesId
         activeSeriesTitle = seriesTitle
-        activeSeriesCover = seriesCover
 
         Toast.makeText(this, "Sezonlar yükleniyor...", Toast.LENGTH_SHORT).show()
 
@@ -682,8 +971,6 @@ class MainActivity : AppCompatActivity() {
                 }
                 val root = JSONObject(body)
                 val infoObj = root.optJSONObject("info")
-                val resolvedCover = infoObj?.optString("cover").orEmpty().ifBlank { seriesCover }
-                activeSeriesCover = resolvedCover
 
                 val metaSummary = if (infoObj != null) {
                     val rating = infoObj.optString("rating").trim()
@@ -706,8 +993,6 @@ class MainActivity : AppCompatActivity() {
                 for (seasonKey in keys) {
                     val epArr = episodesObj.optJSONArray(seasonKey)
                     val epCount = epArr?.length() ?: 0
-                    val seasonPoster = epArr?.optJSONObject(0)?.optJSONObject("info")?.optString("movie_image")
-                        .orEmpty().ifBlank { resolvedCover }
 
                     seasonList.add(
                         GridItem(
@@ -717,7 +1002,7 @@ class MainActivity : AppCompatActivity() {
                             iconRes = android.R.drawable.ic_menu_sort_by_size,
                             type = ItemType.SEASON_ITEM,
                             seasonNum = seasonKey,
-                            posterUrl = seasonPoster,
+                            posterUrl = "",
                             infoText = metaSummary
                         )
                     )
@@ -733,7 +1018,11 @@ class MainActivity : AppCompatActivity() {
                     }
                     items.clear()
                     items.addAll(seasonList)
-                    recyclerGrid.adapter = GridAdapter(items, client) { handleItemClick(it) }
+                    recyclerGrid.adapter = GridAdapter(
+                        list = items,
+                        onClick = { handleItemClick(it) },
+                        onLongClick = { toggleFavorite(it) }
+                    )
                 }
             } catch (t: Throwable) {
                 withContext(Dispatchers.Main) {
@@ -758,10 +1047,6 @@ class MainActivity : AppCompatActivity() {
             val title = ep.optString("title").ifBlank { "$epNum. Bölüm" }
             val ext = ep.optString("container_extension", "mp4")
             val epInfo = ep.optJSONObject("info")
-            val epPoster = epInfo?.optString("movie_image")
-                .orEmpty()
-                .ifBlank { ep.optString("movie_image") }
-                .ifBlank { activeSeriesCover }
             val duration = epInfo?.optString("duration").orEmpty().trim()
             val subText = if (duration.isNotEmpty()) {
                 "$activeSeriesTitle - S$seasonNum • $duration"
@@ -778,7 +1063,7 @@ class MainActivity : AppCompatActivity() {
                     iconRes = android.R.drawable.ic_media_play,
                     type = ItemType.CHANNEL,
                     streamUrl = playUrl,
-                    posterUrl = epPoster,
+                    posterUrl = "",
                     infoText = epInfo?.optString("plot").orEmpty().trim()
                 )
             )
@@ -789,30 +1074,16 @@ class MainActivity : AppCompatActivity() {
         tvHeaderTitle.text = "$activeSeriesTitle - $seasonNum. Sezon (${episodeList.size} Bölüm)"
         items.clear()
         items.addAll(episodeList)
-        recyclerGrid.adapter = GridAdapter(items, client) { handleItemClick(it) }
-    }
-
-    private fun showGridList(list: List<GridItem>, type: String, fromCache: Boolean) {
-        showGridMode()
-        navLevel = NavLevel.ITEMS_LIST
-        val sourceTag = if (fromCache) "Önbellek" else "Sunucu"
-        val label = when (type) {
-            "live" -> "Canlı TV"
-            "vod" -> "Filmler"
-            else -> "Diziler"
-        }
-        tvHeaderTitle.text = "$label (${list.size}) [$sourceTag]"
-        items.clear()
-        items.addAll(list)
-        recyclerGrid.adapter = GridAdapter(items, client) { handleItemClick(it) }
-        recyclerGrid.post {
-            recyclerGrid.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus()
-        }
+        recyclerGrid.adapter = GridAdapter(
+            list = items,
+            onClick = { handleItemClick(it) },
+            onLongClick = { toggleFavorite(it) }
+        )
     }
 
     private fun navigateBack() {
         when (navLevel) {
-            NavLevel.EPISODES_LIST -> loadSeriesSeasons(activeSeriesId, activeSeriesTitle, activeSeriesCover, "")
+            NavLevel.EPISODES_LIST -> loadSeriesSeasons(activeSeriesId, activeSeriesTitle, "")
             NavLevel.SEASONS_LIST -> loadCategory("series", forceRefresh = false)
             NavLevel.ITEMS_LIST -> loadMainMenu()
             NavLevel.MAIN_MENU -> finish()
@@ -822,73 +1093,17 @@ class MainActivity : AppCompatActivity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         when (navLevel) {
-            NavLevel.EPISODES_LIST -> loadSeriesSeasons(activeSeriesId, activeSeriesTitle, activeSeriesCover, "")
+            NavLevel.EPISODES_LIST -> loadSeriesSeasons(activeSeriesId, activeSeriesTitle, "")
             NavLevel.SEASONS_LIST -> loadCategory("series", forceRefresh = false)
             NavLevel.ITEMS_LIST -> loadMainMenu()
             NavLevel.MAIN_MENU -> @Suppress("DEPRECATION") super.onBackPressed()
         }
     }
 
-    private object PosterLoader {
-        private val memoryCache = ConcurrentHashMap<String, Bitmap>()
-        private val downloadSemaphore = Semaphore(4)
-
-        fun load(
-            owner: AppCompatActivity,
-            imageView: ImageView,
-            url: String,
-            fallbackRes: Int,
-            client: OkHttpClient
-        ) {
-            imageView.tag = url
-            imageView.setImageResource(fallbackRes)
-            imageView.scaleType = ImageView.ScaleType.FIT_CENTER
-
-            val trimmed = url.trim()
-            if (trimmed.isEmpty() || (!trimmed.startsWith("http://") && !trimmed.startsWith("https://"))) {
-                return
-            }
-
-            memoryCache[trimmed]?.let { cachedBmp ->
-                if (!cachedBmp.isRecycled) {
-                    imageView.setImageBitmap(cachedBmp)
-                    imageView.scaleType = ImageView.ScaleType.CENTER_CROP
-                }
-                return
-            }
-
-            owner.lifecycleScope.launch(Dispatchers.IO) {
-                downloadSemaphore.withPermit {
-                    try {
-                        val req = Request.Builder().url(trimmed).build()
-                        client.newCall(req).execute().use { resp ->
-                            if (!resp.isSuccessful) return@launch
-                            val bytes = resp.body?.bytes() ?: return@launch
-                            val options = BitmapFactory.Options().apply {
-                                inSampleSize = 4
-                            }
-                            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return@launch
-                            if (memoryCache.size < 200) {
-                                memoryCache[trimmed] = bmp
-                            }
-                            withContext(Dispatchers.Main) {
-                                if (imageView.tag == url && !bmp.isRecycled) {
-                                    imageView.setImageBitmap(bmp)
-                                    imageView.scaleType = ImageView.ScaleType.CENTER_CROP
-                                }
-                            }
-                        }
-                    } catch (_: Throwable) {
-                    }
-                }
-            }
-        }
-    }
-
     inner class GridAdapter(
         private val list: List<GridItem>,
-        private val httpClient: OkHttpClient,
-        private val onClick: (GridItem) -> Unit
+        private val onClick: (GridItem) -> Unit,
+        private val onLongClick: (GridItem) -> Unit
     ) : RecyclerView.Adapter<GridAdapter.VH>() {
 
         inner class VH(v: View) : RecyclerView.ViewHolder(v) {
@@ -906,7 +1121,8 @@ class MainActivity : AppCompatActivity() {
             val item = list[position]
             holder.title.text = item.title
             holder.sub.text = item.subtitle
-            PosterLoader.load(this@MainActivity, holder.icon, item.posterUrl, item.iconRes, httpClient)
+            holder.icon.setImageResource(item.iconRes)
+            holder.icon.scaleType = ImageView.ScaleType.FIT_CENTER
 
             applyFocusVisual(holder.itemView, holder.title, holder.sub, holder.itemView.hasFocus())
 
@@ -915,6 +1131,10 @@ class MainActivity : AppCompatActivity() {
             }
 
             holder.itemView.setOnClickListener { onClick(item) }
+            holder.itemView.setOnLongClickListener {
+                onLongClick(item)
+                true
+            }
         }
 
         override fun getItemCount() = list.size
