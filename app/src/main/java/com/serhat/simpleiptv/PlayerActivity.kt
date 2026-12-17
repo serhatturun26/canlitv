@@ -37,6 +37,8 @@ class PlayerActivity : AppCompatActivity() {
         var playlistUrls: List<String> = emptyList()
         var playlistTitles: List<String> = emptyList()
         var currentIndex: Int = 0
+        var resumePositionMs: Long = 0L
+        var onPlaybackProgress: ((index: Int, positionMs: Long) -> Unit)? = null
     }
 
     private enum class Engine {
@@ -46,6 +48,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private var currentEngine = Engine.MEDIA3
     private var triedTsFallbackForCurrentUrl = false
+    private var appliedInitialResume = false
 
     private var player: ExoPlayer? = null
     private var libVlc: LibVLC? = null
@@ -55,6 +58,7 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var vlcVideoLayout: VLCVideoLayout
     private lateinit var btnPlayerBack: Button
     private lateinit var btnSwitchEngine: Button
+    private lateinit var btnReconnect: Button
     private lateinit var recyclerChannels: RecyclerView
     private var channelAdapter: BottomChannelAdapter? = null
 
@@ -70,17 +74,25 @@ class PlayerActivity : AppCompatActivity() {
         vlcVideoLayout = findViewById(R.id.vlcVideoLayout)
         btnPlayerBack = findViewById(R.id.btnPlayerBack)
         btnSwitchEngine = findViewById(R.id.btnSwitchEngine)
+        btnReconnect = findViewById(R.id.btnReconnect)
         recyclerChannels = findViewById(R.id.recyclerPlayerChannels)
 
         updateEngineButtonLabel()
 
         btnPlayerBack.setOnClickListener {
+            saveCurrentPosition()
             finish()
         }
 
         btnSwitchEngine.setOnClickListener {
             val target = if (currentEngine == Engine.MEDIA3) Engine.VLC else Engine.MEDIA3
             switchEngine(target)
+        }
+
+        btnReconnect.setOnClickListener {
+            if (playlistUrls.isNotEmpty()) {
+                playChannelAt(currentIndex, keepEngine = true, resumeMs = 0L)
+            }
         }
 
         val fallbackUrl = intent.getStringExtra("STREAM_URL") ?: ""
@@ -93,11 +105,7 @@ class PlayerActivity : AppCompatActivity() {
         setupBottomChannelList()
 
         playerView.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visibility ->
-            val showOverlay = visibility == View.VISIBLE
-            btnPlayerBack.visibility = if (showOverlay) View.VISIBLE else View.GONE
-            btnSwitchEngine.visibility = if (showOverlay) View.VISIBLE else View.GONE
-            recyclerChannels.visibility =
-                if (showOverlay && playlistTitles.size > 1) View.VISIBLE else View.GONE
+            showControlsOverlay(visibility == View.VISIBLE, triggerPlayerController = false)
         })
 
         initMedia3Player()
@@ -105,11 +113,21 @@ class PlayerActivity : AppCompatActivity() {
 
         if (playlistUrls.isNotEmpty()) {
             currentIndex = currentIndex.coerceIn(0, playlistUrls.lastIndex)
+            val initialResume = resumePositionMs
+            resumePositionMs = 0L
             mainHandler.postDelayed({
                 if (!isFinishing && !isDestroyed) {
-                    playChannelAt(currentIndex)
+                    playChannelAt(currentIndex, keepEngine = true, resumeMs = initialResume)
                 }
             }, 200L)
+        }
+    }
+
+    private fun saveCurrentPosition() {
+        val exo = player ?: return
+        val pos = exo.currentPosition.coerceAtLeast(0L)
+        if (pos > 3000L) {
+            onPlaybackProgress?.invoke(currentIndex, pos)
         }
     }
 
@@ -138,13 +156,16 @@ class PlayerActivity : AppCompatActivity() {
                 exo.addListener(object : Player.Listener {
                     override fun onPlaybackStateChanged(playbackState: Int) {
                         if (currentEngine != Engine.MEDIA3) return
+                        if (playbackState == Player.STATE_READY && !appliedInitialResume) {
+                            appliedInitialResume = true
+                        }
                         if (playbackState == Player.STATE_ENDED) {
                             Toast.makeText(
                                 this@PlayerActivity,
                                 "Yayın sonlandı veya bağlantı kesildi.",
                                 Toast.LENGTH_SHORT
                             ).show()
-                            showControlsOverlay(true)
+                            showControlsOverlay(true, triggerPlayerController = true)
                         }
                     }
 
@@ -159,7 +180,7 @@ class PlayerActivity : AppCompatActivity() {
                                 ".m3u8 açılmadı, .ts akışı deneniyor...",
                                 Toast.LENGTH_SHORT
                             ).show()
-                            startMedia3Url(tsUrl)
+                            startMedia3Url(tsUrl, 0L)
                             return
                         }
 
@@ -169,7 +190,7 @@ class PlayerActivity : AppCompatActivity() {
                             "$title (${error.errorCodeName}) açılamadı. VLC motoruna geçebilirsiniz.",
                             Toast.LENGTH_LONG
                         ).show()
-                        showControlsOverlay(true)
+                        showControlsOverlay(true, triggerPlayerController = true)
                     }
                 })
             }
@@ -198,7 +219,7 @@ class PlayerActivity : AppCompatActivity() {
                             "$title VLC ile de açılamadı.",
                             Toast.LENGTH_LONG
                         ).show()
-                        showControlsOverlay(true)
+                        showControlsOverlay(true, triggerPlayerController = true)
                     }
                 }
             }
@@ -221,33 +242,38 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         if (playlistUrls.isNotEmpty()) {
-            playChannelAt(currentIndex, keepEngine = true)
+            playChannelAt(currentIndex, keepEngine = true, resumeMs = 0L)
         }
     }
 
-    private fun showControlsOverlay(visible: Boolean) {
+    private fun showControlsOverlay(visible: Boolean, triggerPlayerController: Boolean) {
         val vis = if (visible) View.VISIBLE else View.GONE
         btnPlayerBack.visibility = vis
         btnSwitchEngine.visibility = vis
+        btnReconnect.visibility = vis
         recyclerChannels.visibility =
             if (visible && playlistTitles.size > 1) View.VISIBLE else View.GONE
-        if (visible) {
+        if (visible && triggerPlayerController) {
             playerView.showController()
         }
     }
 
     private fun switchChannel(delta: Int) {
         if (playlistUrls.isEmpty()) return
+        saveCurrentPosition()
         val nextIdx = (currentIndex + delta + playlistUrls.size) % playlistUrls.size
-        playChannelAt(nextIdx, keepEngine = true)
+        playChannelAt(nextIdx, keepEngine = true, resumeMs = 0L)
     }
 
-    private fun startMedia3Url(url: String) {
+    private fun startMedia3Url(url: String, seekMs: Long) {
         val exo = player ?: return
         exo.stop()
         exo.clearMediaItems()
         exo.setMediaItem(MediaItem.fromUri(url))
         exo.prepare()
+        if (seekMs > 0L) {
+            exo.seekTo(seekMs)
+        }
         exo.playWhenReady = true
     }
 
@@ -265,9 +291,10 @@ class PlayerActivity : AppCompatActivity() {
         mp.play()
     }
 
-    private fun playChannelAt(index: Int, keepEngine: Boolean = true) {
+    private fun playChannelAt(index: Int, keepEngine: Boolean = true, resumeMs: Long = 0L) {
         if (playlistUrls.isEmpty()) return
         triedTsFallbackForCurrentUrl = false
+        appliedInitialResume = resumeMs <= 0L
 
         currentIndex = index.coerceIn(0, playlistUrls.lastIndex)
         val url = playlistUrls[currentIndex]
@@ -289,7 +316,7 @@ class PlayerActivity : AppCompatActivity() {
             vlcPlayer?.stop()
             vlcVideoLayout.visibility = View.GONE
             playerView.visibility = View.VISIBLE
-            startMedia3Url(url)
+            startMedia3Url(url, resumeMs)
         }
     }
 
@@ -301,7 +328,8 @@ class PlayerActivity : AppCompatActivity() {
             titles = playlistTitles,
             activeIndex = currentIndex,
             onSelect = { selectedIdx ->
-                playChannelAt(selectedIdx, keepEngine = true)
+                saveCurrentPosition()
+                playChannelAt(selectedIdx, keepEngine = true, resumeMs = 0L)
             }
         )
         recyclerChannels.adapter = channelAdapter
@@ -340,11 +368,11 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         when (keyCode) {
-            KeyEvent.KEYCODE_CHANNEL_UP -> {
+            KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_DPAD_RIGHT -> {
                 switchChannel(1)
                 return true
             }
-            KeyEvent.KEYCODE_CHANNEL_DOWN -> {
+            KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_DPAD_LEFT -> {
                 switchChannel(-1)
                 return true
             }
@@ -352,7 +380,13 @@ class PlayerActivity : AppCompatActivity() {
         return super.onKeyDown(keyCode, event)
     }
 
+    override fun onPause() {
+        saveCurrentPosition()
+        super.onPause()
+    }
+
     override fun onDestroy() {
+        saveCurrentPosition()
         mainHandler.removeCallbacksAndMessages(null)
         player?.release()
         player = null
