@@ -22,6 +22,7 @@
         android:visibility="gone" />
 
     <LinearLayout
+        android:id="@+id/layoutTopControls"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|start"
@@ -32,7 +33,13 @@
             android:id="@+id/btnPlayerBack"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:backgroundTint="#CC1E2229"
+            android:background="@drawable/player_btn_focus"
+            android:focusable="true"
+            android:focusableInTouchMode="true"
+            android:nextFocusRight="@id/btnSwitchEngine"
+            android:nextFocusDown="@id/recyclerPlayerChannels"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
             android:text="Geri"
             android:textColor="#FFFFFF"
             android:visibility="gone" />
@@ -42,7 +49,14 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="10dp"
-            android:backgroundTint="#CC1976D2"
+            android:background="@drawable/player_btn_focus"
+            android:focusable="true"
+            android:focusableInTouchMode="true"
+            android:nextFocusLeft="@id/btnPlayerBack"
+            android:nextFocusRight="@id/btnReconnect"
+            android:nextFocusDown="@id/recyclerPlayerChannels"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
             android:text="Motor: Media3"
             android:textColor="#FFFFFF"
             android:visibility="gone" />
@@ -52,7 +66,13 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="10dp"
-            android:backgroundTint="#CC2E7D32"
+            android:background="@drawable/player_btn_focus"
+            android:focusable="true"
+            android:focusableInTouchMode="true"
+            android:nextFocusLeft="@id/btnSwitchEngine"
+            android:nextFocusDown="@id/recyclerPlayerChannels"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
             android:text="Yeniden Bağlan"
             android:textColor="#FFFFFF"
             android:visibility="gone" />
@@ -64,6 +84,9 @@
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
         android:background="#99000000"
+        android:descendantFocusability="afterDescendants"
+        android:focusable="true"
+        android:nextFocusUp="@id/btnSwitchEngine"
         android:padding="10dp"
         android:visibility="gone" />
 
