@@ -79,7 +79,11 @@ class PlayerActivity : AppCompatActivity() {
 
         rootLayout = findViewById(R.id.rootPlayerLayout)
         playerView = findViewById(R.id.playerView)
+        playerView.useController = true
         playerView.controllerShowTimeoutMs = 4000
+        playerView.setShowNextButton(false)
+        playerView.setShowPreviousButton(false)
+
         vlcVideoLayout = findViewById(R.id.vlcVideoLayout)
         btnPlayerBack = findViewById(R.id.btnPlayerBack)
         btnSwitchEngine = findViewById(R.id.btnSwitchEngine)
