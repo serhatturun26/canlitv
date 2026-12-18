@@ -70,13 +70,14 @@ class PlayerActivity : AppCompatActivity() {
         setContentView(R.layout.activity_player)
 
         playerView = findViewById(R.id.playerView)
-        playerView.controllerShowTimeoutMs = 4000
+        playerView.controllerShowTimeoutMs = 5000
         vlcVideoLayout = findViewById(R.id.vlcVideoLayout)
         btnPlayerBack = findViewById(R.id.btnPlayerBack)
         btnSwitchEngine = findViewById(R.id.btnSwitchEngine)
         btnReconnect = findViewById(R.id.btnReconnect)
         recyclerChannels = findViewById(R.id.recyclerPlayerChannels)
 
+        setupTopButtonFocusStyles()
         updateEngineButtonLabel()
 
         btnPlayerBack.setOnClickListener {
@@ -123,6 +124,37 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    private fun setupTopButtonFocusStyles() {
+        val buttons = listOf(btnPlayerBack, btnSwitchEngine, btnReconnect)
+        for (btn in buttons) {
+            btn.setOnFocusChangeListener { v, hasFocus ->
+                if (hasFocus) {
+                    v.scaleX = 1.12f
+                    v.scaleY = 1.12f
+                    v.translationZ = 16f
+                    btn.setTextColor(Color.parseColor("#111111"))
+                } else {
+                    v.scaleX = 1.0f
+                    v.scaleY = 1.0f
+                    v.translationZ = 0f
+                    btn.setTextColor(Color.parseColor("#FFFFFF"))
+                }
+            }
+        }
+    }
+
+    private fun isAnyTopButtonFocused(): Boolean =
+        btnPlayerBack.hasFocus() || btnSwitchEngine.hasFocus() || btnReconnect.hasFocus()
+
+    private fun focusTopBar() {
+        showControlsOverlay(visible = true, triggerPlayerController = true)
+        recyclerChannels.post {
+            if (!btnSwitchEngine.requestFocus()) {
+                btnPlayerBack.requestFocus()
+            }
+        }
+    }
+
     private fun saveCurrentPosition() {
         val exo = player ?: return
         val pos = exo.currentPosition.coerceAtLeast(0L)
@@ -133,8 +165,8 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun updateEngineButtonLabel() {
         btnSwitchEngine.text = when (currentEngine) {
-            Engine.MEDIA3 -> "Motor: Media3 (VLC'ye Geç)"
-            Engine.VLC -> "Motor: VLC (Media3'e Geç)"
+            Engine.MEDIA3 -> "Motor: Media3 (VLC)"
+            Engine.VLC -> "Motor: VLC (Media3)"
         }
     }
 
@@ -368,13 +400,38 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         when (keyCode) {
-            KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+            KeyEvent.KEYCODE_CHANNEL_UP -> {
                 switchChannel(1)
                 return true
             }
-            KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_DPAD_LEFT -> {
+            KeyEvent.KEYCODE_CHANNEL_DOWN -> {
                 switchChannel(-1)
                 return true
+            }
+            KeyEvent.KEYCODE_DPAD_UP -> {
+                if (!isAnyTopButtonFocused()) {
+                    focusTopBar()
+                    return true
+                }
+            }
+            KeyEvent.KEYCODE_DPAD_DOWN -> {
+                if (isAnyTopButtonFocused() && playlistTitles.size > 1) {
+                    showControlsOverlay(visible = true, triggerPlayerController = true)
+                    recyclerChannels.requestFocus()
+                    return true
+                }
+            }
+            KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                if (!isAnyTopButtonFocused() && !recyclerChannels.hasFocus()) {
+                    switchChannel(1)
+                    return true
+                }
+            }
+            KeyEvent.KEYCODE_DPAD_LEFT -> {
+                if (!isAnyTopButtonFocused() && !recyclerChannels.hasFocus()) {
+                    switchChannel(-1)
+                    return true
+                }
             }
         }
         return super.onKeyDown(keyCode, event)
@@ -418,9 +475,26 @@ class PlayerActivity : AppCompatActivity() {
         override fun onBindViewHolder(holder: VH, position: Int) {
             val isSelected = position == activeIndex
             holder.tvTitle.text = titles.getOrElse(position) { "Kanal ${position + 1}" }
+            holder.itemView.isFocusable = true
+            holder.itemView.isFocusableInTouchMode = true
             holder.tvTitle.setBackgroundColor(
                 if (isSelected) Color.parseColor("#1976D2") else Color.parseColor("#CC1E2229")
             )
+            holder.itemView.setOnFocusChangeListener { v, hasFocus ->
+                if (hasFocus) {
+                    v.scaleX = 1.08f
+                    v.scaleY = 1.08f
+                    holder.tvTitle.setBackgroundColor(Color.parseColor("#FFD700"))
+                    holder.tvTitle.setTextColor(Color.parseColor("#111111"))
+                } else {
+                    v.scaleX = 1.0f
+                    v.scaleY = 1.0f
+                    holder.tvTitle.setBackgroundColor(
+                        if (position == activeIndex) Color.parseColor("#1976D2") else Color.parseColor("#CC1E2229")
+                    )
+                    holder.tvTitle.setTextColor(Color.parseColor("#FFFFFF"))
+                }
+            }
             holder.itemView.setOnClickListener { onSelect(position) }
         }
 
