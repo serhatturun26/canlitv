@@ -77,7 +77,7 @@ class PlayerActivity : AppCompatActivity() {
         enableFullScreen()
         setContentView(R.layout.activity_player)
 
-        rootLayout = findViewById(R.id.playerView).parent as FrameLayout
+        rootLayout = findViewById(R.id.rootPlayerLayout)
         playerView = findViewById(R.id.playerView)
         playerView.controllerShowTimeoutMs = 4000
         vlcVideoLayout = findViewById(R.id.vlcVideoLayout)
