@@ -11,6 +11,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -49,11 +50,13 @@ class PlayerActivity : AppCompatActivity() {
     private var currentEngine = Engine.MEDIA3
     private var triedTsFallbackForCurrentUrl = false
     private var appliedInitialResume = false
+    private var isOverlayVisible = false
 
     private var player: ExoPlayer? = null
     private var libVlc: LibVLC? = null
     private var vlcPlayer: MediaPlayer? = null
 
+    private lateinit var rootLayout: FrameLayout
     private lateinit var playerView: PlayerView
     private lateinit var vlcVideoLayout: VLCVideoLayout
     private lateinit var btnPlayerBack: Button
@@ -63,14 +66,20 @@ class PlayerActivity : AppCompatActivity() {
     private var channelAdapter: BottomChannelAdapter? = null
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val hideOverlayRunnable = Runnable {
+        if (!isFinishing && !isDestroyed) {
+            hideControlsOverlay()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableFullScreen()
         setContentView(R.layout.activity_player)
 
+        rootLayout = findViewById(R.id.playerView).parent as FrameLayout
         playerView = findViewById(R.id.playerView)
-        playerView.controllerShowTimeoutMs = 5000
+        playerView.controllerShowTimeoutMs = 4000
         vlcVideoLayout = findViewById(R.id.vlcVideoLayout)
         btnPlayerBack = findViewById(R.id.btnPlayerBack)
         btnSwitchEngine = findViewById(R.id.btnSwitchEngine)
@@ -88,12 +97,18 @@ class PlayerActivity : AppCompatActivity() {
         btnSwitchEngine.setOnClickListener {
             val target = if (currentEngine == Engine.MEDIA3) Engine.VLC else Engine.MEDIA3
             switchEngine(target)
+            scheduleOverlayAutoHide()
         }
 
         btnReconnect.setOnClickListener {
             if (playlistUrls.isNotEmpty()) {
                 playChannelAt(currentIndex, keepEngine = true, resumeMs = 0L)
             }
+            scheduleOverlayAutoHide()
+        }
+
+        vlcVideoLayout.setOnClickListener {
+            toggleOverlay()
         }
 
         val fallbackUrl = intent.getStringExtra("STREAM_URL") ?: ""
@@ -106,7 +121,9 @@ class PlayerActivity : AppCompatActivity() {
         setupBottomChannelList()
 
         playerView.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visibility ->
-            showControlsOverlay(visibility == View.VISIBLE, triggerPlayerController = false)
+            if (currentEngine == Engine.MEDIA3) {
+                setOverlayVisibility(visibility == View.VISIBLE, syncMedia3Controller = false)
+            }
         })
 
         initMedia3Player()
@@ -133,6 +150,7 @@ class PlayerActivity : AppCompatActivity() {
                     v.scaleY = 1.12f
                     v.translationZ = 16f
                     btn.setTextColor(Color.parseColor("#111111"))
+                    scheduleOverlayAutoHide()
                 } else {
                     v.scaleX = 1.0f
                     v.scaleY = 1.0f
@@ -146,8 +164,48 @@ class PlayerActivity : AppCompatActivity() {
     private fun isAnyTopButtonFocused(): Boolean =
         btnPlayerBack.hasFocus() || btnSwitchEngine.hasFocus() || btnReconnect.hasFocus()
 
+    private fun scheduleOverlayAutoHide() {
+        mainHandler.removeCallbacks(hideOverlayRunnable)
+        mainHandler.postDelayed(hideOverlayRunnable, 4000L)
+    }
+
+    private fun setOverlayVisibility(visible: Boolean, syncMedia3Controller: Boolean) {
+        isOverlayVisible = visible
+        val vis = if (visible) View.VISIBLE else View.GONE
+        btnPlayerBack.visibility = vis
+        btnSwitchEngine.visibility = vis
+        btnReconnect.visibility = vis
+        recyclerChannels.visibility =
+            if (visible && playlistTitles.size > 1) View.VISIBLE else View.GONE
+
+        if (visible) {
+            if (syncMedia3Controller && currentEngine == Engine.MEDIA3) {
+                playerView.showController()
+            }
+            scheduleOverlayAutoHide()
+        } else {
+            mainHandler.removeCallbacks(hideOverlayRunnable)
+            if (currentEngine == Engine.MEDIA3) {
+                playerView.hideController()
+            }
+            rootLayout.clearFocus()
+        }
+    }
+
+    private fun hideControlsOverlay() {
+        setOverlayVisibility(visible = false, syncMedia3Controller = false)
+    }
+
+    private fun toggleOverlay() {
+        if (isOverlayVisible) {
+            hideControlsOverlay()
+        } else {
+            setOverlayVisibility(visible = true, syncMedia3Controller = true)
+        }
+    }
+
     private fun focusTopBar() {
-        showControlsOverlay(visible = true, triggerPlayerController = true)
+        setOverlayVisibility(visible = true, syncMedia3Controller = true)
         recyclerChannels.post {
             if (!btnSwitchEngine.requestFocus()) {
                 btnPlayerBack.requestFocus()
@@ -197,7 +255,7 @@ class PlayerActivity : AppCompatActivity() {
                                 "Yayın sonlandı veya bağlantı kesildi.",
                                 Toast.LENGTH_SHORT
                             ).show()
-                            showControlsOverlay(true, triggerPlayerController = true)
+                            setOverlayVisibility(visible = true, syncMedia3Controller = true)
                         }
                     }
 
@@ -222,7 +280,7 @@ class PlayerActivity : AppCompatActivity() {
                             "$title (${error.errorCodeName}) açılamadı. VLC motoruna geçebilirsiniz.",
                             Toast.LENGTH_LONG
                         ).show()
-                        showControlsOverlay(true, triggerPlayerController = true)
+                        setOverlayVisibility(visible = true, syncMedia3Controller = true)
                     }
                 })
             }
@@ -251,7 +309,7 @@ class PlayerActivity : AppCompatActivity() {
                             "$title VLC ile de açılamadı.",
                             Toast.LENGTH_LONG
                         ).show()
-                        showControlsOverlay(true, triggerPlayerController = true)
+                        setOverlayVisibility(visible = true, syncMedia3Controller = false)
                     }
                 }
             }
@@ -265,6 +323,7 @@ class PlayerActivity : AppCompatActivity() {
 
         if (target == Engine.VLC) {
             player?.stop()
+            playerView.hideController()
             playerView.visibility = View.GONE
             vlcVideoLayout.visibility = View.VISIBLE
         } else {
@@ -276,18 +335,7 @@ class PlayerActivity : AppCompatActivity() {
         if (playlistUrls.isNotEmpty()) {
             playChannelAt(currentIndex, keepEngine = true, resumeMs = 0L)
         }
-    }
-
-    private fun showControlsOverlay(visible: Boolean, triggerPlayerController: Boolean) {
-        val vis = if (visible) View.VISIBLE else View.GONE
-        btnPlayerBack.visibility = vis
-        btnSwitchEngine.visibility = vis
-        btnReconnect.visibility = vis
-        recyclerChannels.visibility =
-            if (visible && playlistTitles.size > 1) View.VISIBLE else View.GONE
-        if (visible && triggerPlayerController) {
-            playerView.showController()
-        }
+        rootLayout.clearFocus()
     }
 
     private fun switchChannel(delta: Int) {
@@ -344,6 +392,7 @@ class PlayerActivity : AppCompatActivity() {
             playerView.visibility = View.GONE
             vlcVideoLayout.visibility = View.VISIBLE
             startVlcUrl(url)
+            scheduleOverlayAutoHide()
         } else {
             vlcPlayer?.stop()
             vlcVideoLayout.visibility = View.GONE
@@ -362,6 +411,7 @@ class PlayerActivity : AppCompatActivity() {
             onSelect = { selectedIdx ->
                 saveCurrentPosition()
                 playChannelAt(selectedIdx, keepEngine = true, resumeMs = 0L)
+                hideControlsOverlay()
             }
         )
         recyclerChannels.adapter = channelAdapter
@@ -400,6 +450,12 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         when (keyCode) {
+            KeyEvent.KEYCODE_BACK -> {
+                if (isOverlayVisible) {
+                    hideControlsOverlay()
+                    return true
+                }
+            }
             KeyEvent.KEYCODE_CHANNEL_UP -> {
                 switchChannel(1)
                 return true
@@ -416,7 +472,7 @@ class PlayerActivity : AppCompatActivity() {
             }
             KeyEvent.KEYCODE_DPAD_DOWN -> {
                 if (isAnyTopButtonFocused() && playlistTitles.size > 1) {
-                    showControlsOverlay(visible = true, triggerPlayerController = true)
+                    setOverlayVisibility(visible = true, syncMedia3Controller = true)
                     recyclerChannels.requestFocus()
                     return true
                 }
@@ -426,10 +482,18 @@ class PlayerActivity : AppCompatActivity() {
                     switchChannel(1)
                     return true
                 }
+                scheduleOverlayAutoHide()
             }
             KeyEvent.KEYCODE_DPAD_LEFT -> {
                 if (!isAnyTopButtonFocused() && !recyclerChannels.hasFocus()) {
                     switchChannel(-1)
+                    return true
+                }
+                scheduleOverlayAutoHide()
+            }
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                if (!isOverlayVisible) {
+                    setOverlayVisibility(visible = true, syncMedia3Controller = true)
                     return true
                 }
             }
@@ -439,6 +503,7 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onPause() {
         saveCurrentPosition()
+        mainHandler.removeCallbacks(hideOverlayRunnable)
         super.onPause()
     }
 
