@@ -11,7 +11,7 @@
         android:background="#181E29"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:padding="12dp">
+        android:padding="10dp">
 
         <Button
             android:id="@+id/btnBack"
@@ -23,20 +23,35 @@
             android:id="@+id/tvHeaderTitle"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
-            android:layout_marginEnd="12dp"
+            android:layout_marginStart="10dp"
+            android:layout_marginEnd="10dp"
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
             android:text="IPTV Yöneticisi +"
             android:textColor="#FFFFFF"
-            android:textSize="16sp"
+            android:textSize="15sp"
             android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btnSelectMode"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Seç" />
+
+        <Button
+            android:id="@+id/btnMoveSelected"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:text="Aktar"
+            android:visibility="gone" />
 
         <Button
             android:id="@+id/btnSearch"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
             android:text="Ara" />
 
         <Button
