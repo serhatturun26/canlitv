@@ -26,12 +26,14 @@ import org.json.JSONObject
 import java.io.BufferedWriter
 import java.io.File
 import java.io.FileWriter
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 class MainActivity : AppCompatActivity() {
 
     private enum class NavLevel {
         MAIN_MENU,
+        CUSTOM_LISTS_MENU,
         ITEMS_LIST,
         SEASONS_LIST,
         EPISODES_LIST
@@ -40,6 +42,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var recyclerGrid: RecyclerView
     private lateinit var layoutCenteredMenu: LinearLayout
     private lateinit var tvHeaderTitle: TextView
+    private lateinit var btnSelectMode: Button
+    private lateinit var btnMoveSelected: Button
     private lateinit var btnSearch: Button
     private lateinit var btnFilterGroup: Button
 
@@ -50,10 +54,15 @@ class MainActivity : AppCompatActivity() {
 
     private val allCategoryItems = mutableListOf<GridItem>()
     private val items = mutableListOf<GridItem>()
+    private val selectedKeys = linkedSetOf<String>()
+
     private var navLevel = NavLevel.MAIN_MENU
     private var currentCategoryType: String? = null
+    private var activeCustomListId: String = ""
+    private var activeCustomListName: String = ""
     private var activeGroupFilter: String = "Tümü"
     private var activeSearchQuery: String = ""
+    private var isSelectionMode = false
 
     private var activeSeriesId: String = ""
     private var activeSeriesTitle: String = ""
@@ -69,6 +78,8 @@ class MainActivity : AppCompatActivity() {
         recyclerGrid = findViewById(R.id.recyclerGrid)
         layoutCenteredMenu = findViewById(R.id.layoutCenteredMenu)
         tvHeaderTitle = findViewById(R.id.tvHeaderTitle)
+        btnSelectMode = findViewById(R.id.btnSelectMode)
+        btnMoveSelected = findViewById(R.id.btnMoveSelected)
         btnSearch = findViewById(R.id.btnSearch)
         btnFilterGroup = findViewById(R.id.btnFilterGroup)
 
@@ -100,6 +111,14 @@ class MainActivity : AppCompatActivity() {
             navigateBack()
         }
 
+        btnSelectMode.setOnClickListener {
+            toggleSelectionMode()
+        }
+
+        btnMoveSelected.setOnClickListener {
+            showTransferSelectedDialog()
+        }
+
         btnSearch.setOnClickListener {
             showSearchDialog()
         }
@@ -110,15 +129,23 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<Button>(R.id.btnRefreshList).setOnClickListener {
             val cat = currentCategoryType ?: "live"
-            if (cat == "favorites" || cat == "continue") {
-                loadSpecialList(cat)
-            } else {
-                loadCategory(cat, forceRefresh = true)
+            when (cat) {
+                "favorites", "continue" -> loadSpecialList(cat)
+                "custom" -> if (activeCustomListId.isNotBlank()) {
+                    loadCustomListItems(activeCustomListId, activeCustomListName)
+                } else {
+                    loadCustomListsMenu()
+                }
+                else -> loadCategory(cat, forceRefresh = true)
             }
         }
 
         findViewById<Button>(R.id.btnAddPlaylist).setOnClickListener {
-            showAddDialog()
+            if (navLevel == NavLevel.CUSTOM_LISTS_MENU) {
+                showCreateCustomListDialog()
+            } else {
+                showAddDialog()
+            }
         }
 
         loadMainMenu()
@@ -161,16 +188,384 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // --- İŞARETLEME & ÖZEL LİSTELER ---
+
+    private fun itemKey(item: GridItem): String {
+        return if (item.streamUrl.isNotBlank()) {
+            "${item.type.name}|${item.streamUrl}"
+        } else {
+            "${item.type.name}|${item.id}|${item.title}"
+        }
+    }
+
+    private fun toggleSelectionMode() {
+        if (navLevel != NavLevel.ITEMS_LIST) {
+            Toast.makeText(this, "İşaretlemek için önce bir kanal/film/dizi listesi açın.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        isSelectionMode = !isSelectionMode
+        if (!isSelectionMode) {
+            selectedKeys.clear()
+        }
+        updateSelectionButtons()
+        recyclerGrid.adapter?.notifyDataSetChanged()
+        Toast.makeText(
+            this,
+            if (isSelectionMode) "Seçim modu açık: Kartları işaretleyip Aktar'a basın." else "Seçim modu kapatıldı.",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    private fun updateSelectionButtons() {
+        btnSelectMode.text = if (isSelectionMode) "İptal" else "Seç"
+        btnMoveSelected.visibility = if (isSelectionMode) View.VISIBLE else View.GONE
+        btnMoveSelected.text = "Aktar (${selectedKeys.size})"
+    }
+
+    private fun toggleItemSelection(item: GridItem) {
+        val key = itemKey(item)
+        if (selectedKeys.contains(key)) {
+            selectedKeys.remove(key)
+        } else {
+            selectedKeys.add(key)
+        }
+        updateSelectionButtons()
+        recyclerGrid.adapter?.notifyDataSetChanged()
+    }
+
+    private fun readCustomListsArray(): JSONArray {
+        val raw = getSharedPreferences("iptv_custom_lists", Context.MODE_PRIVATE)
+            .getString("lists_json", "[]") ?: "[]"
+        return try {
+            JSONArray(raw)
+        } catch (_: Throwable) {
+            JSONArray()
+        }
+    }
+
+    private fun writeCustomListsArray(arr: JSONArray) {
+        getSharedPreferences("iptv_custom_lists", Context.MODE_PRIVATE)
+            .edit()
+            .putString("lists_json", arr.toString())
+            .commit()
+    }
+
+    private fun showCreateCustomListDialog(onCreated: ((listId: String, listName: String) -> Unit)? = null) {
+        val etName = EditText(this).apply { hint = "Örn: Spor, Haberler, Çocuk" }
+        AlertDialog.Builder(this)
+            .setTitle("Yeni Liste Oluştur")
+            .setView(etName)
+            .setPositiveButton("Oluştur") { _, _ ->
+                val name = etName.text.toString().trim()
+                if (name.isEmpty()) {
+                    Toast.makeText(this, "Liste adı boş olamaz.", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                val id = UUID.randomUUID().toString()
+                val arr = readCustomListsArray()
+                val obj = JSONObject().apply {
+                    put("id", id)
+                    put("name", name)
+                    put("items", JSONArray())
+                }
+                arr.put(obj)
+                writeCustomListsArray(arr)
+                Toast.makeText(this, "'$name' listesi oluşturuldu.", Toast.LENGTH_SHORT).show()
+                if (onCreated != null) {
+                    onCreated(id, name)
+                } else if (navLevel == NavLevel.CUSTOM_LISTS_MENU) {
+                    loadCustomListsMenu()
+                }
+            }
+            .setNegativeButton("İptal", null)
+            .show()
+    }
+
+    private fun addItemsToCustomList(listId: String, targetItems: List<GridItem>) {
+        if (targetItems.isEmpty()) return
+        val arr = readCustomListsArray()
+        var listName = "Liste"
+        var addedCount = 0
+
+        for (i in 0 until arr.length()) {
+            val listObj = arr.optJSONObject(i) ?: continue
+            if (listObj.optString("id") == listId) {
+                listName = listObj.optString("name", "Liste")
+                val existingArr = listObj.optJSONArray("items") ?: JSONArray()
+                val existingUrls = HashSet<String>()
+                for (j in 0 until existingArr.length()) {
+                    val ex = existingArr.optJSONObject(j) ?: continue
+                    val u = ex.optString("streamUrl").ifBlank { ex.optString("title") }
+                    existingUrls.add(u)
+                }
+
+                for (item in targetItems) {
+                    val marker = item.streamUrl.ifBlank { item.title }
+                    if (existingUrls.contains(marker)) continue
+                    val itemObj = JSONObject().apply {
+                        put("id", item.id)
+                        put("title", item.title)
+                        put("subtitle", item.subtitle)
+                        put("type", item.type.name)
+                        put("streamUrl", item.streamUrl)
+                        put("seriesId", item.seriesId)
+                        put("infoText", item.infoText)
+                    }
+                    existingArr.put(itemObj)
+                    existingUrls.add(marker)
+                    addedCount++
+                }
+                listObj.put("items", existingArr)
+                break
+            }
+        }
+
+        writeCustomListsArray(arr)
+        Toast.makeText(
+            this,
+            "$addedCount kanal '$listName' listesine eklendi.",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    private fun removeItemFromCustomList(listId: String, targetItem: GridItem) {
+        val arr = readCustomListsArray()
+        for (i in 0 until arr.length()) {
+            val listObj = arr.optJSONObject(i) ?: continue
+            if (listObj.optString("id") == listId) {
+                val existingArr = listObj.optJSONArray("items") ?: JSONArray()
+                val nextArr = JSONArray()
+                for (j in 0 until existingArr.length()) {
+                    val ex = existingArr.optJSONObject(j) ?: continue
+                    val same = ex.optString("title") == targetItem.title &&
+                        ex.optString("streamUrl") == targetItem.streamUrl
+                    if (!same) nextArr.put(ex)
+                }
+                listObj.put("items", nextArr)
+                break
+            }
+        }
+        writeCustomListsArray(arr)
+        Toast.makeText(this, "Listeden çıkarıldı: ${targetItem.title}", Toast.LENGTH_SHORT).show()
+        loadCustomListItems(listId, activeCustomListName)
+    }
+
+    private fun deleteCustomList(listId: String, listName: String) {
+        AlertDialog.Builder(this)
+            .setTitle("Listeyi Sil")
+            .setMessage("'$listName' listesi silinsin mi?")
+            .setPositiveButton("Sil") { _, _ ->
+                val arr = readCustomListsArray()
+                val nextArr = JSONArray()
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    if (obj.optString("id") != listId) nextArr.put(obj)
+                }
+                writeCustomListsArray(nextArr)
+                loadCustomListsMenu()
+            }
+            .setNegativeButton("İptal", null)
+            .show()
+    }
+
+    private fun showTransferSelectedDialog() {
+        val chosen = allCategoryItems.filter { selectedKeys.contains(itemKey(it)) }
+        if (chosen.isEmpty()) {
+            Toast.makeText(this, "Önce en az bir kanal işaretleyin.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        showPickCustomListDialogForItems(chosen) {
+            isSelectionMode = false
+            selectedKeys.clear()
+            updateSelectionButtons()
+            recyclerGrid.adapter?.notifyDataSetChanged()
+        }
+    }
+
+    private fun showPickCustomListDialogForItems(
+        targetItems: List<GridItem>,
+        onDone: (() -> Unit)? = null
+    ) {
+        val arr = readCustomListsArray()
+        val listIds = ArrayList<String>(arr.length() + 1)
+        val labels = ArrayList<String>(arr.length() + 1)
+
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            listIds.add(obj.optString("id"))
+            val count = obj.optJSONArray("items")?.length() ?: 0
+            labels.add("${obj.optString("name", "Liste")} ($count)")
+        }
+        labels.add("+ Yeni Liste Oluştur")
+
+        AlertDialog.Builder(this)
+            .setTitle("${targetItems.size} öğeyi hangi listeye geçireyim?")
+            .setItems(labels.toTypedArray()) { _, which ->
+                if (which == listIds.size) {
+                    showCreateCustomListDialog { newId, _ ->
+                        addItemsToCustomList(newId, targetItems)
+                        onDone?.invoke()
+                    }
+                } else {
+                    addItemsToCustomList(listIds[which], targetItems)
+                    onDone?.invoke()
+                }
+            }
+            .show()
+    }
+
+    private fun showItemActionsDialog(item: GridItem) {
+        if (currentCategoryType == "custom" && activeCustomListId.isNotBlank()) {
+            val opts = arrayOf("Oynat", "Favoriye Ekle / Çıkar", "Bu Listeden Çıkar")
+            AlertDialog.Builder(this)
+                .setTitle(item.title)
+                .setItems(opts) { _, which ->
+                    when (which) {
+                        0 -> handleItemClick(item)
+                        1 -> toggleFavorite(item)
+                        2 -> removeItemFromCustomList(activeCustomListId, item)
+                    }
+                }
+                .show()
+            return
+        }
+
+        val favLabel = if (isFavorite(item)) "Favorilerden Çıkar" else "Favoriye Ekle"
+        val opts = arrayOf("Özel Listeye Geçir...", favLabel, "Seçim Modunu Aç")
+        AlertDialog.Builder(this)
+            .setTitle(item.title)
+            .setItems(opts) { _, which ->
+                when (which) {
+                    0 -> showPickCustomListDialogForItems(listOf(item))
+                    1 -> toggleFavorite(item)
+                    2 -> {
+                        if (!isSelectionMode) {
+                            isSelectionMode = true
+                        }
+                        toggleItemSelection(item)
+                    }
+                }
+            }
+            .show()
+    }
+
+    private fun loadCustomListsMenu() {
+        isSelectionMode = false
+        selectedKeys.clear()
+        updateSelectionButtons()
+
+        navLevel = NavLevel.CUSTOM_LISTS_MENU
+        currentCategoryType = "custom"
+        activeCustomListId = ""
+        activeCustomListName = ""
+        activeGroupFilter = "Tümü"
+        activeSearchQuery = ""
+
+        val arr = readCustomListsArray()
+        val folders = ArrayList<GridItem>(arr.length() + 1)
+        folders.add(
+            GridItem(
+                id = "new_list",
+                title = "+ Yeni Liste",
+                subtitle = "Liste oluştur",
+                iconRes = android.R.drawable.ic_input_add,
+                type = ItemType.CUSTOM_LIST_FOLDER
+            )
+        )
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val id = obj.optString("id")
+            val name = obj.optString("name", "Liste")
+            val count = obj.optJSONArray("items")?.length() ?: 0
+            folders.add(
+                GridItem(
+                    id = id,
+                    title = name,
+                    subtitle = "$count Kanal",
+                    iconRes = android.R.drawable.ic_menu_agenda,
+                    type = ItemType.CUSTOM_LIST_FOLDER,
+                    customListId = id
+                )
+            )
+        }
+
+        tvHeaderTitle.text = "Listelerim (${arr.length()} Liste) — Silmek için uzun basın"
+        showGridMode()
+        items.clear()
+        items.addAll(folders)
+        recyclerGrid.adapter = GridAdapter(
+            list = items,
+            onClick = { folder ->
+                if (folder.id == "new_list") {
+                    showCreateCustomListDialog()
+                } else {
+                    loadCustomListItems(folder.customListId, folder.title)
+                }
+            },
+            onLongClick = { folder ->
+                if (folder.id != "new_list") {
+                    deleteCustomList(folder.customListId, folder.title)
+                }
+            }
+        )
+    }
+
+    private fun loadCustomListItems(listId: String, listName: String) {
+        activeCustomListId = listId
+        activeCustomListName = listName
+        currentCategoryType = "custom"
+        activeGroupFilter = "Tümü"
+        activeSearchQuery = ""
+        isSelectionMode = false
+        selectedKeys.clear()
+        updateSelectionButtons()
+
+        val arr = readCustomListsArray()
+        val list = mutableListOf<GridItem>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            if (obj.optString("id") == listId) {
+                val rawItems = obj.optJSONArray("items") ?: JSONArray()
+                for (j in 0 until rawItems.length()) {
+                    val itemObj = rawItems.optJSONObject(j) ?: continue
+                    val parsedType = runCatching { ItemType.valueOf(itemObj.optString("type")) }
+                        .getOrDefault(ItemType.CHANNEL)
+                    list.add(
+                        GridItem(
+                            id = itemObj.optString("id"),
+                            title = itemObj.optString("title"),
+                            subtitle = itemObj.optString("subtitle"),
+                            iconRes = android.R.drawable.ic_media_play,
+                            type = parsedType,
+                            streamUrl = itemObj.optString("streamUrl"),
+                            seriesId = itemObj.optString("seriesId"),
+                            infoText = itemObj.optString("infoText"),
+                            customListId = listId
+                        )
+                    )
+                }
+                break
+            }
+        }
+
+        allCategoryItems.clear()
+        allCategoryItems.addAll(list)
+        applyFiltersAndShow(listName, "Özel Liste")
+    }
+
     // --- FAVORİLER & KALDIĞIM YER ---
 
     private fun isFavorite(item: GridItem): Boolean {
-        val prefs = getSharedPreferences("iptv_favs", Context.MODE_PRIVATE)
-        val raw = prefs.getString("fav_json", "[]") ?: "[]"
+        val raw = getSharedPreferences("iptv_favs", Context.MODE_PRIVATE)
+            .getString("fav_json", "[]") ?: "[]"
         return try {
             val arr = JSONArray(raw)
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
-                if (obj.optString("title") == item.title && obj.optString("streamUrl") == item.streamUrl && item.streamUrl.isNotBlank()) {
+                if (obj.optString("title") == item.title &&
+                    obj.optString("streamUrl") == item.streamUrl &&
+                    item.streamUrl.isNotBlank()
+                ) {
                     return true
                 }
             }
@@ -193,7 +588,8 @@ class MainActivity : AppCompatActivity() {
             val arr = JSONArray(raw)
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
-                val same = obj.optString("title") == item.title && obj.optString("streamUrl") == item.streamUrl
+                val same = obj.optString("title") == item.title &&
+                    obj.optString("streamUrl") == item.streamUrl
                 if (same) {
                     removed = true
                 } else {
@@ -204,14 +600,15 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (!removed) {
-            val obj = JSONObject()
-            obj.put("id", item.id)
-            obj.put("title", item.title)
-            obj.put("subtitle", item.subtitle)
-            obj.put("type", item.type.name)
-            obj.put("streamUrl", item.streamUrl)
-            obj.put("seriesId", item.seriesId)
-            obj.put("infoText", item.infoText)
+            val obj = JSONObject().apply {
+                put("id", item.id)
+                put("title", item.title)
+                put("subtitle", item.subtitle)
+                put("type", item.type.name)
+                put("streamUrl", item.streamUrl)
+                put("seriesId", item.seriesId)
+                put("infoText", item.infoText)
+            }
             nextArr.put(obj)
         }
 
@@ -235,16 +632,17 @@ class MainActivity : AppCompatActivity() {
         val raw = prefs.getString("continue_json", "[]") ?: "[]"
         val nextArr = JSONArray()
 
-        val currentObj = JSONObject()
-        currentObj.put("id", item.id)
-        currentObj.put("title", item.title)
         val mins = (positionMs / 60000L).coerceAtLeast(0L)
         val sub = if (mins > 0) "${item.subtitle} • $mins. dk" else item.subtitle
-        currentObj.put("subtitle", sub)
-        currentObj.put("type", ItemType.CHANNEL.name)
-        currentObj.put("streamUrl", item.streamUrl)
-        currentObj.put("positionMs", positionMs)
-        currentObj.put("infoText", item.infoText)
+        val currentObj = JSONObject().apply {
+            put("id", item.id)
+            put("title", item.title)
+            put("subtitle", sub)
+            put("type", ItemType.CHANNEL.name)
+            put("streamUrl", item.streamUrl)
+            put("positionMs", positionMs)
+            put("infoText", item.infoText)
+        }
         nextArr.put(currentObj)
 
         try {
@@ -264,8 +662,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun getSavedPositionMs(streamUrl: String): Long {
         if (streamUrl.isBlank()) return 0L
-        val prefs = getSharedPreferences("iptv_continue", Context.MODE_PRIVATE)
-        val raw = prefs.getString("continue_json", "[]") ?: "[]"
+        val raw = getSharedPreferences("iptv_continue", Context.MODE_PRIVATE)
+            .getString("continue_json", "[]") ?: "[]"
         return try {
             val arr = JSONArray(raw)
             for (i in 0 until arr.length()) {
@@ -281,6 +679,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadSpecialList(specialType: String) {
+        isSelectionMode = false
+        selectedKeys.clear()
+        updateSelectionButtons()
+
         currentCategoryType = specialType
         activeGroupFilter = "Tümü"
         activeSearchQuery = ""
@@ -306,7 +708,6 @@ class MainActivity : AppCompatActivity() {
                         type = parsedType,
                         streamUrl = obj.optString("streamUrl"),
                         seriesId = obj.optString("seriesId"),
-                        posterUrl = "",
                         infoText = obj.optString("infoText")
                     )
                 )
@@ -335,12 +736,12 @@ class MainActivity : AppCompatActivity() {
             .setView(et)
             .setPositiveButton("Filtrele") { _, _ ->
                 activeSearchQuery = et.text.toString().trim()
-                val label = categoryLabel(currentCategoryType)
+                val label = if (currentCategoryType == "custom") activeCustomListName else categoryLabel(currentCategoryType)
                 applyFiltersAndShow(label, "Filtreli")
             }
             .setNeutralButton("Temizle") { _, _ ->
                 activeSearchQuery = ""
-                val label = categoryLabel(currentCategoryType)
+                val label = if (currentCategoryType == "custom") activeCustomListName else categoryLabel(currentCategoryType)
                 applyFiltersAndShow(label, "Liste")
             }
             .setNegativeButton("İptal", null)
@@ -364,7 +765,7 @@ class MainActivity : AppCompatActivity() {
             .setTitle("Grup / Tür Seçin")
             .setItems(groupArr) { _, which ->
                 activeGroupFilter = groupArr[which]
-                val label = categoryLabel(currentCategoryType)
+                val label = if (currentCategoryType == "custom") activeCustomListName else categoryLabel(currentCategoryType)
                 applyFiltersAndShow(label, "Grup")
             }
             .show()
@@ -393,8 +794,14 @@ class MainActivity : AppCompatActivity() {
         items.addAll(filtered)
         recyclerGrid.adapter = GridAdapter(
             list = items,
-            onClick = { handleItemClick(it) },
-            onLongClick = { toggleFavorite(it) }
+            onClick = { clicked ->
+                if (isSelectionMode) {
+                    toggleItemSelection(clicked)
+                } else {
+                    handleItemClick(clicked)
+                }
+            },
+            onLongClick = { showItemActionsDialog(it) }
         )
         recyclerGrid.post {
             recyclerGrid.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus()
@@ -407,6 +814,7 @@ class MainActivity : AppCompatActivity() {
         "series" -> "Diziler"
         "favorites" -> "Favoriler"
         "continue" -> "Kaldığım Yer"
+        "custom" -> "Listelerim"
         else -> "Liste"
     }
 
@@ -498,8 +906,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadMainMenu() {
+        isSelectionMode = false
+        selectedKeys.clear()
+        updateSelectionButtons()
+
         navLevel = NavLevel.MAIN_MENU
         currentCategoryType = null
+        activeCustomListId = ""
+        activeCustomListName = ""
         activeGroupFilter = "Tümü"
         activeSearchQuery = ""
         tvHeaderTitle.text = "IPTV Yöneticisi +"
@@ -509,8 +923,9 @@ class MainActivity : AppCompatActivity() {
             GridItem("1", "Canlı TV", "Xtream / M3U", android.R.drawable.ic_menu_slideshow, ItemType.CATEGORY_LIVE),
             GridItem("2", "Filmler", "VOD Arşivi", android.R.drawable.ic_media_play, ItemType.CATEGORY_VOD),
             GridItem("3", "Diziler", "Sezon & Bölüm", android.R.drawable.ic_menu_sort_by_size, ItemType.CATEGORY_SERIES),
-            GridItem("4", "Favoriler", "Uzun Bas: Ekle", android.R.drawable.btn_star_big_on, ItemType.CATEGORY_FAVORITES),
-            GridItem("5", "Kaldığım Yer", "Devam Et", android.R.drawable.ic_menu_recent_history, ItemType.CATEGORY_CONTINUE)
+            GridItem("4", "Listelerim", "Özel Listeler", android.R.drawable.ic_menu_agenda, ItemType.CATEGORY_CUSTOM_LISTS),
+            GridItem("5", "Favoriler", "Uzun Bas: Ekle", android.R.drawable.btn_star_big_on, ItemType.CATEGORY_FAVORITES),
+            GridItem("6", "Kaldığım Yer", "Devam Et", android.R.drawable.ic_menu_recent_history, ItemType.CATEGORY_CONTINUE)
         )
         items.addAll(menuItems)
 
@@ -520,8 +935,8 @@ class MainActivity : AppCompatActivity() {
 
         val inflater = LayoutInflater.from(this)
         val density = resources.displayMetrics.density
-        val cardWidthPx = (138 * density).toInt()
-        val marginPx = (12 * density).toInt()
+        val cardWidthPx = (128 * density).toInt()
+        val marginPx = (10 * density).toInt()
 
         for ((index, menuItem) in menuItems.withIndex()) {
             val cardView = inflater.inflate(R.layout.item_grid_card, layoutCenteredMenu, false)
@@ -561,6 +976,8 @@ class MainActivity : AppCompatActivity() {
             ItemType.CATEGORY_LIVE -> loadCategory("live", forceRefresh = false)
             ItemType.CATEGORY_VOD -> loadCategory("vod", forceRefresh = false)
             ItemType.CATEGORY_SERIES -> loadCategory("series", forceRefresh = false)
+            ItemType.CATEGORY_CUSTOM_LISTS -> loadCustomListsMenu()
+            ItemType.CUSTOM_LIST_FOLDER -> loadCustomListItems(item.customListId, item.title)
             ItemType.CATEGORY_FAVORITES -> loadSpecialList("favorites")
             ItemType.CATEGORY_CONTINUE -> loadSpecialList("continue")
             ItemType.SERIES_ITEM -> loadSeriesSeasons(item.seriesId, item.title, item.infoText)
@@ -631,8 +1048,8 @@ class MainActivity : AppCompatActivity() {
                     .setTitle(vodItem.title)
                     .setMessage(message)
                     .setPositiveButton(playLabel) { _, _ -> openPlayerForItem(vodItem) }
-                    .setNeutralButton(if (isFavorite(vodItem)) "Favoriden Çıkar" else "Favoriye Ekle") { _, _ ->
-                        toggleFavorite(vodItem)
+                    .setNeutralButton("Listeye Geçir") { _, _ ->
+                        showPickCustomListDialogForItems(listOf(vodItem))
                     }
                     .setNegativeButton("Kapat", null)
                     .show()
@@ -666,14 +1083,15 @@ class MainActivity : AppCompatActivity() {
                 writer.write("[")
                 for (i in list.indices) {
                     val item = list[i]
-                    val obj = JSONObject()
-                    obj.put("id", item.id)
-                    obj.put("title", item.title)
-                    obj.put("subtitle", item.subtitle)
-                    obj.put("type", item.type.name)
-                    obj.put("streamUrl", item.streamUrl)
-                    obj.put("seriesId", item.seriesId)
-                    obj.put("infoText", item.infoText)
+                    val obj = JSONObject().apply {
+                        put("id", item.id)
+                        put("title", item.title)
+                        put("subtitle", item.subtitle)
+                        put("type", item.type.name)
+                        put("streamUrl", item.streamUrl)
+                        put("seriesId", item.seriesId)
+                        put("infoText", item.infoText)
+                    }
                     if (i > 0) writer.write(",")
                     writer.write(obj.toString())
                 }
@@ -718,7 +1136,8 @@ class MainActivity : AppCompatActivity() {
         val options = arrayOf(
             "Xtream Codes API Ekle",
             "M3U / M3U8 Linki Ekle",
-            "QR Kod ile Telefondan Yükle"
+            "QR Kod ile Telefondan Yükle",
+            "Yeni Özel Liste Oluştur"
         )
         AlertDialog.Builder(this)
             .setTitle("Kaynak Seçin")
@@ -727,6 +1146,7 @@ class MainActivity : AppCompatActivity() {
                     0 -> showXtreamDialog()
                     1 -> showM3uDialog()
                     2 -> qrPhoneImportHelper.startImportDialog()
+                    3 -> showCreateCustomListDialog()
                 }
             }
             .show()
@@ -910,6 +1330,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadCategory(type: String, forceRefresh: Boolean) {
+        isSelectionMode = false
+        selectedKeys.clear()
+        updateSelectionButtons()
+
         currentCategoryType = type
         activeGroupFilter = "Tümü"
         activeSearchQuery = ""
@@ -1021,7 +1445,7 @@ class MainActivity : AppCompatActivity() {
                     recyclerGrid.adapter = GridAdapter(
                         list = items,
                         onClick = { handleItemClick(it) },
-                        onLongClick = { toggleFavorite(it) }
+                        onLongClick = { showItemActionsDialog(it) }
                     )
                 }
             } catch (t: Throwable) {
@@ -1077,25 +1501,42 @@ class MainActivity : AppCompatActivity() {
         recyclerGrid.adapter = GridAdapter(
             list = items,
             onClick = { handleItemClick(it) },
-            onLongClick = { toggleFavorite(it) }
+            onLongClick = { showItemActionsDialog(it) }
         )
     }
 
     private fun navigateBack() {
+        if (isSelectionMode) {
+            isSelectionMode = false
+            selectedKeys.clear()
+            updateSelectionButtons()
+            recyclerGrid.adapter?.notifyDataSetChanged()
+            return
+        }
         when (navLevel) {
             NavLevel.EPISODES_LIST -> loadSeriesSeasons(activeSeriesId, activeSeriesTitle, "")
             NavLevel.SEASONS_LIST -> loadCategory("series", forceRefresh = false)
-            NavLevel.ITEMS_LIST -> loadMainMenu()
+            NavLevel.ITEMS_LIST -> {
+                if (currentCategoryType == "custom") loadCustomListsMenu() else loadMainMenu()
+            }
+            NavLevel.CUSTOM_LISTS_MENU -> loadMainMenu()
             NavLevel.MAIN_MENU -> finish()
         }
     }
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
+        if (isSelectionMode) {
+            navigateBack()
+            return
+        }
         when (navLevel) {
             NavLevel.EPISODES_LIST -> loadSeriesSeasons(activeSeriesId, activeSeriesTitle, "")
             NavLevel.SEASONS_LIST -> loadCategory("series", forceRefresh = false)
-            NavLevel.ITEMS_LIST -> loadMainMenu()
+            NavLevel.ITEMS_LIST -> {
+                if (currentCategoryType == "custom") loadCustomListsMenu() else loadMainMenu()
+            }
+            NavLevel.CUSTOM_LISTS_MENU -> loadMainMenu()
             NavLevel.MAIN_MENU -> @Suppress("DEPRECATION") super.onBackPressed()
         }
     }
@@ -1119,15 +1560,22 @@ class MainActivity : AppCompatActivity() {
 
         override fun onBindViewHolder(holder: VH, position: Int) {
             val item = list[position]
-            holder.title.text = item.title
+            val checked = isSelectionMode && selectedKeys.contains(itemKey(item))
+            holder.title.text = if (checked) "[✓] ${item.title}" else item.title
             holder.sub.text = item.subtitle
             holder.icon.setImageResource(item.iconRes)
             holder.icon.scaleType = ImageView.ScaleType.FIT_CENTER
 
             applyFocusVisual(holder.itemView, holder.title, holder.sub, holder.itemView.hasFocus())
+            if (checked && !holder.itemView.hasFocus()) {
+                holder.itemView.setBackgroundColor(Color.parseColor("#2E7D32"))
+            }
 
             holder.itemView.setOnFocusChangeListener { v, hasFocus ->
                 applyFocusVisual(v, holder.title, holder.sub, hasFocus)
+                if (checked && !hasFocus) {
+                    v.setBackgroundColor(Color.parseColor("#2E7D32"))
+                }
             }
 
             holder.itemView.setOnClickListener { onClick(item) }
