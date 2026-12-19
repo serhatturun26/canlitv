@@ -21,19 +21,41 @@ class PlayerScreen extends StatefulWidget {
 class _PlayerScreenState extends State<PlayerScreen> {
   late final Player player;
   late final VideoController controller;
+  late final FocusNode _focusNode;
   late int _currentIndex;
+  bool _isBuffering = true;
+  String? _errorMessage;
 
   @override
   void initState() {
     super.initState();
     _currentIndex = widget.initialIndex;
+    _focusNode = FocusNode();
     player = Player();
     controller = VideoController(player);
+
+    player.stream.buffering.listen((buffering) {
+      if (mounted) setState(() => _isBuffering = buffering);
+    });
+
+    player.stream.error.listen((err) {
+      if (mounted && err.isNotEmpty) {
+        setState(() {
+          _errorMessage = err;
+          _isBuffering = false;
+        });
+      }
+    });
+
     _playChannel(_currentIndex);
   }
 
   void _playChannel(int index) {
-    setState(() => _currentIndex = index);
+    setState(() {
+      _currentIndex = index;
+      _isBuffering = true;
+      _errorMessage = null;
+    });
     player.open(Media(widget.channels[index].streamUrl));
   }
 
@@ -51,39 +73,96 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   @override
   void dispose() {
+    _focusNode.dispose();
     player.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return RawKeyboardListener(
-      focusNode: FocusNode()..requestFocus(),
-      onKey: (event) {
-        if (event is RawKeyDownEvent) {
-          if (event.logicalKey == LogicalKeyboardKey.arrowUp) _nextChannel();
-          if (event.logicalKey == LogicalKeyboardKey.arrowDown) _prevChannel();
+    return Focus(
+      autofocus: true,
+      focusNode: _focusNode,
+      onKeyEvent: (node, event) {
+        if (event is KeyDownEvent) {
+          if (event.logicalKey == LogicalKeyboardKey.arrowUp ||
+              event.logicalKey == LogicalKeyboardKey.channelUp) {
+            _nextChannel();
+            return KeyEventResult.handled;
+          }
+          if (event.logicalKey == LogicalKeyboardKey.arrowDown ||
+              event.logicalKey == LogicalKeyboardKey.channelDown) {
+            _prevChannel();
+            return KeyEventResult.handled;
+          }
           if (event.logicalKey == LogicalKeyboardKey.escape ||
               event.logicalKey == LogicalKeyboardKey.goBack) {
             Navigator.pop(context);
+            return KeyEventResult.handled;
           }
         }
+        return KeyEventResult.ignored;
       },
       child: Scaffold(
         backgroundColor: Colors.black,
         body: Stack(
           children: [
             Center(child: Video(controller: controller)),
+            if (_isBuffering)
+              const Center(
+                child: CircularProgressIndicator(color: Colors.white),
+              ),
+            if (_errorMessage != null)
+              Center(
+                child: Container(
+                  padding: const EdgeInsets.all(16),
+                  margin: const EdgeInsets.symmetric(horizontal: 24),
+                  color: Colors.black87,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text(
+                        'Yayın açılamadı',
+                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        _errorMessage!,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontSize: 13, color: Colors.white70),
+                      ),
+                      const SizedBox(height: 12),
+                      ElevatedButton(
+                        onPressed: () => _playChannel(_currentIndex),
+                        child: const Text('Tekrar Dene'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             Positioned(
               top: 20,
-              left: 20,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                color: Colors.black54,
-                child: Text(
-                  '${_currentIndex + 1}. ${widget.channels[_currentIndex].name}',
-                  style: const TextStyle(fontSize: 18, color: Colors.white),
-                ),
+              right: 20,
+              child: Row(
+                children: [
+                  IconButton(
+                    style: IconButton.styleFrom(backgroundColor: Colors.black54),
+                    onPressed: _prevChannel,
+                    icon: const Icon(Icons.skip_previous, color: Colors.white),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton(
+                    style: IconButton.styleFrom(backgroundColor: Colors.black54),
+                    onPressed: _nextChannel,
+                    icon: const Icon(Icons.skip_next, color: Colors.white),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton(
+                    style: IconButton.styleFrom(backgroundColor: Colors.black54),
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close, color: Colors.white),
+                  ),
+                ],
               ),
             ),
           ],
