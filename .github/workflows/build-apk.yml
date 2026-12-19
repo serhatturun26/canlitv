@@ -8,14 +8,13 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: .
     steps:
       - uses: actions/checkout@v4
 
       - name: Repo icerigini kontrol et
-        run: ls -la
+        run: |
+          ls -la
+          cat pubspec.yaml
 
       - name: Java Kurulumu
         uses: actions/setup-java@v4
@@ -29,10 +28,15 @@ jobs:
           channel: 'stable'
 
       - name: Android Klasorunu Olustur (Eksikse)
-        run: flutter create --platforms=android .
+        run: |
+          if [ ! -d "android" ]; then
+            flutter create --platforms=android --org com.example.canlitv .
+          fi
 
-      - name: Paketleri Yukle
-        run: flutter pub get
+      - name: Paketleri Yukle ve Dogrula
+        run: |
+          flutter pub get
+          flutter pub deps --style=compact
 
       - name: APK Derle (Release)
         run: flutter build apk --release --split-per-abi
