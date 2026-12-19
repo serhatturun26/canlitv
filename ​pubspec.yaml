@@ -1,5 +1,5 @@
-name: hiremco_iptv_clone
-description: Hiremco IPTV Player benzeri Xtream & M3U oynatıcı
+name: canlitv
+description: Hiremco IPTV Player benzeri Xtream & M3U oynatici
 publish_to: 'none'
 version: 1.0.0+1
 
