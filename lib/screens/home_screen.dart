@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../services/xtream_service.dart';
 import 'channel_list_screen.dart';
 import 'login_screen.dart';
+import 'vod_list_screen.dart';
 
 class HomeScreen extends StatelessWidget {
   final XtreamService service;
@@ -55,7 +56,12 @@ class HomeScreen extends StatelessWidget {
               title: 'FİLMLER (VOD)',
               icon: Icons.movie,
               color: Colors.deepPurple.shade800,
-              onTap: () {},
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => VodListScreen(service: service),
+                ),
+              ),
             ),
             const SizedBox(width: 24),
             _buildMenuCard(
