@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../services/xtream_service.dart';
 import 'channel_list_screen.dart';
+import 'login_screen.dart';
 
 class HomeScreen extends StatelessWidget {
   final XtreamService service;
@@ -12,6 +13,25 @@ class HomeScreen extends StatelessWidget {
       appBar: AppBar(
         title: const Text('Hiremco IPTV Player Clone'),
         backgroundColor: const Color(0xFF161B22),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.white,
+                side: const BorderSide(color: Colors.white54),
+              ),
+              onPressed: () {
+                Navigator.pushReplacement(
+                  context,
+                  MaterialPageRoute(builder: (_) => const LoginScreen()),
+                );
+              },
+              icon: const Icon(Icons.swap_horiz, size: 18),
+              label: const Text('Sunucu Değiştir'),
+            ),
+          ),
+        ],
       ),
       body: Padding(
         padding: const EdgeInsets.all(32.0),
