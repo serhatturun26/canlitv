@@ -1,0 +1,38 @@
+name: Build IPTV APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Java Kurulumu
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - name: Flutter Kurulumu
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+
+      - name: Paketleri Yükle
+        run: flutter pub get
+
+      - name: Android Klasörünü Oluştur (Eksikse)
+        run: flutter create --platforms=android .
+
+      - name: APK Derle (Release)
+        run: flutter build apk --release --split-per-abi
+
+      - name: APK Dosyalarını Yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: hiremco-iptv-apk
+          path: build/app/outputs/flutter-apk/*.apk
