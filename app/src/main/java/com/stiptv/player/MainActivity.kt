@@ -22,6 +22,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.Dispatchers
@@ -53,33 +55,45 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private val darkBackground = Color(0xFF0B1015)
-private val darkCard = Color(0xFF17212B)
-private val accent = Color(0xFF55D6A2)
+private val backgroundColor = Color(0xFF0B1015)
+private val cardColor = Color(0xFF17212B)
+private val accentColor = Color(0xFF55D6A2)
 
 private val httpClient = OkHttpClient.Builder()
     .connectTimeout(20, TimeUnit.SECONDS)
-    .readTimeout(40, TimeUnit.SECONDS)
+    .readTimeout(45, TimeUnit.SECONDS)
+    .callTimeout(60, TimeUnit.SECONDS)
     .build()
 
 @Composable
 fun IPTVScreen(player: ExoPlayer) {
 
-    var tab by remember { mutableStateOf("Xtream Codes") }
-
-    var playlist by remember { mutableStateOf("") }
-    var server by remember {
-        mutableStateOf("http://hdl27z.dynuddns.com:8080")
+    var selectedTab by remember {
+        mutableStateOf("Xtream Codes")
     }
 
-    var username by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
+    var playlistUrl by remember {
+        mutableStateOf("")
+    }
+
+    // Sunucu adresi uygulamaya sabit yazılmaz.
+    var server by remember {
+        mutableStateOf("")
+    }
+
+    var username by remember {
+        mutableStateOf("")
+    }
+
+    var password by remember {
+        mutableStateOf("")
+    }
 
     var channels by remember {
         mutableStateOf<List<Channel>>(emptyList())
     }
 
-    var selected by remember {
+    var selectedChannel by remember {
         mutableStateOf<Channel?>(null)
     }
 
@@ -87,7 +101,13 @@ fun IPTVScreen(player: ExoPlayer) {
         mutableStateOf("IPTV hesabınızla giriş yapın.")
     }
 
-    var loading by remember { mutableStateOf(false) }
+    var loading by remember {
+        mutableStateOf(false)
+    }
+
+    var searchText by remember {
+        mutableStateOf("")
+    }
 
     val scope = rememberCoroutineScope()
 
@@ -97,31 +117,36 @@ fun IPTVScreen(player: ExoPlayer) {
         }
     }
 
+    val filteredChannels = channels.filter {
+        it.name.contains(searchText, ignoreCase = true) ||
+        it.group.contains(searchText, ignoreCase = true)
+    }
+
     MaterialTheme(
         colorScheme = darkColorScheme(
-            primary = accent,
-            background = darkBackground,
-            surface = darkCard
+            primary = accentColor,
+            background = backgroundColor,
+            surface = cardColor
         )
     ) {
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(darkBackground)
+                .background(backgroundColor)
                 .padding(16.dp)
         ) {
 
             Text(
-                "ST İPTV Player",
+                text = "ST IPTV Player",
                 color = Color.White,
                 fontSize = 27.sp,
                 fontWeight = FontWeight.Bold
             )
 
             Text(
-                "Premium IPTV Experience",
-                color = accent,
+                text = "Your personal IPTV player",
+                color = accentColor,
                 fontSize = 12.sp
             )
 
@@ -130,23 +155,59 @@ fun IPTVScreen(player: ExoPlayer) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                listOf("M3U", "Xtream Codes").forEach {
+
+                listOf("Xtream Codes", "M3U").forEach { tab ->
+
                     FilterChip(
-                        selected = tab == it,
-                        onClick = { tab = it },
-                        label = { Text(it) }
+                        selected = selectedTab == tab,
+                        onClick = {
+                            selectedTab = tab
+                            message = "Bağlantı bilgilerinizi girin."
+                        },
+                        label = {
+                            Text(tab)
+                        }
                     )
                 }
             }
 
             Spacer(Modifier.height(12.dp))
 
-            if (tab == "M3U") {
+            if (selectedTab == "Xtream Codes") {
 
                 OutlinedTextField(
-                    value = playlist,
-                    onValueChange = { playlist = it },
-                    label = { Text("M3U / M3U8 URL") },
+                    value = server,
+                    onValueChange = { server = it },
+                    label = {
+                        Text("Sunucu adresi")
+                    },
+                    placeholder = {
+                        Text("http://sunucu:8080")
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+
+                Spacer(Modifier.height(8.dp))
+
+                OutlinedTextField(
+                    value = username,
+                    onValueChange = { username = it },
+                    label = {
+                        Text("Kullanıcı adı")
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+
+                Spacer(Modifier.height(8.dp))
+
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = {
+                        Text("Şifre")
+                    },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
                 )
@@ -154,25 +215,11 @@ fun IPTVScreen(player: ExoPlayer) {
             } else {
 
                 OutlinedTextField(
-                    value = server,
-                    onValueChange = { server = it },
-                    label = { Text("Sunucu URL") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true
-                )
-
-                OutlinedTextField(
-                    value = username,
-                    onValueChange = { username = it },
-                    label = { Text("Kullanıcı adı") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true
-                )
-
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
-                    label = { Text("Şifre") },
+                    value = playlistUrl,
+                    onValueChange = { playlistUrl = it },
+                    label = {
+                        Text("M3U / M3U8 bağlantısı")
+                    },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
                 )
@@ -181,6 +228,7 @@ fun IPTVScreen(player: ExoPlayer) {
             Spacer(Modifier.height(12.dp))
 
             Button(
+                enabled = !loading,
                 onClick = {
 
                     loading = true
@@ -189,9 +237,11 @@ fun IPTVScreen(player: ExoPlayer) {
                     scope.launch {
 
                         val result = withContext(Dispatchers.IO) {
+
                             runCatching {
-                                if (tab == "M3U") {
-                                    loadM3U(playlist)
+
+                                if (selectedTab == "M3U") {
+                                    loadM3U(playlistUrl)
                                 } else {
                                     loadXtream(
                                         server,
@@ -206,42 +256,45 @@ fun IPTVScreen(player: ExoPlayer) {
                             emptyList()
                         }
 
-                        selected = null
+                        selectedChannel = null
 
                         message = result.fold(
-                            { "${it.size} kanal yüklendi." },
-                            { "Hata: ${it.message}" }
+                            { "${it.size} kanal başarıyla yüklendi." },
+                            { "Bağlantı hatası: ${it.message}" }
                         )
 
                         loading = false
                     }
                 },
-                enabled = !loading,
                 modifier = Modifier.fillMaxWidth()
             ) {
+
                 Text(
-                    if (loading) "YÜKLENİYOR..."
+                    if (loading) "BAĞLANIYOR..."
                     else "BAĞLAN"
                 )
             }
 
             Text(
-                message,
-                color = accent,
+                text = message,
+                color = accentColor,
                 fontSize = 12.sp,
                 modifier = Modifier.padding(vertical = 10.dp)
             )
 
-            selected?.let { channel ->
+            selectedChannel?.let { channel ->
 
                 Text(
-                    "Şimdi oynatılıyor: ${channel.name}",
+                    text = "Şimdi oynatılıyor: ${channel.name}",
                     color = Color.White,
                     fontWeight = FontWeight.Bold
                 )
 
+                Spacer(Modifier.height(6.dp))
+
                 AndroidView(
                     factory = { context ->
+
                         PlayerView(context).apply {
                             this.player = player
                             useController = true
@@ -257,8 +310,23 @@ fun IPTVScreen(player: ExoPlayer) {
                 )
             }
 
+            if (channels.isNotEmpty()) {
+
+                OutlinedTextField(
+                    value = searchText,
+                    onValueChange = {
+                        searchText = it
+                    },
+                    label = {
+                        Text("Kanal veya kategori ara")
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+            }
+
             Text(
-                "CANLI TV KANALLARI",
+                text = "CANLI TV KANALLARI",
                 color = Color.White,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(vertical = 10.dp)
@@ -268,18 +336,18 @@ fun IPTVScreen(player: ExoPlayer) {
                 verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
 
-                items(channels) { channel ->
+                items(filteredChannels) { channel ->
 
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(
-                                darkCard,
+                                cardColor,
                                 RoundedCornerShape(10.dp)
                             )
                             .clickable {
 
-                                selected = channel
+                                selectedChannel = channel
 
                                 player.setMediaItem(
                                     MediaItem.fromUri(
@@ -297,22 +365,23 @@ fun IPTVScreen(player: ExoPlayer) {
                         Column(
                             modifier = Modifier.weight(1f)
                         ) {
+
                             Text(
-                                channel.name,
+                                text = channel.name,
                                 color = Color.White,
                                 fontWeight = FontWeight.Medium
                             )
 
                             Text(
-                                channel.group,
+                                text = channel.group,
                                 color = Color.LightGray,
                                 fontSize = 11.sp
                             )
                         }
 
                         Text(
-                            "▶",
-                            color = accent
+                            text = "▶",
+                            color = accentColor
                         )
                     }
                 }
@@ -324,10 +393,10 @@ fun IPTVScreen(player: ExoPlayer) {
 private fun fetch(url: String): String {
 
     require(
-        url.startsWith("https://", true) ||
-        url.startsWith("http://", true)
+        url.startsWith("http://", true) ||
+        url.startsWith("https://", true)
     ) {
-        "Geçerli HTTP veya HTTPS adresi gerekli."
+        "HTTP veya HTTPS adresi girilmelidir."
     }
 
     val request = Request.Builder()
@@ -335,28 +404,29 @@ private fun fetch(url: String): String {
         .header("User-Agent", "ST-IPTV-Player/1.0")
         .build()
 
-    httpClient.newCall(request).execute().use {
+    httpClient.newCall(request).execute().use { response ->
 
-        if (!it.isSuccessful) {
-            error("Sunucu HTTP hatası: ${it.code}")
+        if (!response.isSuccessful) {
+            error("Sunucu HTTP hatası: ${response.code}")
         }
 
-        return it.body?.string()
-            ?: error("Sunucudan boş yanıt geldi.")
+        return response.body?.string()
+            ?: error("Sunucu boş yanıt verdi.")
     }
 }
 
 private fun loadM3U(url: String): List<Channel> {
 
     require(url.isNotBlank()) {
-        "M3U adresi girilmedi."
+        "M3U bağlantısı girilmedi."
     }
 
     val content = fetch(url.trim())
+
     val result = mutableListOf<Channel>()
 
-    var name = "Bilinmeyen kanal"
-    var group = "Genel"
+    var channelName = "Bilinmeyen kanal"
+    var groupName = "Genel"
 
     content.lineSequence().forEach { raw ->
 
@@ -366,11 +436,13 @@ private fun loadM3U(url: String): List<Channel> {
 
             line.startsWith("#EXTINF", true) -> {
 
-                name = line.substringAfterLast(",")
+                channelName = line.substringAfterLast(",")
                     .trim()
-                    .ifBlank { "Bilinmeyen kanal" }
+                    .ifBlank {
+                        "Bilinmeyen kanal"
+                    }
 
-                group = Regex(
+                groupName = Regex(
                     """group-title="([^"]*)""""
                 ).find(line)?.groupValues?.get(1)
                     ?: "Genel"
@@ -380,10 +452,18 @@ private fun loadM3U(url: String): List<Channel> {
             line.startsWith("https://", true) -> {
 
                 result.add(
-                    Channel(name, line, group)
+                    Channel(
+                        name = channelName,
+                        url = line,
+                        group = groupName
+                    )
                 )
             }
         }
+    }
+
+    require(result.isNotEmpty()) {
+        "M3U listesinde kanal bulunamadı."
     }
 
     return result
@@ -398,33 +478,51 @@ private fun loadXtream(
     val base = server.trim().trimEnd('/')
 
     require(
-        base.startsWith("https://", true) ||
-        base.startsWith("http://", true)
+        base.startsWith("http://", true) ||
+        base.startsWith("https://", true)
     ) {
-        "HTTP veya HTTPS sunucu adresi gerekli."
+        "Geçerli HTTP veya HTTPS sunucu adresi girin."
     }
 
     require(username.isNotBlank() && password.isNotBlank()) {
-        "Kullanıcı adı ve şifre gerekli."
+        "Kullanıcı adı ve şifre gereklidir."
     }
 
     val user = URLEncoder.encode(username, "UTF-8")
     val pass = URLEncoder.encode(password, "UTF-8")
 
-    val api =
+    val apiUrl =
         "$base/player_api.php?username=$user&password=$pass"
 
-    val auth = JSONObject(fetch(api))
+    val authResponse = JSONObject(fetch(apiUrl))
 
-    require(auth.optInt("auth") == 1) {
-        "Xtream hesabı doğrulanamadı. Bilgileri kontrol edin."
+    val userInfo = authResponse.optJSONObject("user_info")
+
+    val authValue = if (userInfo != null) {
+        userInfo.optInt("auth", 0)
+    } else {
+        authResponse.optInt("auth", 0)
     }
 
-    val response = fetch(
-        "$api&action=get_live_streams"
+    val status = userInfo?.optString("status", "")
+
+    require(authValue == 1) {
+        "Hesap doğrulanamadı. Sunucu API yanıtı veya hesap bilgileri hatalı."
+    }
+
+    require(
+        status.isNullOrBlank() ||
+        status.equals("Active", true)
+    ) {
+        "IPTV hesabı aktif değil."
+    }
+
+    val streamsResponse = fetch(
+        "$apiUrl&action=get_live_streams"
     )
 
-    val array = JSONArray(response)
+    val array = JSONArray(streamsResponse)
+
     val result = mutableListOf<Channel>()
 
     for (i in 0 until array.length()) {
@@ -433,6 +531,8 @@ private fun loadXtream(
 
         val id = item.optString("stream_id")
 
+        if (id.isBlank()) continue
+
         val name = item.optString(
             "name",
             "Kanal $id"
@@ -440,19 +540,30 @@ private fun loadXtream(
 
         val category = item.optString(
             "category_name",
-            "Canlı TV"
+            item.optString("category_id", "Canlı TV")
         )
 
-        if (id.isNotBlank()) {
-
-            result.add(
-                Channel(
-                    name = name,
-                    group = category,
-                    url = "$base/live/$user/$pass/$id.ts"
-                )
-            )
+        val extension = item.optString(
+            "container_extension",
+            "ts"
+        ).ifBlank {
+            "ts"
         }
+
+        val streamUrl =
+            "$base/live/$user/$pass/$id.$extension"
+
+        result.add(
+            Channel(
+                name = name,
+                url = streamUrl,
+                group = category
+            )
+        )
+    }
+
+    require(result.isNotEmpty()) {
+        "Hesap doğrulandı fakat canlı kanal bulunamadı."
     }
 
     return result
