@@ -75,6 +75,9 @@ class _ChannelListScreenState extends State<ChannelListScreen> {
       _channels = chs;
       _loadingChannels = false;
     });
+    if (chs.isNotEmpty) {
+      _loadEpgForChannel(chs.first.streamId);
+    }
   }
 
   Future<void> _loadEpgForChannel(String streamId) async {
@@ -196,37 +199,32 @@ class _ChannelListScreenState extends State<ChannelListScreen> {
                           itemBuilder: (context, index) {
                             final channel = visibleChannels[index];
                             final isFav = _favoriteIds.contains(channel.streamId);
+                            final isActive = _activeEpgStreamId == channel.streamId;
                             return ListTile(
+                              selected: isActive,
+                              selectedTileColor: Colors.blue.withOpacity(0.12),
                               leading: const Icon(Icons.tv),
                               title: Text(channel.name),
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  IconButton(
-                                    tooltip: 'Yayın Akışı (EPG)',
-                                    icon: const Icon(Icons.schedule, size: 20),
-                                    onPressed: () =>
-                                        _loadEpgForChannel(channel.streamId),
-                                  ),
-                                  IconButton(
-                                    icon: Icon(
-                                      isFav ? Icons.star : Icons.star_border,
-                                      color: isFav ? Colors.amber : null,
-                                    ),
-                                    onPressed: () =>
-                                        _toggleFavorite(channel.streamId),
-                                  ),
-                                ],
-                              ),
-                              onTap: () => Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => PlayerScreen(
-                                    channels: visibleChannels,
-                                    initialIndex: index,
-                                  ),
+                              trailing: IconButton(
+                                icon: Icon(
+                                  isFav ? Icons.star : Icons.star_border,
+                                  color: isFav ? Colors.amber : null,
                                 ),
+                                onPressed: () =>
+                                    _toggleFavorite(channel.streamId),
                               ),
+                              onTap: () {
+                                _loadEpgForChannel(channel.streamId);
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => PlayerScreen(
+                                      channels: visibleChannels,
+                                      initialIndex: index,
+                                    ),
+                                  ),
+                                );
+                              },
                             );
                           },
                         ),
