@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../services/qr_pair_service.dart';
 import '../services/xtream_service.dart';
 import '../services/xtream_service_ext.dart';
 import 'home_screen.dart';
@@ -28,6 +30,74 @@ class _LoginScreenState extends State<LoginScreen> {
     _urlController.text = prefs.getString('url') ?? '';
     _userController.text = prefs.getString('user') ?? '';
     _passController.text = prefs.getString('pass') ?? '';
+  }
+
+  Future<void> _openQrDialog() async {
+    final session = await QrPairSession.start();
+    if (!mounted) return;
+
+    if (session == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Yerel ağ IP adresi bulunamadı. Wi-Fi bağlantısını kontrol et.'),
+        ),
+      );
+      return;
+    }
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF161B22),
+        title: const Text('Telefonla QR Tara'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(12),
+              color: Colors.white,
+              child: QrImageView(
+                data: session.pairUrl,
+                version: QrVersions.auto,
+                size: 210,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              session.pairUrl,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 12, color: Colors.white70),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () async {
+              await session.close();
+              if (ctx.mounted) Navigator.pop(ctx);
+            },
+            child: const Text('İptal'),
+          ),
+        ],
+      ),
+    );
+
+    final creds = await session.result;
+    if (mounted && Navigator.canPop(context)) {
+      Navigator.pop(context);
+    }
+
+    if (creds != null && mounted) {
+      setState(() {
+        if (creds.url.isNotEmpty) _urlController.text = creds.url;
+        if (creds.username.isNotEmpty) _userController.text = creds.username;
+        if (creds.password.isNotEmpty) _passController.text = creds.password;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Bilgiler telefondan alındı.')),
+      );
+    }
   }
 
   Future<void> _connect() async {
@@ -119,6 +189,16 @@ class _LoginScreenState extends State<LoginScreen> {
                   child: _isLoading
                       ? const CircularProgressIndicator(color: Colors.white)
                       : const Text('BAĞLAN', style: TextStyle(fontSize: 16)),
+                ),
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                height: 44,
+                child: OutlinedButton.icon(
+                  onPressed: _isLoading ? null : _openQrDialog,
+                  icon: const Icon(Icons.qr_code_2),
+                  label: const Text('Telefondan QR ile Yükle'),
                 ),
               ),
             ],
