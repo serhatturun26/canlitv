@@ -37,10 +37,10 @@ class _LoginScreenState extends State<LoginScreen> {
       password: _passController.text.trim(),
     );
 
-    final ok = await service.login();
+    final result = await service.loginWithDetail();
     setState(() => _isLoading = false);
 
-    if (ok && mounted) {
+    if (result.ok && mounted) {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('url', _urlController.text.trim());
       await prefs.setString('user', _userController.text.trim());
@@ -52,9 +52,17 @@ class _LoginScreenState extends State<LoginScreen> {
       );
     } else if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Giriş başarısız! Bilgileri kontrol edin.')),
+        SnackBar(content: Text('Giriş başarısız: ${result.message}')),
       );
     }
+  }
+
+  @override
+  void dispose() {
+    _urlController.dispose();
+    _userController.dispose();
+    _passController.dispose();
+    super.dispose();
   }
 
   @override
