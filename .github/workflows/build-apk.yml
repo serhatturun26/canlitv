@@ -73,6 +73,29 @@ jobs:
           p.write_text(txt, encoding='utf-8')
           EOF
 
+      - name: Bilinen Dart yazim kalintilarini temizle
+        run: |
+          python3 - <<'EOF'
+          from pathlib import Path
+          import re
+
+          home = Path('lib/screens/home_screen.dart')
+          if home.exists():
+              src = home.read_text(encoding='utf-8')
+              fixed = re.sub(r'Icon\(\s*icon:\s*widget\.icon', 'Icon(widget.icon', src)
+              if fixed != src:
+                  home.write_text(fixed, encoding='utf-8')
+                  print('Fixed Icon(icon: widget.icon) in home_screen.dart')
+
+          epg = Path('lib/services/xtream_epg_ext.dart')
+          if epg.exists():
+              src = epg.read_text(encoding='utf-8')
+              fixed = src.replace('whereType>().map', 'whereType>().map')
+              if fixed != src:
+                  epg.write_text(fixed, encoding='utf-8')
+                  print('Fixed whereType generic in xtream_epg_ext.dart')
+          EOF
+
       - name: APK Derle (Release)
         run: flutter build apk --release --split-per-abi --no-pub
 
