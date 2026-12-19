@@ -11,8 +11,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Repo icerigini kontrol et
+      - name: Repo icerigini kontrol et ve gizli karakterleri temizle
         run: |
+          python3 - <<'EOF'
+          import os, unicodedata
+
+          invisible = {'\u200b', '\u200c', '\u200d', '\ufeff'}
+          for name in os.listdir('.'):
+              cleaned = ''.join(ch for ch in name if ch not in invisible)
+              cleaned = unicodedata.normalize('NFC', cleaned)
+              if cleaned != name and os.path.exists(name) and not os.path.exists(cleaned):
+                  os.rename(name, cleaned)
+                  print(f'Renamed: {repr(name)} -> {repr(cleaned)}')
+          EOF
           ls -la
           cat pubspec.yaml
 
