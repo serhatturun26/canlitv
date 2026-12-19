@@ -23,6 +23,7 @@ class _ChannelListScreenState extends State<ChannelListScreen> {
   String _searchQuery = '';
   bool _onlyFavorites = false;
   bool _loadingChannels = false;
+  bool _loadingEpg = false;
 
   @override
   void initState() {
@@ -77,11 +78,20 @@ class _ChannelListScreenState extends State<ChannelListScreen> {
   }
 
   Future<void> _loadEpgForChannel(String streamId) async {
-    setState(() => _activeEpgStreamId = streamId);
+    setState(() {
+      _activeEpgStreamId = streamId;
+      if (!_epgCache.containsKey(streamId)) {
+        _loadingEpg = true;
+      }
+    });
     if (_epgCache.containsKey(streamId)) return;
+
     final entries = await widget.service.getShortEpg(streamId, limit: 2);
     if (!mounted) return;
-    setState(() => _epgCache[streamId] = entries);
+    setState(() {
+      _epgCache[streamId] = entries;
+      _loadingEpg = false;
+    });
   }
 
   List<ChannelModel> get _filteredChannels {
@@ -96,7 +106,8 @@ class _ChannelListScreenState extends State<ChannelListScreen> {
   @override
   Widget build(BuildContext context) {
     final visibleChannels = _filteredChannels;
-    final activeEpg = _activeEpgStreamId != null ? _epgCache[_activeEpgStreamId!] : null;
+    final activeEpg =
+        _activeEpgStreamId != null ? _epgCache[_activeEpgStreamId!] : null;
 
     return Scaffold(
       appBar: AppBar(
@@ -153,19 +164,29 @@ class _ChannelListScreenState extends State<ChannelListScreen> {
                     onChanged: (v) => setState(() => _searchQuery = v),
                   ),
                 ),
-                if (activeEpg != null && activeEpg.isNotEmpty)
+                if (_activeEpgStreamId != null)
                   Container(
                     width: double.infinity,
-                    margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    margin:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                     padding: const EdgeInsets.all(8),
                     color: const Color(0xFF161B22),
-                    child: Text(
-                      'Şimdi: ${activeEpg.first.title}'
-                      '${activeEpg.length > 1 ? '  •  Sonraki: ${activeEpg[1].title}' : ''}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12, color: Colors.white70),
-                    ),
+                    child: _loadingEpg
+                        ? const Text(
+                            'Yayın akışı yükleniyor...',
+                            style:
+                                TextStyle(fontSize: 12, color: Colors.white70),
+                          )
+                        : Text(
+                            (activeEpg != null && activeEpg.isNotEmpty)
+                                ? 'Şimdi: ${activeEpg.first.title}'
+                                    '${activeEpg.length > 1 ? '  •  Sonraki: ${activeEpg[1].title}' : ''}'
+                                : 'Bu kanal için EPG verisi bulunamadı.',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                fontSize: 12, color: Colors.white70),
+                          ),
                   ),
                 Expanded(
                   child: _loadingChannels
@@ -184,14 +205,16 @@ class _ChannelListScreenState extends State<ChannelListScreen> {
                                   IconButton(
                                     tooltip: 'Yayın Akışı (EPG)',
                                     icon: const Icon(Icons.schedule, size: 20),
-                                    onPressed: () => _loadEpgForChannel(channel.streamId),
+                                    onPressed: () =>
+                                        _loadEpgForChannel(channel.streamId),
                                   ),
                                   IconButton(
                                     icon: Icon(
                                       isFav ? Icons.star : Icons.star_border,
                                       color: isFav ? Colors.amber : null,
                                     ),
-                                    onPressed: () => _toggleFavorite(channel.streamId),
+                                    onPressed: () =>
+                                        _toggleFavorite(channel.streamId),
                                   ),
                                 ],
                               ),
