@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../services/xtream_service.dart';
 import 'channel_list_screen.dart';
 import 'login_screen.dart';
+import 'series_list_screen.dart';
 import 'vod_list_screen.dart';
 
 class HomeScreen extends StatelessWidget {
@@ -69,7 +70,12 @@ class HomeScreen extends StatelessWidget {
               title: 'DİZİLER',
               icon: Icons.tv,
               color: Colors.teal.shade800,
-              onTap: () {},
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => SeriesListScreen(service: service),
+                ),
+              ),
             ),
           ],
         ),
