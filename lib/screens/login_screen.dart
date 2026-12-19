@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/xtream_service.dart';
+import '../services/xtream_service_ext.dart';
 import 'home_screen.dart';
 
 class LoginScreen extends StatefulWidget {
