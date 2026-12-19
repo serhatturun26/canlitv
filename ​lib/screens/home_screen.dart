@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import '../services/xtream_service.dart';
 import 'channel_list_screen.dart';
 import 'login_screen.dart';
+import 'series_list_screen.dart';
+import 'vod_list_screen.dart';
 
 class HomeScreen extends StatelessWidget {
   final XtreamService service;
@@ -14,17 +16,15 @@ class HomeScreen extends StatelessWidget {
         title: const Text('Hiremco IPTV Player Clone'),
         backgroundColor: const Color(0xFF161B22),
         actions: [
-          TextButton.icon(
-            onPressed: () {
-              Navigator.pushReplacement(
-                context,
-                MaterialPageRoute(builder: (_) => const LoginScreen()),
-              );
-            },
-            icon: const Icon(Icons.swap_horiz, color: Colors.white),
-            label: const Text(
-              'Sunucu Değiştir',
-              style: TextStyle(color: Colors.white),
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: _FocusableActionButton(
+              onPressed: () {
+                Navigator.pushReplacement(
+                  context,
+                  MaterialPageRoute(builder: (_) => const LoginScreen()),
+                );
+              },
             ),
           ),
         ],
@@ -33,11 +33,11 @@ class HomeScreen extends StatelessWidget {
         padding: const EdgeInsets.all(32.0),
         child: Row(
           children: [
-            _buildMenuCard(
-              context,
+            _FocusableMenuCard(
+              autofocus: true,
               title: 'CANLI TV',
               icon: Icons.live_tv,
-              color: Colors.blue.shade800,
+              baseColor: Colors.blue.shade800,
               onTap: () => Navigator.push(
                 context,
                 MaterialPageRoute(
@@ -46,54 +46,171 @@ class HomeScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 24),
-            _buildMenuCard(
-              context,
+            _FocusableMenuCard(
               title: 'FİLMLER (VOD)',
               icon: Icons.movie,
-              color: Colors.deepPurple.shade800,
-              onTap: () {},
+              baseColor: Colors.deepPurple.shade800,
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => VodListScreen(service: service),
+                ),
+              ),
             ),
             const SizedBox(width: 24),
-            _buildMenuCard(
-              context,
+            _FocusableMenuCard(
               title: 'DİZİLER',
               icon: Icons.tv,
-              color: Colors.teal.shade800,
-              onTap: () {},
+              baseColor: Colors.teal.shade800,
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => SeriesListScreen(service: service),
+                ),
+              ),
             ),
           ],
         ),
       ),
     );
   }
+}
 
-  Widget _buildMenuCard(
-    BuildContext context, {
-    required String title,
-    required IconData icon,
-    required Color color,
-    required VoidCallback onTap,
-  }) {
-    return Expanded(
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
-        child: Container(
-          height: 220,
-          decoration: BoxDecoration(
-            color: color,
-            borderRadius: BorderRadius.circular(16),
+class _FocusableActionButton extends StatefulWidget {
+  final VoidCallback onPressed;
+  const _FocusableActionButton({required this.onPressed});
+
+  @override
+  State<_FocusableActionButton> createState() => _FocusableActionButtonState();
+}
+
+class _FocusableActionButtonState extends State<_FocusableActionButton> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return FocusableActionDetector(
+      onShowFocusHighlight: (v) => setState(() => _focused = v),
+      actions: {
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (_) {
+            widget.onPressed();
+            return null;
+          },
+        ),
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 120),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(
+          color: _focused ? Colors.amber : Colors.transparent,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: _focused ? Colors.white : Colors.white54,
+            width: _focused ? 3 : 1,
           ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, size: 64, color: Colors.white),
-              const SizedBox(height: 16),
-              Text(
-                title,
-                style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.swap_horiz,
+              size: 18,
+              color: _focused ? Colors.black : Colors.white,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              'Sunucu Değiştir',
+              style: TextStyle(
+                color: _focused ? Colors.black : Colors.white,
+                fontWeight: _focused ? FontWeight.bold : FontWeight.w500,
               ),
-            ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FocusableMenuCard extends StatefulWidget {
+  final String title;
+  final IconData icon;
+  final Color baseColor;
+  final VoidCallback onTap;
+  final bool autofocus;
+
+  const _FocusableMenuCard({
+    required this.title,
+    required this.icon,
+    required this.baseColor,
+    required this.onTap,
+    this.autofocus = false,
+  });
+
+  @override
+  State<_FocusableMenuCard> createState() => _FocusableMenuCardState();
+}
+
+class _FocusableMenuCardState extends State<_FocusableMenuCard> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: FocusableActionDetector(
+        autofocus: widget.autofocus,
+        onShowFocusHighlight: (v) => setState(() => _focused = v),
+        actions: {
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              widget.onTap();
+              return null;
+            },
+          ),
+        },
+        child: AnimatedScale(
+          scale: _focused ? 1.05 : 1.0,
+          duration: const Duration(milliseconds: 140),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 140),
+            height: 220,
+            decoration: BoxDecoration(
+              color: widget.baseColor,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: _focused ? Colors.amberAccent : Colors.transparent,
+                width: _focused ? 5 : 0,
+              ),
+              boxShadow: _focused
+                  ? [
+                      BoxShadow(
+                        color: Colors.amber.withOpacity(0.55),
+                        blurRadius: 24,
+                        spreadRadius: 3,
+                      ),
+                    ]
+                  : const [],
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  widget.icon,
+                  size: _focused ? 72 : 64,
+                  color: _focused ? Colors.amberAccent : Colors.white,
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  widget.title,
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.bold,
+                    color: _focused ? Colors.amberAccent : Colors.white,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
