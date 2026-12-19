@@ -30,7 +30,9 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
+import org.json.JSONObject
 import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
 
 data class Channel(
     val name: String,
@@ -55,12 +57,21 @@ private val darkBackground = Color(0xFF0B1015)
 private val darkCard = Color(0xFF17212B)
 private val accent = Color(0xFF55D6A2)
 
+private val httpClient = OkHttpClient.Builder()
+    .connectTimeout(20, TimeUnit.SECONDS)
+    .readTimeout(40, TimeUnit.SECONDS)
+    .build()
+
 @Composable
 fun IPTVScreen(player: ExoPlayer) {
 
-    var tab by remember { mutableStateOf("M3U") }
+    var tab by remember { mutableStateOf("Xtream Codes") }
+
     var playlist by remember { mutableStateOf("") }
-    var server by remember { mutableStateOf("") }
+    var server by remember {
+        mutableStateOf("http://hdl27z.dynuddns.com:8080")
+    }
+
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
 
@@ -76,9 +87,7 @@ fun IPTVScreen(player: ExoPlayer) {
         mutableStateOf("IPTV hesabınızla giriş yapın.")
     }
 
-    var loading by remember {
-        mutableStateOf(false)
-    }
+    var loading by remember { mutableStateOf(false) }
 
     val scope = rememberCoroutineScope()
 
@@ -197,6 +206,8 @@ fun IPTVScreen(player: ExoPlayer) {
                             emptyList()
                         }
 
+                        selected = null
+
                         message = result.fold(
                             { "${it.size} kanal yüklendi." },
                             { "Hata: ${it.message}" }
@@ -209,7 +220,7 @@ fun IPTVScreen(player: ExoPlayer) {
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    if (loading) "Yükleniyor..."
+                    if (loading) "YÜKLENİYOR..."
                     else "BAĞLAN"
                 )
             }
@@ -233,6 +244,7 @@ fun IPTVScreen(player: ExoPlayer) {
                     factory = { context ->
                         PlayerView(context).apply {
                             this.player = player
+                            useController = true
                             layoutParams = ViewGroup.LayoutParams(
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -311,8 +323,11 @@ fun IPTVScreen(player: ExoPlayer) {
 
 private fun fetch(url: String): String {
 
-    require(url.startsWith("https://", true)) {
-        "Güvenlik için HTTPS adresi kullanın."
+    require(
+        url.startsWith("https://", true) ||
+        url.startsWith("http://", true)
+    ) {
+        "Geçerli HTTP veya HTTPS adresi gerekli."
     }
 
     val request = Request.Builder()
@@ -320,10 +335,10 @@ private fun fetch(url: String): String {
         .header("User-Agent", "ST-IPTV-Player/1.0")
         .build()
 
-    OkHttpClient().newCall(request).execute().use {
+    httpClient.newCall(request).execute().use {
 
         if (!it.isSuccessful) {
-            error("Sunucu hatası: ${it.code}")
+            error("Sunucu HTTP hatası: ${it.code}")
         }
 
         return it.body?.string()
@@ -361,6 +376,7 @@ private fun loadM3U(url: String): List<Channel> {
                     ?: "Genel"
             }
 
+            line.startsWith("http://", true) ||
             line.startsWith("https://", true) -> {
 
                 result.add(
@@ -381,8 +397,11 @@ private fun loadXtream(
 
     val base = server.trim().trimEnd('/')
 
-    require(base.startsWith("https://", true)) {
-        "HTTPS sunucu adresi gerekli."
+    require(
+        base.startsWith("https://", true) ||
+        base.startsWith("http://", true)
+    ) {
+        "HTTP veya HTTPS sunucu adresi gerekli."
     }
 
     require(username.isNotBlank() && password.isNotBlank()) {
@@ -392,12 +411,13 @@ private fun loadXtream(
     val user = URLEncoder.encode(username, "UTF-8")
     val pass = URLEncoder.encode(password, "UTF-8")
 
-    val api = "$base/player_api.php?username=$user&password=$pass"
+    val api =
+        "$base/player_api.php?username=$user&password=$pass"
 
-    val auth = org.json.JSONObject(fetch(api))
+    val auth = JSONObject(fetch(api))
 
     require(auth.optInt("auth") == 1) {
-        "Xtream hesabı doğrulanamadı."
+        "Xtream hesabı doğrulanamadı. Bilgileri kontrol edin."
     }
 
     val response = fetch(
@@ -412,6 +432,7 @@ private fun loadXtream(
         val item = array.getJSONObject(i)
 
         val id = item.optString("stream_id")
+
         val name = item.optString(
             "name",
             "Kanal $id"
