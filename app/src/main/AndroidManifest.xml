@@ -5,7 +5,7 @@
 
     <application
         android:allowBackup="false"
-        android:label="ST İPTV Player"
+        android:label="ST IPTV Player"
         android:supportsRtl="true"
         android:usesCleartextTraffic="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
