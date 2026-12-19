@@ -31,8 +31,19 @@ class _PlayerScreenState extends State<PlayerScreen> {
     super.initState();
     _currentIndex = widget.initialIndex;
     _focusNode = FocusNode();
-    player = Player();
-    controller = VideoController(player);
+    player = Player(
+      configuration: const PlayerConfiguration(
+        bufferSize: 32 * 1024 * 1024,
+      ),
+    );
+    controller = VideoController(
+      player,
+      configuration: const VideoControllerConfiguration(
+        enableHardwareAcceleration: true,
+      ),
+    );
+
+    _configureNativePlayer();
 
     player.stream.buffering.listen((buffering) {
       if (mounted) setState(() => _isBuffering = buffering);
@@ -50,13 +61,31 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _playChannel(_currentIndex);
   }
 
-  void _playChannel(int index) {
+  Future<void> _configureNativePlayer() async {
+    final platform = player.platform;
+    if (platform is NativePlayer) {
+      await platform.setProperty('hwdec', 'mediacodec,auto-safe');
+      await platform.setProperty('vd-lavc-threads', '4');
+      await platform.setProperty('cache', 'yes');
+      await platform.setProperty('demuxer-max-bytes', '64MiB');
+      await platform.setProperty('demuxer-max-back-bytes', '16MiB');
+      await platform.setProperty('cache-secs', '8');
+      await platform.setProperty('network-timeout', '10');
+      await platform.setProperty('reconnect', 'yes');
+      await platform.setProperty('reconnect-delay-max', '4');
+      await platform.setProperty('reconnect-streamed', 'yes');
+      await platform.setProperty('framedrop', 'vo');
+    }
+  }
+
+  Future<void> _playChannel(int index) async {
     setState(() {
       _currentIndex = index;
       _isBuffering = true;
       _errorMessage = null;
     });
-    player.open(Media(widget.channels[index].streamUrl));
+    await player.stop();
+    await player.open(Media(widget.channels[index].streamUrl));
   }
 
   void _nextChannel() {
