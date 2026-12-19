@@ -8,8 +8,14 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
     steps:
       - uses: actions/checkout@v4
+
+      - name: Repo icerigini kontrol et
+        run: ls -la
 
       - name: Java Kurulumu
         uses: actions/setup-java@v4
@@ -22,16 +28,16 @@ jobs:
         with:
           channel: 'stable'
 
-      - name: Paketleri Yükle
-        run: flutter pub get
-
-      - name: Android Klasörünü Oluştur (Eksikse)
+      - name: Android Klasorunu Olustur (Eksikse)
         run: flutter create --platforms=android .
+
+      - name: Paketleri Yukle
+        run: flutter pub get
 
       - name: APK Derle (Release)
         run: flutter build apk --release --split-per-abi
 
-      - name: APK Dosyalarını Yükle
+      - name: APK Dosyalarini Yukle
         uses: actions/upload-artifact@v4
         with:
           name: hiremco-iptv-apk
