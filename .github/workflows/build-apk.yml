@@ -49,6 +49,19 @@ jobs:
           flutter pub get
           flutter pub deps --style=compact
 
+      - name: Android HTTP ve Internet izni ekle
+        run: |
+          python3 - <<'EOF'
+          from pathlib import Path
+          p = Path('android/app/src/main/AndroidManifest.xml')
+          txt = p.read_text(encoding='utf-8')
+          if 'android.permission.INTERNET' not in txt:
+              txt = txt.replace('<application', '<uses-permission android:name="android.permission.INTERNET"/>\n    <application', 1)
+          if 'android:usesCleartextTraffic' not in txt:
+              txt = txt.replace('<application ', '<application android:usesCleartextTraffic="true" ', 1)
+          p.write_text(txt, encoding='utf-8')
+          EOF
+
       - name: APK Derle (Release)
         run: flutter build apk --release --split-per-abi
 
