@@ -97,14 +97,24 @@ jobs:
               print(f'Updated minSdk 23 in {gradle_path}')
           EOF
 
-      - name: Android v2 embedding zorunlu kontrolu
+      - name: Android v1 kalintilarini temizle ve v2 embedding dogrula
         run: |
           python3 - <<'EOF'
           from pathlib import Path
 
+          android_dir = Path('android')
+          if android_dir.exists():
+              for pattern in ('*.java', '*.kt'):
+                  for f in android_dir.rglob(pattern):
+                      txt = f.read_text(encoding='utf-8', errors='ignore')
+                      if 'io.flutter.app.' in txt:
+                          print(f'REMOVING v1 file: {f}')
+                          f.unlink()
+
           manifest = Path('android/app/src/main/AndroidManifest.xml')
           if manifest.exists():
               txt = manifest.read_text(encoding='utf-8')
+              txt = txt.replace('android:name="io.flutter.app.FlutterApplication"', '')
               if 'name="flutterEmbedding"' not in txt:
                   txt = txt.replace(
                       '</application>',
@@ -113,16 +123,14 @@ jobs:
                   )
               manifest.write_text(txt, encoding='utf-8')
 
-          for kt in Path('android/app/src/main').rglob('MainActivity.kt'):
-              src = kt.read_text(encoding='utf-8')
-              if 'io.flutter.embedding.android.FlutterActivity' not in src:
-                  kt.write_text(
-                      'package com.example.canlitv\n\n'
-                      'import io.flutter.embedding.android.FlutterActivity\n\n'
-                      'class MainActivity : FlutterActivity()\n',
-                      encoding='utf-8',
-                  )
-                  print(f'Updated {kt} to v2 embedding')
+          main_kt = Path('android/app/src/main/kotlin/com/example/canlitv/MainActivity.kt')
+          main_kt.parent.mkdir(parents=True, exist_ok=True)
+          main_kt.write_text(
+              'package com.example.canlitv\n\n'
+              'import io.flutter.embedding.android.FlutterActivity\n\n'
+              'class MainActivity : FlutterActivity()\n',
+              encoding='utf-8',
+          )
           EOF
 
       - name: Dart yazim kalintilarini temizle
