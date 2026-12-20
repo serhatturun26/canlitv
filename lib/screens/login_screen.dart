@@ -59,7 +59,11 @@ class _LoginScreenState extends State<LoginScreen> {
       await prefs.setString('xtream_user', user);
       await prefs.setString('xtream_pass', pass);
 
-      final service = XtreamService(host: host, username: user, password: pass);
+      final service = XtreamService(
+        baseUrl: host,
+        username: user,
+        password: pass,
+      );
       if (!mounted) return;
       Navigator.pushReplacement(
         context,
