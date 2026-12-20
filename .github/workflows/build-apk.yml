@@ -116,7 +116,7 @@ jobs:
               gradle_path.write_text(g, encoding='utf-8')
           EOF
 
-      - name: Android 6+ (minSdk 23) ve v2 Embedding Kontrolu
+      - name: Android 6+ (minSdk 23), Packaging ve v2 Embedding Kontrolu
         run: |
           python3 - <<'EOF'
           from pathlib import Path
@@ -125,6 +125,7 @@ jobs:
           manifest = Path('android/app/src/main/AndroidManifest.xml')
           if manifest.exists():
               txt = manifest.read_text(encoding='utf-8')
+              txt = re.sub(r'\s*android:extractNativeLibs\s*=\s*["\'][^"\']*["\']', '', txt)
               if 'android.permission.INTERNET' not in txt:
                   txt = txt.replace(
                       '<application',
@@ -145,16 +146,41 @@ jobs:
                   )
               manifest.write_text(txt, encoding='utf-8')
 
-          for gradle_path in [
-              Path('android/app/build.gradle.kts'),
-              Path('android/app/build.gradle'),
-          ]:
-              if gradle_path.exists():
-                  g = gradle_path.read_text(encoding='utf-8')
-                  g = re.sub(r'minSdk\s*=\s*\d+', 'minSdk = 23', g)
-                  g = re.sub(r'minSdkVersion\s+\d+', 'minSdkVersion 23', g)
-                  g = re.sub(r'flutter\.minSdkVersion', '23', g)
-                  gradle_path.write_text(g, encoding='utf-8')
+          kts = Path('android/app/build.gradle.kts')
+          if kts.exists():
+              g = kts.read_text(encoding='utf-8')
+              g = re.sub(r'minSdk\s*=\s*\d+', 'minSdk = 23', g)
+              g = re.sub(r'flutter\.minSdkVersion', '23', g)
+              if 'useLegacyPackaging' not in g:
+                  block = (
+                      '\nandroid {\n'
+                      '    packaging {\n'
+                      '        jniLibs {\n'
+                      '            useLegacyPackaging = true\n'
+                      '        }\n'
+                      '    }\n'
+                      '}\n'
+                  )
+                  g = g + block
+              kts.write_text(g, encoding='utf-8')
+
+          groovy = Path('android/app/build.gradle')
+          if groovy.exists():
+              g = groovy.read_text(encoding='utf-8')
+              g = re.sub(r'minSdkVersion\s+\d+', 'minSdkVersion 23', g)
+              g = re.sub(r'flutter\.minSdkVersion', '23', g)
+              if 'useLegacyPackaging' not in g:
+                  block = (
+                      '\nandroid {\n'
+                      '    packagingOptions {\n'
+                      '        jniLibs {\n'
+                      '            useLegacyPackaging true\n'
+                      '        }\n'
+                      '    }\n'
+                      '}\n'
+                  )
+                  g = g + block
+              groovy.write_text(g, encoding='utf-8')
           EOF
 
       - name: Dart yazim kalintilarini temizle
