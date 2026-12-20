@@ -25,6 +25,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   StreamSubscription<String>? _errorSub;
   bool _retriedSeekable = false;
+  bool _useHardwareDecoder = true;
   String? _errorText;
 
   @override
@@ -34,7 +35,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
     player = Player(
       configuration: const PlayerConfiguration(
-        bufferSize: 32 * 1024 * 1024,
+        bufferSize: 8 * 1024 * 1024,
       ),
     );
     controller = VideoController(
@@ -48,7 +49,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
       if (!mounted) return;
       if (!_retriedSeekable && err.toLowerCase().contains('force-seekable')) {
         _retriedSeekable = true;
-        await _applyLiveOptions(forceSeekable: true);
+        await _applyLiveOptions();
+        await _openChannel(_currentIndex, keepRetryFlag: true);
+        return;
+      }
+      if (_useHardwareDecoder) {
+        _useHardwareDecoder = false;
+        await _applyLiveOptions();
         await _openChannel(_currentIndex, keepRetryFlag: true);
         return;
       }
@@ -61,23 +68,34 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   Future<void> _initAndPlay() async {
-    await _applyLiveOptions(forceSeekable: true);
+    await _applyLiveOptions();
     await _openChannel(_currentIndex);
   }
 
-  Future<void> _applyLiveOptions({required bool forceSeekable}) async {
+  Future<void> _applyLiveOptions() async {
     final platform = player.platform;
     if (platform is NativePlayer) {
-      await platform.setProperty('force-seekable', forceSeekable ? 'yes' : 'no');
+      await platform.setProperty('force-seekable', 'yes');
       await platform.setProperty('cache', 'yes');
-      await platform.setProperty('demuxer-max-bytes', '64MiB');
-      await platform.setProperty('demuxer-max-back-bytes', '16MiB');
-      await platform.setProperty('cache-secs', '8');
-      await platform.setProperty('hwdec', 'mediacodec-copy');
+      await platform.setProperty('cache-pause', 'no');
+      await platform.setProperty('cache-pause-initial', 'no');
+      await platform.setProperty('demuxer-max-bytes', '12MiB');
+      await platform.setProperty('demuxer-max-back-bytes', '2MiB');
+      await platform.setProperty('cache-secs', '2');
       await platform.setProperty('framedrop', 'vo');
       await platform.setProperty('video-sync', 'audio');
-      await platform.setProperty('network-timeout', '12');
+      await platform.setProperty('network-timeout', '8');
+      await platform.setProperty(
+        'hwdec',
+        _useHardwareDecoder ? 'mediacodec' : 'no',
+      );
     }
+  }
+
+  Future<void> _toggleDecoder() async {
+    _useHardwareDecoder = !_useHardwareDecoder;
+    await _applyLiveOptions();
+    await _openChannel(_currentIndex, keepRetryFlag: true);
   }
 
   Future<void> _openChannel(int index, {bool keepRetryFlag = false}) async {
@@ -118,7 +136,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Text(
-                channel.name,
+                '${channel.name}  •  ${_useHardwareDecoder ? "HW" : "SW"}',
                 style: const TextStyle(color: Colors.white, fontSize: 16),
               ),
             ),
@@ -128,6 +146,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
             right: 16,
             child: Row(
               children: [
+                TextButton(
+                  style: TextButton.styleFrom(
+                    backgroundColor: Colors.black54,
+                    foregroundColor: Colors.cyanAccent,
+                  ),
+                  onPressed: _toggleDecoder,
+                  child: Text(_useHardwareDecoder ? 'SW Geç' : 'HW Geç'),
+                ),
+                const SizedBox(width: 6),
                 IconButton(
                   color: Colors.white,
                   icon: const Icon(Icons.skip_previous),
@@ -174,12 +201,22 @@ class _PlayerScreenState extends State<PlayerScreen> {
                       style: const TextStyle(color: Colors.white70, fontSize: 13),
                     ),
                     const SizedBox(height: 16),
-                    ElevatedButton(
-                      onPressed: () async {
-                        await _applyLiveOptions(forceSeekable: true);
-                        await _openChannel(_currentIndex, keepRetryFlag: true);
-                      },
-                      child: const Text('Tekrar Dene'),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        ElevatedButton(
+                          onPressed: () async {
+                            await _applyLiveOptions();
+                            await _openChannel(_currentIndex, keepRetryFlag: true);
+                          },
+                          child: const Text('Tekrar Dene'),
+                        ),
+                        const SizedBox(width: 10),
+                        OutlinedButton(
+                          onPressed: _toggleDecoder,
+                          child: Text(_useHardwareDecoder ? 'SW Dene' : 'HW Dene'),
+                        ),
+                      ],
                     ),
                   ],
                 ),
