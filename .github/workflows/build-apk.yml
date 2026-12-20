@@ -60,17 +60,41 @@ jobs:
           flutter pub get
           flutter pub deps --style=compact
 
-      - name: Android HTTP ve Internet izni ekle
+      - name: Android 6+ (minSdk 23) ve HTTP/Internet izni ayarla
         run: |
           python3 - <<'EOF'
           from pathlib import Path
-          p = Path('android/app/src/main/AndroidManifest.xml')
-          txt = p.read_text(encoding='utf-8')
-          if 'android.permission.INTERNET' not in txt:
-              txt = txt.replace('<application', '<uses-permission android:name="android.permission.INTERNET"/>\n    <application', 1)
-          if 'android:usesCleartextTraffic' not in txt:
-              txt = txt.replace('<application ', '<application android:usesCleartextTraffic="true" ', 1)
-          p.write_text(txt, encoding='utf-8')
+          import re
+
+          manifest = Path('android/app/src/main/AndroidManifest.xml')
+          if manifest.exists():
+              txt = manifest.read_text(encoding='utf-8')
+              if 'android.permission.INTERNET' not in txt:
+                  txt = txt.replace(
+                      '<application',
+                      '<uses-permission android:name="android.permission.INTERNET"/>\n    <application',
+                      1,
+                  )
+              if 'android:usesCleartextTraffic' not in txt:
+                  txt = txt.replace(
+                      '<application ',
+                      '<application android:usesCleartextTraffic="true" ',
+                      1,
+                  )
+              manifest.write_text(txt, encoding='utf-8')
+
+          for gradle_path in [
+              Path('android/app/build.gradle.kts'),
+              Path('android/app/build.gradle'),
+          ]:
+              if not gradle_path.exists():
+                  continue
+              g = gradle_path.read_text(encoding='utf-8')
+              g = re.sub(r'minSdk\s*=\s*\d+', 'minSdk = 23', g)
+              g = re.sub(r'minSdkVersion\s+\d+', 'minSdkVersion 23', g)
+              g = re.sub(r'flutter\.minSdkVersion', '23', g)
+              gradle_path.write_text(g, encoding='utf-8')
+              print(f'Updated minSdk 23 in {gradle_path}')
           EOF
 
       - name: Dart yazim kalintilarini temizle
@@ -96,7 +120,7 @@ jobs:
                   print('Fixed whereType generic in xtream_epg_ext.dart')
           EOF
 
-      - name: APK Derle (DREAMSTAR arm64-v8a)
+      - name: APK Derle (Android 6+ / DREAMSTAR arm64-v8a)
         run: flutter build apk --release --target-platform android-arm64 --no-pub
 
       - name: APK Dosyalarini Yukle
