@@ -1,0 +1,224 @@
+name: Build IPTV APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Repo icerigini kontrol et ve gizli karakterleri temizle
+        run: |
+          python3 - <<'EOF'
+          import os, unicodedata
+
+          invisible = {'\u200b', '\u200c', '\u200d', '\ufeff'}
+          for name in os.listdir('.'):
+              cleaned = ''.join(ch for ch in name if ch not in invisible)
+              cleaned = unicodedata.normalize('NFC', cleaned)
+              if cleaned != name and os.path.exists(name) and not os.path.exists(cleaned):
+                  os.rename(name, cleaned)
+                  print(f'Renamed: {repr(name)} -> {repr(cleaned)}')
+          EOF
+          ls -la
+          cat pubspec.yaml
+
+      - name: Java Kurulumu
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - name: Flutter Kurulumu
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Gradle Cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Android Klasorunu Olustur (Eksikse)
+        run: |
+          if [ ! -d "android" ]; then
+            flutter create --platforms=android --org com.example.canlitv .
+          fi
+
+      - name: Paketleri Yukle ve Dogrula
+        run: |
+          flutter pub get
+          flutter pub deps --style=compact
+
+      - name: Android HTTP ve Internet izni ekle
+        run: |
+          python3 - <<'EOF'
+          from pathlib import Path
+          p = Path('android/app/src/main/AndroidManifest.xml')
+          txt = p.read_text(encoding='utf-8')
+          if 'android.permission.INTERNET' not in txt:
+              txt = txt.replace('<application', '<uses-permission android:name="android.permission.INTERNET"/>\n    <application', 1)
+          if 'android:usesCleartextTraffic' not in txt:
+              txt = txt.replace('<application ', '<application android:usesCleartextTraffic="true" ', 1)
+          p.write_text(txt, encoding='utf-8')
+          EOF
+
+      - name: Eksik home_screen.dart varsa olustur ve Dart kalintilarini temizle
+        run: |
+          python3 - <<'EOF'
+          from pathlib import Path
+          import re
+
+          home = Path('lib/screens/home_screen.dart')
+          if not home.exists():
+              home.parent.mkdir(parents=True, exist_ok=True)
+              home.write_text(
+                  "import 'package:flutter/material.dart';\n"
+                  "import '../services/xtream_service.dart';\n"
+                  "import 'channel_list_screen.dart';\n"
+                  "import 'login_screen.dart';\n"
+                  "import 'series_list_screen.dart';\n"
+                  "import 'vod_list_screen.dart';\n\n"
+                  "class HomeScreen extends StatelessWidget {\n"
+                  "  final XtreamService service;\n"
+                  "  const HomeScreen({super.key, required this.service});\n\n"
+                  "  @override\n"
+                  "  Widget build(BuildContext context) {\n"
+                  "    return Scaffold(\n"
+                  "      appBar: AppBar(\n"
+                  "        title: const Text('Hiremco IPTV Player Clone'),\n"
+                  "        backgroundColor: const Color(0xFF161B22),\n"
+                  "        actions: [\n"
+                  "          Padding(\n"
+                  "            padding: const EdgeInsets.only(right: 12),\n"
+                  "            child: _FocusableActionButton(\n"
+                  "              onPressed: () {\n"
+                  "                Navigator.pushReplacement(\n"
+                  "                  context,\n"
+                  "                  MaterialPageRoute(builder: (_) => const LoginScreen()),\n"
+                  "                );\n"
+                  "              },\n"
+                  "            ),\n"
+                  "          ),\n"
+                  "        ],\n"
+                  "      ),\n"
+                  "      body: Padding(\n"
+                  "        padding: const EdgeInsets.all(32.0),\n"
+                  "        child: Row(\n"
+                  "          children: [\n"
+                  "            _FocusableMenuCard(autofocus: true, title: 'CANLI TV', icon: Icons.live_tv, baseColor: Colors.blue.shade800, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChannelListScreen(service: service)))),\n"
+                  "            const SizedBox(width: 24),\n"
+                  "            _FocusableMenuCard(title: 'FİLMLER (VOD)', icon: Icons.movie, baseColor: Colors.deepPurple.shade800, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => VodListScreen(service: service)))),\n"
+                  "            const SizedBox(width: 24),\n"
+                  "            _FocusableMenuCard(title: 'DİZİLER', icon: Icons.tv, baseColor: Colors.teal.shade800, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SeriesListScreen(service: service)))),\n"
+                  "          ],\n"
+                  "        ),\n"
+                  "      ),\n"
+                  "    );\n"
+                  "  }\n"
+                  "}\n\n"
+                  "class _FocusableActionButton extends StatefulWidget {\n"
+                  "  final VoidCallback onPressed;\n"
+                  "  const _FocusableActionButton({required this.onPressed});\n"
+                  "  @override\n"
+                  "  State<_FocusableActionButton> createState() => _FocusableActionButtonState();\n"
+                  "}\n\n"
+                  "class _FocusableActionButtonState extends State<_FocusableActionButton> {\n"
+                  "  bool _focused = false;\n"
+                  "  @override\n"
+                  "  Widget build(BuildContext context) {\n"
+                  "    return FocusableActionDetector(\n"
+                  "      onShowFocusHighlight: (v) => setState(() => _focused = v),\n"
+                  "      actions: {ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) { widget.onPressed(); return null; })},\n"
+                  "      child: AnimatedContainer(\n"
+                  "        duration: const Duration(milliseconds: 120),\n"
+                  "        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),\n"
+                  "        decoration: BoxDecoration(\n"
+                  "          color: _focused ? Colors.amber : Colors.transparent,\n"
+                  "          borderRadius: BorderRadius.circular(8),\n"
+                  "          border: Border.all(color: _focused ? Colors.white : Colors.white54, width: _focused ? 3 : 1),\n"
+                  "        ),\n"
+                  "        child: Row(mainAxisSize: MainAxisSize.min, children: [\n"
+                  "          Icon(Icons.swap_horiz, size: 18, color: _focused ? Colors.black : Colors.white),\n"
+                  "          const SizedBox(width: 6),\n"
+                  "          Text('Sunucu Değiştir', style: TextStyle(color: _focused ? Colors.black : Colors.white, fontWeight: _focused ? FontWeight.bold : FontWeight.w500)),\n"
+                  "        ]),\n"
+                  "      ),\n"
+                  "    );\n"
+                  "  }\n"
+                  "}\n\n"
+                  "class _FocusableMenuCard extends StatefulWidget {\n"
+                  "  final String title; final IconData icon; final Color baseColor; final VoidCallback onTap; final bool autofocus;\n"
+                  "  const _FocusableMenuCard({required this.title, required this.icon, required this.baseColor, required this.onTap, this.autofocus = false});\n"
+                  "  @override\n"
+                  "  State<_FocusableMenuCard> createState() => _FocusableMenuCardState();\n"
+                  "}\n\n"
+                  "class _FocusableMenuCardState extends State<_FocusableMenuCard> {\n"
+                  "  bool _focused = false;\n"
+                  "  @override\n"
+                  "  Widget build(BuildContext context) {\n"
+                  "    return Expanded(\n"
+                  "      child: FocusableActionDetector(\n"
+                  "        autofocus: widget.autofocus,\n"
+                  "        onShowFocusHighlight: (v) => setState(() => _focused = v),\n"
+                  "        actions: {ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) { widget.onTap(); return null; })},\n"
+                  "        child: AnimatedScale(\n"
+                  "          scale: _focused ? 1.05 : 1.0,\n"
+                  "          duration: const Duration(milliseconds: 140),\n"
+                  "          child: AnimatedContainer(\n"
+                  "            duration: const Duration(milliseconds: 140),\n"
+                  "            height: 220,\n"
+                  "            decoration: BoxDecoration(\n"
+                  "              color: widget.baseColor,\n"
+                  "              borderRadius: BorderRadius.circular(16),\n"
+                  "              border: Border.all(color: _focused ? Colors.amberAccent : Colors.transparent, width: _focused ? 5 : 0),\n"
+                  "              boxShadow: _focused ? [BoxShadow(color: Colors.amber.withOpacity(0.55), blurRadius: 24, spreadRadius: 3)] : const [],\n"
+                  "            ),\n"
+                  "            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [\n"
+                  "              Icon(widget.icon, size: _focused ? 72 : 64, color: _focused ? Colors.amberAccent : Colors.white),\n"
+                  "              const SizedBox(height: 16),\n"
+                  "              Text(widget.title, style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: _focused ? Colors.amberAccent : Colors.white)),\n"
+                  "            ]),\n"
+                  "          ),\n"
+                  "        ),\n"
+                  "      ),\n"
+                  "    );\n"
+                  "  }\n"
+                  "}\n",
+                  encoding='utf-8',
+              )
+              print('Recreated lib/screens/home_screen.dart')
+          else:
+              src = home.read_text(encoding='utf-8')
+              fixed = re.sub(r'Icon\(\s*icon:\s*widget\.icon', 'Icon(widget.icon', src)
+              if fixed != src:
+                  home.write_text(fixed, encoding='utf-8')
+                  print('Fixed Icon(icon: widget.icon) in home_screen.dart')
+
+          epg = Path('lib/services/xtream_epg_ext.dart')
+          if epg.exists():
+              src = epg.read_text(encoding='utf-8')
+              fixed = src.replace('whereType>().map', 'whereType>().map')
+              if fixed != src:
+                  epg.write_text(fixed, encoding='utf-8')
+                  print('Fixed whereType generic in xtream_epg_ext.dart')
+          EOF
+
+      - name: APK Derle (Release)
+        run: flutter build apk --release --split-per-abi --no-pub
+
+      - name: APK Dosyalarini Yukle
+        uses: actions/upload-artifact@v4
+        with:
+          name: hiremco-iptv-apk
+          path: build/app/outputs/flutter-apk/*.apk
