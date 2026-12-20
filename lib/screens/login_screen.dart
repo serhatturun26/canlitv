@@ -1,10 +1,10 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/channel_model.dart';
 import '../services/local_pair_server.dart';
 import '../services/xtream_service.dart';
-import 'channel_list_screen.dart';
 import 'home_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -84,19 +84,24 @@ class _LoginScreenState extends State<LoginScreen> {
 
     await prefs.setString('saved_m3u_source', raw);
     final channels = _parseM3u(raw);
-    if (!mounted) return;
-
-    await _localServer.stop();
-    if (!mounted) return;
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(
-        builder: (_) => ChannelListScreen(
-          title: 'M3U8 Liste',
-          channels: channels,
-        ),
+    await prefs.setString(
+      'saved_m3u_channels',
+      jsonEncode(
+        channels
+            .map((c) => {
+                  'streamId': c.streamId,
+                  'name': c.name,
+                  'streamUrl': c.streamUrl,
+                })
+            .toList(),
       ),
     );
+
+    if (!mounted) return;
+    setState(() {
+      _m3uUrlCtrl.text = data.m3uUrl ?? 'M3U8 icerik';
+      _statusMessage = 'M3U8 kaydedildi (${channels.length} kanal). Xtream girisi yap veya devam et.';
+    });
   }
 
   List<ChannelModel> _parseM3u(String input) {
@@ -111,13 +116,25 @@ class _LoginScreenState extends State<LoginScreen> {
         final commaIdx = trimmed.lastIndexOf(',');
         currentName = commaIdx != -1 ? trimmed.substring(commaIdx + 1).trim() : 'Kanal';
       } else if (!trimmed.startsWith('#')) {
-        list.add(ChannelModel(name: currentName, streamUrl: trimmed));
+        list.add(
+          ChannelModel(
+            streamId: 'm3u_${list.length + 1}',
+            name: currentName,
+            streamUrl: trimmed,
+          ),
+        );
         currentName = 'Kanal';
       }
     }
 
     if (list.isEmpty && (input.startsWith('http://') || input.startsWith('https://'))) {
-      list.add(ChannelModel(name: 'M3U8 Yayin', streamUrl: input.trim()));
+      list.add(
+        ChannelModel(
+          streamId: 'm3u_1',
+          name: 'M3U8 Yayin',
+          streamUrl: input.trim(),
+        ),
+      );
     }
     return list;
   }
@@ -174,7 +191,7 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  Future<void> _openM3uDirect() async {
+  Future<void> _saveM3uDirect() async {
     final raw = _m3uUrlCtrl.text.trim();
     if (raw.isEmpty) {
       setState(() => _statusMessage = 'M3U / M3U8 linki gir.');
@@ -183,14 +200,20 @@ class _LoginScreenState extends State<LoginScreen> {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('saved_m3u_source', raw);
     final channels = _parseM3u(raw);
-    await _localServer.stop();
-    if (!mounted) return;
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(
-        builder: (_) => ChannelListScreen(title: 'M3U8 Liste', channels: channels),
+    await prefs.setString(
+      'saved_m3u_channels',
+      jsonEncode(
+        channels
+            .map((c) => {
+                  'streamId': c.streamId,
+                  'name': c.name,
+                  'streamUrl': c.streamUrl,
+                })
+            .toList(),
       ),
     );
+    if (!mounted) return;
+    setState(() => _statusMessage = 'M3U8 kaydedildi (${channels.length} kanal).');
   }
 
   @override
@@ -248,8 +271,8 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
                 const SizedBox(height: 10),
                 OutlinedButton(
-                  onPressed: _openM3uDirect,
-                  child: const Text('M3U8 Ac'),
+                  onPressed: _saveM3uDirect,
+                  child: const Text('M3U8 Kaydet'),
                 ),
                 if (_statusMessage != null) ...[
                   const SizedBox(height: 12),
