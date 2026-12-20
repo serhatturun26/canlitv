@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../services/qr_pair_service.dart';
 import '../services/xtream_service.dart';
-import '../services/xtream_service_ext.dart';
 import 'home_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -14,195 +12,144 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  final _urlController = TextEditingController();
-  final _userController = TextEditingController();
-  final _passController = TextEditingController();
-  bool _isLoading = false;
+  final _hostCtrl = TextEditingController();
+  final _userCtrl = TextEditingController();
+  final _passCtrl = TextEditingController();
+  bool _loading = false;
+  String? _statusMessage;
 
   @override
   void initState() {
     super.initState();
-    _loadSavedCredentials();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _loadSaved();
+    });
   }
 
-  Future<void> _loadSavedCredentials() async {
-    final prefs = await SharedPreferences.getInstance();
-    _urlController.text = prefs.getString('url') ?? '';
-    _userController.text = prefs.getString('user') ?? '';
-    _passController.text = prefs.getString('pass') ?? '';
+  Future<void> _loadSaved() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!mounted) return;
+      _hostCtrl.text = prefs.getString('xtream_host') ?? '';
+      _userCtrl.text = prefs.getString('xtream_user') ?? '';
+      _passCtrl.text = prefs.getString('xtream_pass') ?? '';
+      setState(() {});
+    } catch (e) {
+      if (mounted) setState(() => _statusMessage = 'Kayıt okunamadı: $e');
+    }
   }
 
-  Future<void> _openQrDialog() async {
-    final session = await QrPairSession.start();
-    if (!mounted) return;
-
-    if (session == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Yerel ağ IP adresi bulunamadı. Wi-Fi bağlantısını kontrol et.'),
-        ),
-      );
+  Future<void> _login() async {
+    final host = _hostCtrl.text.trim();
+    final user = _userCtrl.text.trim();
+    final pass = _passCtrl.text.trim();
+    if (host.isEmpty || user.isEmpty || pass.isEmpty) {
+      setState(() => _statusMessage = 'Sunucu, kullanıcı ve şifre gerekli.');
       return;
     }
 
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF161B22),
-        title: const Text('Telefonla QR Tara'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(12),
-              color: Colors.white,
-              child: QrImageView(
-                data: session.pairUrl,
-                version: QrVersions.auto,
-                size: 210,
-              ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              session.pairUrl,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 12, color: Colors.white70),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () async {
-              await session.close();
-              if (ctx.mounted) Navigator.pop(ctx);
-            },
-            child: const Text('İptal'),
-          ),
-        ],
-      ),
-    );
+    setState(() {
+      _loading = true;
+      _statusMessage = null;
+    });
 
-    final creds = await session.result;
-    if (mounted && Navigator.canPop(context)) {
-      Navigator.pop(context);
-    }
-
-    if (creds != null && mounted) {
-      setState(() {
-        if (creds.url.isNotEmpty) _urlController.text = creds.url;
-        if (creds.username.isNotEmpty) _userController.text = creds.username;
-        if (creds.password.isNotEmpty) _passController.text = creds.password;
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Bilgiler telefondan alındı.')),
-      );
-    }
-  }
-
-  Future<void> _connect() async {
-    setState(() => _isLoading = true);
-    final service = XtreamService(
-      serverUrl: _urlController.text.trim(),
-      username: _userController.text.trim(),
-      password: _passController.text.trim(),
-    );
-
-    final result = await service.loginWithDetail();
-    setState(() => _isLoading = false);
-
-    if (result.ok && mounted) {
+    try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('url', _urlController.text.trim());
-      await prefs.setString('user', _userController.text.trim());
-      await prefs.setString('pass', _passController.text.trim());
+      await prefs.setString('xtream_host', host);
+      await prefs.setString('xtream_user', user);
+      await prefs.setString('xtream_pass', pass);
 
+      final service = XtreamService(host: host, username: user, password: pass);
+      if (!mounted) return;
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(builder: (_) => HomeScreen(service: service)),
       );
-    } else if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Giriş başarısız: ${result.message}')),
-      );
+    } catch (e) {
+      if (mounted) setState(() => _statusMessage = 'Giriş hatası: $e');
+    } finally {
+      if (mounted) setState(() => _loading = false);
     }
   }
 
   @override
   void dispose() {
-    _urlController.dispose();
-    _userController.dispose();
-    _passController.dispose();
+    _hostCtrl.dispose();
+    _userCtrl.dispose();
+    _passCtrl.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final qrData = '${_hostCtrl.text.trim()}|${_userCtrl.text.trim()}';
+
     return Scaffold(
-      body: Center(
-        child: Container(
-          width: 420,
-          padding: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            color: const Color(0xFF161B22),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: Colors.blueGrey.shade800),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text(
-                'IPTV PORTAL GİRİŞ',
-                style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, letterSpacing: 1.5),
-              ),
-              const SizedBox(height: 20),
-              TextField(
-                controller: _urlController,
-                decoration: const InputDecoration(
-                  labelText: 'Sunucu URL (http://...)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
+      appBar: AppBar(
+        title: const Text('Hiremco IPTV Giriş'),
+        backgroundColor: const Color(0xFF161B22),
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              controller: _hostCtrl,
+              decoration: const InputDecoration(labelText: 'Sunucu URL'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _userCtrl,
+              decoration: const InputDecoration(labelText: 'Kullanıcı Adı'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _passCtrl,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: 'Şifre'),
+            ),
+            const SizedBox(height: 16),
+            ElevatedButton(
+              onPressed: _loading ? null : _login,
+              child: Text(_loading ? 'Bağlanıyor...' : 'Giriş Yap'),
+            ),
+            if (_statusMessage != null) ...[
               const SizedBox(height: 12),
-              TextField(
-                controller: _userController,
-                decoration: const InputDecoration(
-                  labelText: 'Kullanıcı Adı',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _passController,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: 'Şifre',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 20),
-              SizedBox(
-                width: double.infinity,
-                height: 48,
-                child: ElevatedButton(
-                  onPressed: _isLoading ? null : _connect,
-                  child: _isLoading
-                      ? const CircularProgressIndicator(color: Colors.white)
-                      : const Text('BAĞLAN', style: TextStyle(fontSize: 16)),
-                ),
-              ),
-              const SizedBox(height: 10),
-              SizedBox(
-                width: double.infinity,
-                height: 44,
-                child: OutlinedButton.icon(
-                  onPressed: _isLoading ? null : _openQrDialog,
-                  icon: const Icon(Icons.qr_code_2),
-                  label: const Text('Telefondan QR ile Yükle'),
+              Text(_statusMessage!, style: const TextStyle(color: Colors.amber)),
+            ],
+            if (qrData.length > 1) ...[
+              const SizedBox(height: 24),
+              Center(
+                child: Container(
+                  color: Colors.white,
+                  padding: const EdgeInsets.all(8),
+                  child: SizedBox(
+                    width: 140,
+                    height: 140,
+                    child: Builder(
+                      builder: (_) {
+                        try {
+                          return QrImageView(
+                            data: qrData,
+                            version: QrVersions.auto,
+                            size: 140,
+                          );
+                        } catch (_) {
+                          return const Center(
+                            child: Text(
+                              'QR yok',
+                              style: TextStyle(color: Colors.black),
+                            ),
+                          );
+                        }
+                      },
+                    ),
+                  ),
                 ),
               ),
             ],
-          ),
+          ],
         ),
       ),
     );
