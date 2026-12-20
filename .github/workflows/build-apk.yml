@@ -42,6 +42,42 @@ jobs:
       - name: Paketleri Yukle
         run: flutter pub get
 
+      - name: Bozuk NDK 28 kalintisini temizle ve kurulu NDK surumunu sec
+        run: |
+          python3 - <<'EOF'
+          import os, re, shutil
+          from pathlib import Path
+
+          sdk_root = Path(os.environ.get('ANDROID_SDK_ROOT') or os.environ.get('ANDROID_HOME') or '/usr/local/lib/android/sdk')
+          ndk_dir = sdk_root / 'ndk'
+          chosen_ndk = None
+
+          if ndk_dir.exists():
+              bad = ndk_dir / '28.2.13676358'
+              if bad.exists():
+                  print(f'Removing corrupted NDK: {bad}')
+                  shutil.rmtree(bad, ignore_errors=True)
+
+              versions = sorted([p.name for p in ndk_dir.iterdir() if p.is_dir() and not p.name.startswith('28.2')])
+              print('Available NDKs:', versions)
+              if versions:
+                  chosen_ndk = versions[-1]
+
+          for gradle_path in [
+              Path('android/app/build.gradle.kts'),
+              Path('android/app/build.gradle'),
+          ]:
+              if not gradle_path.exists():
+                  continue
+              g = gradle_path.read_text(encoding='utf-8')
+              if chosen_ndk:
+                  g = re.sub(r'ndkVersion\s*=?\s*["\'][^"\']+["\']', f'ndkVersion = "{chosen_ndk}"', g)
+                  print(f'Pinned ndkVersion to {chosen_ndk} in {gradle_path}')
+              else:
+                  g = re.sub(r'ndkVersion\s*=?\s*["\']28\.[^"\']+["\']', 'ndkVersion = "27.2.12479018"', g)
+              gradle_path.write_text(g, encoding='utf-8')
+          EOF
+
       - name: Android 6+ (minSdk 23) ve v2 Embedding Kontrolu
         run: |
           python3 - <<'EOF'
@@ -81,21 +117,6 @@ jobs:
                   g = re.sub(r'minSdkVersion\s+\d+', 'minSdkVersion 23', g)
                   g = re.sub(r'flutter\.minSdkVersion', '23', g)
                   gradle_path.write_text(g, encoding='utf-8')
-
-          pub_cache = Path.home() / '.pub-cache'
-          if pub_cache.exists():
-              hits = set()
-              for f in pub_cache.rglob('*.java'):
-                  if 'hosted' not in f.parts:
-                      continue
-                  txt = f.read_text(encoding='utf-8', errors='ignore')
-                  if 'Registrar' in txt or 'PluginRegistry' in txt:
-                      # paket klasor adini bul
-                      parts = f.parts
-                      idx = parts.index('hosted')
-                      if idx + 2 < len(parts):
-                          hits.add(parts[idx + 2])
-              print('V1_PLUGIN_CANDIDATES:', sorted(hits))
           EOF
 
       - name: Dart yazim kalintilarini temizle
