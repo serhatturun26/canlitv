@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -26,6 +27,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -160,7 +166,7 @@ class MainActivity : ComponentActivity() {
             var isLoggedIn by remember { mutableStateOf(false) }
             var isFullscreen by remember { mutableStateOf(false) }
             var loginTab by remember { mutableStateOf(0) } // 0: Xtream, 1: M3U8, 2: QR
-            var navSection by remember { mutableStateOf("Canlı TV") } // Canlı TV, Diziler, Filmler
+            var navSection by remember { mutableStateOf("Canlı TV") } // Canlı TV, Filmler, Diziler
             var showSearchBar by remember { mutableStateOf(false) }
 
             var mode by remember {
@@ -187,6 +193,7 @@ class MainActivity : ComponentActivity() {
             }
             var selectedCategory by remember { mutableStateOf("Tümü") }
             var activeItem by remember { mutableStateOf<StreamItem?>(null) }
+            var activePlayUrl by remember { mutableStateOf("") }
             var playerBadge by remember { mutableStateOf("HAZIR") }
             var retryTrigger by remember { mutableIntStateOf(0) }
             var searchQuery by remember { mutableStateOf("") }
@@ -197,6 +204,15 @@ class MainActivity : ComponentActivity() {
             var user by remember { mutableStateOf(prefs.getString("user", "").orEmpty()) }
             var pass by remember { mutableStateOf(prefs.getString("pass", "").orEmpty()) }
             var m3uInput by remember { mutableStateOf(prefs.getString("m3u_last", "").orEmpty()) }
+
+            // Kumanda Geri tuşu hiyerarşisi: Tam Ekran -> Bölüm Penceresi -> Giriş Ekranı
+            BackHandler(enabled = isLoggedIn || showEpisodesDialog || isFullscreen) {
+                when {
+                    isFullscreen -> isFullscreen = false
+                    showEpisodesDialog -> showEpisodesDialog = false
+                    isLoggedIn -> isLoggedIn = false
+                }
+            }
 
             val trackSelector = remember(mode) {
                 DefaultTrackSelector(this).apply {
@@ -253,10 +269,9 @@ class MainActivity : ComponentActivity() {
             }
 
             LaunchedEffect(retryTrigger) {
-                val currentUrl = activeItem?.url.orEmpty()
-                if (retryTrigger == 0 || currentUrl.isBlank() || currentUrl.startsWith("series://")) return@LaunchedEffect
+                if (retryTrigger == 0 || activePlayUrl.isBlank() || activePlayUrl.startsWith("series://")) return@LaunchedEffect
                 delay(1800)
-                exoPlayer.setMediaItem(MediaItem.fromUri(currentUrl))
+                exoPlayer.setMediaItem(MediaItem.fromUri(activePlayUrl))
                 exoPlayer.prepare()
                 exoPlayer.playWhenReady = true
             }
@@ -266,7 +281,9 @@ class MainActivity : ComponentActivity() {
                 prefs.edit().putStringSet("favorite_urls", set).apply()
             }
 
-            fun playUrl(url: String, title: String, poster: String = "", group: String = "") {
+            fun playUrl(url: String, title: String, poster: String = "", group: String = "", expandOnSame: Boolean = false) {
+                val isSameUrl = activePlayUrl == url && url.isNotBlank()
+                activePlayUrl = url
                 activeItem = StreamItem(
                     id = title,
                     name = title,
@@ -274,6 +291,13 @@ class MainActivity : ComponentActivity() {
                     url = url,
                     poster = poster
                 )
+                if (isSameUrl && expandOnSame) {
+                    isFullscreen = true
+                    if (!exoPlayer.isPlaying) {
+                        exoPlayer.playWhenReady = true
+                    }
+                    return
+                }
                 playerBadge = "YÜKLENİYOR"
                 val updatedRecent = (listOf(url) + recentUrls.filterNot { it == url }).take(40)
                 recentUrls = updatedRecent
@@ -284,6 +308,7 @@ class MainActivity : ComponentActivity() {
             }
 
             fun handleItemSelect(item: StreamItem) {
+                val isSameItem = activeItem?.url == item.url && item.url.isNotBlank()
                 activeItem = item
                 if (item.mediaType == MediaContentType.SERIES && item.url.startsWith("series://")) {
                     selectedSeriesName = item.name
@@ -295,7 +320,13 @@ class MainActivity : ComponentActivity() {
                         status = "${item.name}: ${eps.size} bölüm"
                     }
                 } else {
-                    playUrl(item.url, item.name, item.poster, item.group)
+                    playUrl(
+                        url = item.url,
+                        title = item.name,
+                        poster = item.poster,
+                        group = item.group,
+                        expandOnSame = isSameItem
+                    )
                 }
             }
 
@@ -513,7 +544,22 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 } else if (isFullscreen) {
-                    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black)
+                            .focusable()
+                            .onPreviewKeyEvent { ev ->
+                                if (ev.type == KeyEventType.KeyUp &&
+                                    (ev.key == Key.Back || ev.key == Key.Escape || ev.key == Key.NavigateBack)
+                                ) {
+                                    isFullscreen = false
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
+                    ) {
                         AndroidView(
                             factory = { ctx -> PlayerView(ctx).apply { player = exoPlayer } },
                             update = { it.player = exoPlayer },
@@ -530,7 +576,7 @@ class MainActivity : ComponentActivity() {
                                 .clickable { isFullscreen = false }
                                 .padding(horizontal = 12.dp, vertical = 8.dp)
                         ) {
-                            Text("Küçült", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            Text("Küçült (Geri)", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                         }
                     }
                 } else {
@@ -674,7 +720,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
 
-                            // 3) NUMARALI İÇERİKLER (CANLI / FİLM / DİZİ)
+                            // 3) NUMARALI İÇERİKLER (1. tıklama açar, 2. tıklama büyütür)
                             LazyColumn(
                                 modifier = Modifier
                                     .weight(0.33f)
@@ -755,6 +801,7 @@ class MainActivity : ComponentActivity() {
                                         .clip(RoundedCornerShape(8.dp))
                                         .border(1.5.dp, focusCyan, RoundedCornerShape(8.dp))
                                         .background(Color.Black)
+                                        .clickable { isFullscreen = true }
                                 ) {
                                     AndroidView(
                                         factory = { ctx -> PlayerView(ctx).apply { player = exoPlayer } },
