@@ -4,15 +4,24 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
@@ -35,9 +44,26 @@ class MainActivity : ComponentActivity() {
             val scope = rememberCoroutineScope()
             val loader = remember { PlaylistLoader() }
 
+            val bgDark = Color(0xFF090D16)
+            val cardDark = Color(0xFF131A2D)
+            val borderDark = Color(0xFF26324E)
+            val accentBlue = Color(0xFF3B82F6)
+            val textMuted = Color(0xFF94A3B8)
+
+            val darkColors = darkColorScheme(
+                primary = accentBlue,
+                background = bgDark,
+                surface = cardDark,
+                onPrimary = Color.White,
+                onBackground = Color(0xFFF1F5F9),
+                onSurface = Color(0xFFF1F5F9)
+            )
+
             var mode by remember { mutableStateOf(PlayerQualityMode.LITE) }
             var channels by remember { mutableStateOf<List<StreamItem>>(emptyList()) }
             var activeUrl by remember { mutableStateOf("") }
+            var activeName by remember { mutableStateOf("Yayın seçilmedi") }
+            var searchQuery by remember { mutableStateOf("") }
             var status by remember { mutableStateOf("Hazır — QR veya Xtream ile liste yükle") }
             var showQrModal by remember { mutableStateOf(false) }
 
@@ -70,6 +96,14 @@ class MainActivity : ComponentActivity() {
                 onDispose { exoPlayer.release() }
             }
 
+            fun playChannel(item: StreamItem) {
+                activeUrl = item.url
+                activeName = item.name
+                exoPlayer.setMediaItem(MediaItem.fromUri(item.url))
+                exoPlayer.prepare()
+                exoPlayer.playWhenReady = true
+            }
+
             fun applyPayload(payload: String) {
                 val trimmed = payload.trim()
                 if (trimmed.startsWith("xtream|", ignoreCase = true)) {
@@ -83,12 +117,7 @@ class MainActivity : ComponentActivity() {
                                 val list = loader.loadXtream(host, user, pass)
                                 channels = list
                                 status = "Xtream yüklendi: ${list.size} kanal"
-                                list.firstOrNull()?.let {
-                                    activeUrl = it.url
-                                    exoPlayer.setMediaItem(MediaItem.fromUri(it.url))
-                                    exoPlayer.prepare()
-                                    exoPlayer.playWhenReady = true
-                                }
+                                list.firstOrNull()?.let { playChannel(it) }
                             }.onFailure { status = "Xtream hatası: ${it.message}" }
                         }
                     }
@@ -96,12 +125,7 @@ class MainActivity : ComponentActivity() {
                     val list = loader.parseM3u8Content(trimmed)
                     channels = list
                     status = "M3U8 yüklendi: ${list.size} kanal"
-                    list.firstOrNull()?.let {
-                        activeUrl = it.url
-                        exoPlayer.setMediaItem(MediaItem.fromUri(it.url))
-                        exoPlayer.prepare()
-                        exoPlayer.playWhenReady = true
-                    }
+                    list.firstOrNull()?.let { playChannel(it) }
                 }
             }
 
@@ -117,87 +141,208 @@ class MainActivity : ComponentActivity() {
             }
 
             val qrUrl = remember { qrServer?.getQrUrl() ?: "http://192.168.1.109:8080" }
+            val filteredChannels = remember(channels, searchQuery) {
+                if (searchQuery.isBlank()) channels
+                else channels.filter { it.name.contains(searchQuery, ignoreCase = true) }
+            }
 
-            MaterialTheme {
-                Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
+            MaterialTheme(colorScheme = darkColors) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(bgDark)
+                        .padding(12.dp)
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Button(onClick = {
-                            mode = if (mode == PlayerQualityMode.LITE) {
-                                PlayerQualityMode.QUALITY
-                            } else {
-                                PlayerQualityMode.LITE
-                            }
-                        }) {
-                            Text(if (mode == PlayerQualityMode.LITE) "Mod: LITE" else "Mod: KALİTE")
-                        }
-                        Button(onClick = { showQrModal = true }) {
-                            Text("QR Gönder")
-                        }
-                    }
-
-                    Spacer(Modifier.height(8.dp))
-
-                    AndroidView(
-                        factory = { ctx ->
-                            PlayerView(ctx).apply { player = exoPlayer }
-                        },
-                        update = { it.player = exoPlayer },
-                        modifier = Modifier.fillMaxWidth().height(220.dp)
-                    )
-
-                    Spacer(Modifier.height(8.dp))
-                    Text(status, style = MaterialTheme.typography.bodyMedium)
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        OutlinedTextField(host, { host = it }, label = { Text("Host") }, modifier = Modifier.weight(1f))
-                        OutlinedTextField(user, { user = it }, label = { Text("User") }, modifier = Modifier.weight(1f))
-                        OutlinedTextField(pass, { pass = it }, label = { Text("Pass") }, modifier = Modifier.weight(1f))
-                    }
-                    Button(
-                        onClick = { applyPayload("xtream|$host|$user|$pass") },
-                        modifier = Modifier.padding(top = 6.dp)
-                    ) {
-                        Text("Xtream Yükle")
-                    }
-
-                    Spacer(Modifier.height(8.dp))
-                    LazyColumn(modifier = Modifier.fillMaxSize()) {
-                        items(channels) { item ->
-                            ListItem(
-                                headlineContent = { Text(item.name) },
-                                supportingContent = { Text(item.group) },
-                                modifier = Modifier.clickable {
-                                    activeUrl = item.url
-                                    exoPlayer.setMediaItem(MediaItem.fromUri(item.url))
-                                    exoPlayer.prepare()
-                                    exoPlayer.playWhenReady = true
-                                }
+                        Column {
+                            Text(
+                                "IPTV Player",
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
                             )
+                            Text(activeName, fontSize = 12.sp, color = textMuted)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    mode = if (mode == PlayerQualityMode.LITE) {
+                                        PlayerQualityMode.QUALITY
+                                    } else {
+                                        PlayerQualityMode.LITE
+                                    }
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = cardDark)
+                            ) {
+                                Text(if (mode == PlayerQualityMode.LITE) "LITE" else "KALİTE")
+                            }
+                            Button(
+                                onClick = { showQrModal = true },
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text("QR Gönder")
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(215.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .border(1.dp, borderDark, RoundedCornerShape(16.dp))
+                            .background(Color.Black)
+                    ) {
+                        AndroidView(
+                            factory = { ctx ->
+                                PlayerView(ctx).apply { player = exoPlayer }
+                            },
+                            update = { it.player = exoPlayer },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(cardDark)
+                            .border(1.dp, borderDark, RoundedCornerShape(14.dp))
+                            .padding(10.dp)
+                    ) {
+                        Text(status, fontSize = 12.sp, color = textMuted)
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = host,
+                                onValueChange = { host = it },
+                                label = { Text("Host") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1.3f)
+                            )
+                            OutlinedTextField(
+                                value = user,
+                                onValueChange = { user = it },
+                                label = { Text("User") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = pass,
+                                onValueChange = { pass = it },
+                                label = { Text("Pass") },
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = { applyPayload("xtream|$host|$user|$pass") },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Xtream Yükle")
+                            }
+                            OutlinedTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                label = { Text("Kanal Ara") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1.4f)
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(filteredChannels) { item ->
+                            val isSelected = item.url == activeUrl
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (isSelected) Color(0xFF1D4ED8) else cardDark)
+                                    .border(
+                                        1.dp,
+                                        if (isSelected) accentBlue else borderDark,
+                                        RoundedCornerShape(12.dp)
+                                    )
+                                    .clickable { playChannel(item) }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column {
+                                    Text(
+                                        item.name,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color.White,
+                                        fontSize = 14.sp
+                                    )
+                                    Text(
+                                        item.group,
+                                        color = if (isSelected) Color(0xFFDBEAFE) else textMuted,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                                Text(
+                                    if (isSelected) "OYNATILIYOR" else "İZLE",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isSelected) Color.White else accentBlue
+                                )
+                            }
                         }
                     }
 
                     if (showQrModal) {
                         AlertDialog(
                             onDismissRequest = { showQrModal = false },
+                            containerColor = cardDark,
                             confirmButton = {
-                                TextButton(onClick = { showQrModal = false }) { Text("Kapat") }
+                                TextButton(onClick = { showQrModal = false }) {
+                                    Text("Kapat")
+                                }
                             },
-                            title = { Text("Aynı Ağdan QR İle Gönder") },
+                            title = { Text("Aynı Ağdan QR İle Gönder", color = Color.White) },
                             text = {
-                                Column {
-                                    Text(qrUrl)
-                                    Spacer(Modifier.height(8.dp))
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        qrUrl,
+                                        color = accentBlue,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Spacer(Modifier.height(10.dp))
                                     val bmp = remember(qrUrl) { generateQrBitmap(qrUrl) }
                                     Image(
                                         bitmap = bmp.asImageBitmap(),
                                         contentDescription = "QR Kod",
-                                        modifier = Modifier.size(220.dp)
+                                        modifier = Modifier
+                                            .size(220.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(Color.White)
+                                            .padding(6.dp)
                                     )
                                 }
                             }
