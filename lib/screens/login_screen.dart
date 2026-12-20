@@ -1,9 +1,10 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../services/qr_pair_service.dart';
+import '../models/channel_model.dart';
+import '../services/local_pair_server.dart';
 import '../services/xtream_service.dart';
+import 'channel_list_screen.dart';
 import 'home_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -17,55 +18,108 @@ class _LoginScreenState extends State<LoginScreen> {
   final _hostCtrl = TextEditingController();
   final _userCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
+  final _m3uUrlCtrl = TextEditingController();
 
-  late QrPairPayload _qrPayload;
-  Timer? _pollTimer;
+  final LocalPairServer _localServer = LocalPairServer();
+  String? _localUrl;
   bool _loading = false;
-  bool _pairing = false;
   String? _statusMessage;
 
   @override
   void initState() {
     super.initState();
-    _qrPayload = QrPairService.createPayload();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _loadSaved();
-      _startPairingPoll();
+      _startLocalServer();
     });
   }
 
-  void _refreshQr() {
-    setState(() {
-      _qrPayload = QrPairService.createPayload(
-        host: _hostCtrl.text,
-        username: _userCtrl.text,
+  Future<void> _startLocalServer() async {
+    try {
+      final url = await _localServer.start(
+        port: 8765,
+        onImported: _handleImportedPlaylist,
       );
-      _statusMessage = 'Yeni QR kodu oluşturuldu: ${_qrPayload.sessionCode}';
-    });
+      if (!mounted) return;
+      setState(() {
+        _localUrl = url;
+        _statusMessage = url != null
+            ? 'Yerel yukleme aktif: $url'
+            : 'Yerel IP alinamadi (Wi-Fi baglantisini kontrol et)';
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() => _statusMessage = 'Yerel sunucu hatasi: $e');
+      }
+    }
   }
 
-  void _startPairingPoll() {
-    _pollTimer?.cancel();
-    _pollTimer = Timer.periodic(const Duration(seconds: 4), (_) async {
-      if (_loading || !mounted) return;
-      setState(() => _pairing = true);
-      try {
-        final creds = await QrPairService.pollCredentials(_qrPayload.sessionCode);
-        if (creds != null && mounted) {
-          _pollTimer?.cancel();
-          _hostCtrl.text = creds.host;
-          _userCtrl.text = creds.username;
-          _passCtrl.text = creds.password;
-          setState(() => _statusMessage = 'QR eşleşti, giriş yapılıyor...');
-          await _login();
-        }
-      } catch (_) {
-        // Ağ yoksa sessizce bekle
-      } finally {
-        if (mounted) setState(() => _pairing = false);
+  Future<void> _handleImportedPlaylist(ImportedPlaylistData data) async {
+    if (!mounted) return;
+    final prefs = await SharedPreferences.getInstance();
+
+    if (data.type == PlaylistInputType.xtream) {
+      final host = data.host ?? '';
+      final user = data.username ?? '';
+      final pass = data.password ?? '';
+      _hostCtrl.text = host;
+      _userCtrl.text = user;
+      _passCtrl.text = pass;
+
+      await prefs.setString('xtream_host', host);
+      await prefs.setString('xtream_user', user);
+      await prefs.setString('xtream_pass', pass);
+
+      if (!mounted) return;
+      setState(() => _statusMessage = 'Telefondan Xtream alindi, giris yapiliyor...');
+      await _loginXtream();
+      return;
+    }
+
+    final raw = (data.m3uContent != null && data.m3uContent!.isNotEmpty)
+        ? data.m3uContent!
+        : (data.m3uUrl ?? '');
+    if (raw.isEmpty) return;
+
+    await prefs.setString('saved_m3u_source', raw);
+    final channels = _parseM3u(raw);
+    if (!mounted) return;
+
+    await _localServer.stop();
+    if (!mounted) return;
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ChannelListScreen(
+          title: 'M3U8 Liste',
+          channels: channels,
+        ),
+      ),
+    );
+  }
+
+  List<ChannelModel> _parseM3u(String input) {
+    final lines = input.split(RegExp(r'\r?\n'));
+    final list = <ChannelModel>[];
+    String currentName = 'Kanal';
+
+    for (final line in lines) {
+      final trimmed = line.trim();
+      if (trimmed.isEmpty) continue;
+      if (trimmed.startsWith('#EXTINF:')) {
+        final commaIdx = trimmed.lastIndexOf(',');
+        currentName = commaIdx != -1 ? trimmed.substring(commaIdx + 1).trim() : 'Kanal';
+      } else if (!trimmed.startsWith('#')) {
+        list.add(ChannelModel(name: currentName, streamUrl: trimmed));
+        currentName = 'Kanal';
       }
-    });
+    }
+
+    if (list.isEmpty && (input.startsWith('http://') || input.startsWith('https://'))) {
+      list.add(ChannelModel(name: 'M3U8 Yayin', streamUrl: input.trim()));
+    }
+    return list;
   }
 
   Future<void> _loadSaved() async {
@@ -75,23 +129,19 @@ class _LoginScreenState extends State<LoginScreen> {
       _hostCtrl.text = prefs.getString('xtream_host') ?? '';
       _userCtrl.text = prefs.getString('xtream_user') ?? '';
       _passCtrl.text = prefs.getString('xtream_pass') ?? '';
-      _qrPayload = QrPairService.createPayload(
-        existingCode: _qrPayload.sessionCode,
-        host: _hostCtrl.text,
-        username: _userCtrl.text,
-      );
+      _m3uUrlCtrl.text = prefs.getString('saved_m3u_source') ?? '';
       setState(() {});
     } catch (e) {
-      if (mounted) setState(() => _statusMessage = 'Kayıt okunamadı: $e');
+      if (mounted) setState(() => _statusMessage = 'Kayit okunamadi: $e');
     }
   }
 
-  Future<void> _login() async {
+  Future<void> _loginXtream() async {
     final host = _hostCtrl.text.trim();
     final user = _userCtrl.text.trim();
     final pass = _passCtrl.text.trim();
     if (host.isEmpty || user.isEmpty || pass.isEmpty) {
-      setState(() => _statusMessage = 'Sunucu, kullanıcı ve şifre gerekli.');
+      setState(() => _statusMessage = 'Sunucu, kullanici ve sifre gerekli.');
       return;
     }
 
@@ -111,33 +161,55 @@ class _LoginScreenState extends State<LoginScreen> {
         username: user,
         password: pass,
       );
+      await _localServer.stop();
       if (!mounted) return;
-      _pollTimer?.cancel();
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(builder: (_) => HomeScreen(service: service)),
       );
     } catch (e) {
-      if (mounted) setState(() => _statusMessage = 'Giriş hatası: $e');
+      if (mounted) setState(() => _statusMessage = 'Giris hatasi: $e');
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
+  Future<void> _openM3uDirect() async {
+    final raw = _m3uUrlCtrl.text.trim();
+    if (raw.isEmpty) {
+      setState(() => _statusMessage = 'M3U / M3U8 linki gir.');
+      return;
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('saved_m3u_source', raw);
+    final channels = _parseM3u(raw);
+    await _localServer.stop();
+    if (!mounted) return;
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ChannelListScreen(title: 'M3U8 Liste', channels: channels),
+      ),
+    );
+  }
+
   @override
   void dispose() {
-    _pollTimer?.cancel();
+    _localServer.stop();
     _hostCtrl.dispose();
     _userCtrl.dispose();
     _passCtrl.dispose();
+    _m3uUrlCtrl.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final qrValue = _localUrl ?? 'http://0.0.0.0:8765';
+
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Hiremco IPTV Giriş'),
+        title: const Text('Hiremco IPTV Giris'),
         backgroundColor: const Color(0xFF161B22),
       ),
       body: SingleChildScrollView(
@@ -145,49 +217,43 @@ class _LoginScreenState extends State<LoginScreen> {
         child: LayoutBuilder(
           builder: (context, constraints) {
             final isWide = constraints.maxWidth > 680;
+
             final formColumn = Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 TextField(
                   controller: _hostCtrl,
-                  onChanged: (_) => setState(() {
-                    _qrPayload = QrPairService.createPayload(
-                      existingCode: _qrPayload.sessionCode,
-                      host: _hostCtrl.text,
-                      username: _userCtrl.text,
-                    );
-                  }),
-                  decoration: const InputDecoration(labelText: 'Sunucu URL'),
+                  decoration: const InputDecoration(labelText: 'Xtream Sunucu URL'),
                 ),
                 const SizedBox(height: 12),
                 TextField(
                   controller: _userCtrl,
-                  onChanged: (_) => setState(() {
-                    _qrPayload = QrPairService.createPayload(
-                      existingCode: _qrPayload.sessionCode,
-                      host: _hostCtrl.text,
-                      username: _userCtrl.text,
-                    );
-                  }),
-                  decoration: const InputDecoration(labelText: 'Kullanıcı Adı'),
+                  decoration: const InputDecoration(labelText: 'Kullanici Adi'),
                 ),
                 const SizedBox(height: 12),
                 TextField(
                   controller: _passCtrl,
                   obscureText: true,
-                  decoration: const InputDecoration(labelText: 'Şifre'),
+                  decoration: const InputDecoration(labelText: 'Sifre'),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 14),
                 ElevatedButton(
-                  onPressed: _loading ? null : _login,
-                  child: Text(_loading ? 'Bağlanıyor...' : 'Giriş Yap'),
+                  onPressed: _loading ? null : _loginXtream,
+                  child: Text(_loading ? 'Baglaniyor...' : 'Xtream Giris'),
+                ),
+                const Divider(height: 28),
+                TextField(
+                  controller: _m3uUrlCtrl,
+                  decoration: const InputDecoration(labelText: 'M3U / M3U8 URL'),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton(
+                  onPressed: _openM3uDirect,
+                  child: const Text('M3U8 Ac'),
                 ),
                 if (_statusMessage != null) ...[
                   const SizedBox(height: 12),
-                  Text(
-                    _statusMessage!,
-                    style: const TextStyle(color: Colors.amber),
-                  ),
+                  Text(_statusMessage!, style: const TextStyle(color: Colors.amber)),
                 ],
               ],
             );
@@ -203,12 +269,12 @@ class _LoginScreenState extends State<LoginScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const Text(
-                    'QR ile TV Eşleştirme',
+                    'Ayni Wi-Fi QR Yukleme',
                     style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 6),
-                  Text(
-                    'Kod: ${_qrPayload.sessionCode}',
+                  SelectableText(
+                    qrValue,
                     style: const TextStyle(color: Colors.cyanAccent, fontSize: 13),
                   ),
                   const SizedBox(height: 12),
@@ -216,24 +282,22 @@ class _LoginScreenState extends State<LoginScreen> {
                     color: Colors.white,
                     padding: const EdgeInsets.all(10),
                     child: QrImageView(
-                      data: _qrPayload.rawQrData,
+                      data: qrValue,
                       version: QrVersions.auto,
                       size: 180,
                     ),
                   ),
                   const SizedBox(height: 10),
-                  Text(
-                    _pairing
-                        ? 'Eşleşme bekleniyor...'
-                        : 'Telefondan kodu okut veya bilgileri gönder',
+                  const Text(
+                    'Telefonu ayni agda tut, QRyi okut ve Xtream/M3U8 gonder',
                     textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 12, color: Colors.white70),
+                    style: TextStyle(fontSize: 12, color: Colors.white70),
                   ),
                   const SizedBox(height: 10),
                   OutlinedButton.icon(
-                    onPressed: _refreshQr,
+                    onPressed: _startLocalServer,
                     icon: const Icon(Icons.refresh),
-                    label: const Text('QR Yenile'),
+                    label: const Text('IP Yenile'),
                   ),
                 ],
               ),
