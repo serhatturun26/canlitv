@@ -73,7 +73,7 @@ class LocalPairServer {
         if (req.method == 'GET' && req.uri.path == '/') {
           req.response
             ..statusCode = HttpStatus.ok
-            ..headers.contentType = ContentType.html.withCharset('utf-8')
+            ..headers.contentType = ContentType('text', 'html', charset: 'utf-8')
             ..write(_htmlForm());
           await req.response.close();
           continue;
@@ -133,7 +133,7 @@ class LocalPairServer {
   Future<void> _jsonReply(HttpRequest req, int code, Map<String, Object> data) async {
     req.response
       ..statusCode = code
-      ..headers.contentType = ContentType.json.withCharset('utf-8')
+      ..headers.contentType = ContentType('application', 'json', charset: 'utf-8')
       ..write(jsonEncode(data));
     await req.response.close();
   }
