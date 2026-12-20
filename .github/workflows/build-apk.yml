@@ -160,7 +160,7 @@ jobs:
           )
           EOF
 
-      - name: Dart yazim kalintilarini temizle
+      - name: Dart yazim kalintilarini temizle ve XtreamService hizala
         run: |
           python3 - <<'EOF'
           from pathlib import Path
@@ -179,6 +179,33 @@ jobs:
               fixed = src.replace('whereType>().map', 'whereType>().map')
               if fixed != src:
                   epg.write_text(fixed, encoding='utf-8')
+
+          xs = Path('lib/services/xtream_service.dart')
+          ls = Path('lib/screens/login_screen.dart')
+          if xs.exists() and ls.exists():
+              xs_src = xs.read_text(encoding='utf-8')
+              ctor = re.search(r'XtreamService\s*\(\s*\{([^}]*)\}', xs_src, re.S)
+              if ctor:
+                  fields = re.findall(r'(?:required\s+)?this\.([a-zA-Z_][a-zA-Z0-9_]*)', ctor.group(1))
+                  print('XtreamService fields:', fields)
+                  if fields:
+                      url_param = next((f for f in fields if any(k in f.lower() for k in ('url', 'host', 'server', 'dns'))), fields[0])
+                      user_param = next((f for f in fields if 'user' in f.lower()), fields[1] if len(fields) > 1 else 'username')
+                      pass_param = next((f for f in fields if 'pass' in f.lower()), fields[2] if len(fields) > 2 else 'password')
+
+                      ls_src = ls.read_text(encoding='utf-8')
+                      call_re = re.compile(r'XtreamService\s*\(\s*[^;]*?\)\s*;', re.S)
+                      replacement = (
+                          f'XtreamService(\n'
+                          f'        {url_param}: host,\n'
+                          f'        {user_param}: user,\n'
+                          f'        {pass_param}: pass,\n'
+                          f'      );'
+                      )
+                      new_ls, n = call_re.subn(replacement, ls_src, count=1)
+                      if n and new_ls != ls_src:
+                          ls.write_text(new_ls, encoding='utf-8')
+                          print(f'Aligned XtreamService call to ({url_param}, {user_param}, {pass_param})')
           EOF
 
       - name: APK Derle (3lu Split APK / Android 6+)
