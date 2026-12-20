@@ -97,6 +97,34 @@ jobs:
               print(f'Updated minSdk 23 in {gradle_path}')
           EOF
 
+      - name: Android v2 embedding zorunlu kontrolu
+        run: |
+          python3 - <<'EOF'
+          from pathlib import Path
+
+          manifest = Path('android/app/src/main/AndroidManifest.xml')
+          if manifest.exists():
+              txt = manifest.read_text(encoding='utf-8')
+              if 'name="flutterEmbedding"' not in txt:
+                  txt = txt.replace(
+                      '</application>',
+                      '        <meta-data\n            android:name="flutterEmbedding"\n            android:value="2" />\n    </application>',
+                      1,
+                  )
+              manifest.write_text(txt, encoding='utf-8')
+
+          for kt in Path('android/app/src/main').rglob('MainActivity.kt'):
+              src = kt.read_text(encoding='utf-8')
+              if 'io.flutter.embedding.android.FlutterActivity' not in src:
+                  kt.write_text(
+                      'package com.example.canlitv\n\n'
+                      'import io.flutter.embedding.android.FlutterActivity\n\n'
+                      'class MainActivity : FlutterActivity()\n',
+                      encoding='utf-8',
+                  )
+                  print(f'Updated {kt} to v2 embedding')
+          EOF
+
       - name: Dart yazim kalintilarini temizle
         run: |
           python3 - <<'EOF'
