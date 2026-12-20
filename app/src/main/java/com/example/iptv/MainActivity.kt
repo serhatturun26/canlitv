@@ -551,7 +551,7 @@ class MainActivity : ComponentActivity() {
                             .focusable()
                             .onPreviewKeyEvent { ev ->
                                 if (ev.type == KeyEventType.KeyUp &&
-                                    (ev.key == Key.Back || ev.key == Key.Escape || ev.key == Key.NavigateBack)
+                                    (ev.key == Key.Back || ev.key == Key.Escape)
                                 ) {
                                     isFullscreen = false
                                     true
