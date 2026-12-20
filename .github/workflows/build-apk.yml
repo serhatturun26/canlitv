@@ -11,22 +11,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Repo icerigini kontrol et ve gizli karakterleri temizle
-        run: |
-          python3 - <<'EOF'
-          import os, unicodedata
-
-          invisible = {'\u200b', '\u200c', '\u200d', '\ufeff'}
-          for name in os.listdir('.'):
-              cleaned = ''.join(ch for ch in name if ch not in invisible)
-              cleaned = unicodedata.normalize('NFC', cleaned)
-              if cleaned != name and os.path.exists(name) and not os.path.exists(cleaned):
-                  os.rename(name, cleaned)
-                  print(f'Renamed: {repr(name)} -> {repr(cleaned)}')
-          EOF
-          ls -la
-          cat pubspec.yaml
-
       - name: Java Kurulumu
         uses: actions/setup-java@v4
         with:
@@ -51,16 +35,14 @@ jobs:
 
       - name: Android Klasorunu Olustur (Eksikse)
         run: |
-          if [ ! -d "android" ]; then
+          if [ ! -f "android/app/build.gradle" ] && [ ! -f "android/app/build.gradle.kts" ]; then
             flutter create --platforms=android --org com.example.canlitv .
           fi
 
-      - name: Paketleri Yukle ve Dogrula
-        run: |
-          flutter pub get
-          flutter pub deps --style=compact
+      - name: Paketleri Yukle
+        run: flutter pub get
 
-      - name: Android 6+ (minSdk 23) ve HTTP/Internet izni ayarla
+      - name: Android 6+ (minSdk 23) ve v2 Embedding Kontrolu
         run: |
           python3 - <<'EOF'
           from pathlib import Path
@@ -81,40 +63,6 @@ jobs:
                       '<application android:usesCleartextTraffic="true" ',
                       1,
                   )
-              manifest.write_text(txt, encoding='utf-8')
-
-          for gradle_path in [
-              Path('android/app/build.gradle.kts'),
-              Path('android/app/build.gradle'),
-          ]:
-              if not gradle_path.exists():
-                  continue
-              g = gradle_path.read_text(encoding='utf-8')
-              g = re.sub(r'minSdk\s*=\s*\d+', 'minSdk = 23', g)
-              g = re.sub(r'minSdkVersion\s+\d+', 'minSdkVersion 23', g)
-              g = re.sub(r'flutter\.minSdkVersion', '23', g)
-              gradle_path.write_text(g, encoding='utf-8')
-              print(f'Updated minSdk 23 in {gradle_path}')
-          EOF
-
-      - name: Android v1 kalintilarini temizle ve v2 embedding dogrula
-        run: |
-          python3 - <<'EOF'
-          from pathlib import Path
-
-          android_dir = Path('android')
-          if android_dir.exists():
-              for pattern in ('*.java', '*.kt'):
-                  for f in android_dir.rglob(pattern):
-                      txt = f.read_text(encoding='utf-8', errors='ignore')
-                      if 'io.flutter.app.' in txt:
-                          print(f'REMOVING v1 file: {f}')
-                          f.unlink()
-
-          manifest = Path('android/app/src/main/AndroidManifest.xml')
-          if manifest.exists():
-              txt = manifest.read_text(encoding='utf-8')
-              txt = txt.replace('android:name="io.flutter.app.FlutterApplication"', '')
               if 'name="flutterEmbedding"' not in txt:
                   txt = txt.replace(
                       '</application>',
@@ -123,27 +71,31 @@ jobs:
                   )
               manifest.write_text(txt, encoding='utf-8')
 
-          main_kt = Path('android/app/src/main/kotlin/com/example/canlitv/MainActivity.kt')
-          main_kt.parent.mkdir(parents=True, exist_ok=True)
-          main_kt.write_text(
-              'package com.example.canlitv\n\n'
-              'import io.flutter.embedding.android.FlutterActivity\n\n'
-              'class MainActivity : FlutterActivity()\n',
-              encoding='utf-8',
-          )
+          for gradle_path in [
+              Path('android/app/build.gradle.kts'),
+              Path('android/app/build.gradle'),
+          ]:
+              if gradle_path.exists():
+                  g = gradle_path.read_text(encoding='utf-8')
+                  g = re.sub(r'minSdk\s*=\s*\d+', 'minSdk = 23', g)
+                  g = re.sub(r'minSdkVersion\s+\d+', 'minSdkVersion 23', g)
+                  g = re.sub(r'flutter\.minSdkVersion', '23', g)
+                  gradle_path.write_text(g, encoding='utf-8')
 
           pub_cache = Path.home() / '.pub-cache'
           if pub_cache.exists():
-              hits = []
+              hits = set()
               for f in pub_cache.rglob('*.java'):
-                  if 'android' not in f.parts:
+                  if 'hosted' not in f.parts:
                       continue
                   txt = f.read_text(encoding='utf-8', errors='ignore')
                   if 'Registrar' in txt or 'PluginRegistry' in txt:
-                      hits.append(str(f))
-              print(f'Pub-cache v1 plugin hits: {len(hits)}')
-              for h in hits[:20]:
-                  print('  HIT:', h)
+                      # paket klasor adini bul
+                      parts = f.parts
+                      idx = parts.index('hosted')
+                      if idx + 2 < len(parts):
+                          hits.add(parts[idx + 2])
+              print('V1_PLUGIN_CANDIDATES:', sorted(hits))
           EOF
 
       - name: Dart yazim kalintilarini temizle
@@ -158,7 +110,6 @@ jobs:
               fixed = re.sub(r'Icon\(\s*icon:\s*widget\.icon', 'Icon(widget.icon', src)
               if fixed != src:
                   home.write_text(fixed, encoding='utf-8')
-                  print('Fixed Icon(icon: widget.icon) in home_screen.dart')
 
           epg = Path('lib/services/xtream_epg_ext.dart')
           if epg.exists():
@@ -166,11 +117,10 @@ jobs:
               fixed = src.replace('whereType>().map', 'whereType>().map')
               if fixed != src:
                   epg.write_text(fixed, encoding='utf-8')
-                  print('Fixed whereType generic in xtream_epg_ext.dart')
           EOF
 
       - name: APK Derle (Android 6+ / DREAMSTAR arm64-v8a)
-        run: flutter build apk --release --target-platform android-arm64 --no-pub --verbose 2>&1 | tail -n 120
+        run: flutter build apk --release --target-platform android-arm64 --no-pub
 
       - name: APK Dosyalarini Yukle
         uses: actions/upload-artifact@v4
