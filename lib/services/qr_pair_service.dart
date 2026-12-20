@@ -1,160 +1,118 @@
-import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:math';
+import 'package:http/http.dart' as http;
 
-class QrCredentials {
-  final String url;
+class QrPairPayload {
+  final String sessionCode;
+  final String pairUrl;
+  final String rawQrData;
+
+  const QrPairPayload({
+    required this.sessionCode,
+    required this.pairUrl,
+    required this.rawQrData,
+  });
+}
+
+class XtreamCredentials {
+  final String host;
   final String username;
   final String password;
 
-  const QrCredentials({
-    required this.url,
+  const XtreamCredentials({
+    required this.host,
     required this.username,
     required this.password,
   });
 }
 
-class QrPairSession {
-  final String pairUrl;
-  final String token;
-  final HttpServer _server;
-  final Completer<QrCredentials?> _completer = Completer<QrCredentials?>();
+class QrPairService {
+  // İstersen kendi eşleştirme sunucunu/endpointini buraya yaz.
+  // Varsayılan olarak ntfy.sh benzeri ücretsiz topic tabanlı eşleştirme kanalı kullanır.
+  static const String _relayBase = 'https://ntfy.sh';
 
-  QrPairSession._(this.pairUrl, this.token, this._server);
-
-  Future<QrCredentials?> get result => _completer.future;
-
-  static Future<QrPairSession?> start() async {
-    try {
-      final ip = await _findLocalIpv4();
-      if (ip == null) return null;
-
-      final token = _randomToken();
-      final server = await HttpServer.bind(InternetAddress.anyIPv4, 0);
-      final pairUrl = 'http://$ip:${server.port}/?token=$token';
-
-      final session = QrPairSession._(pairUrl, token, server);
-      session._listen();
-      return session;
-    } catch (_) {
-      return null;
-    }
+  static String generateSessionCode() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    final rand = Random.secure();
+    final code = List.generate(6, (_) => chars[rand.nextInt(chars.length)]).join();
+    return 'TV-$code';
   }
 
-  void _listen() {
-    _server.listen((HttpRequest req) async {
-      final reqToken = req.uri.queryParameters['token'];
-      if (reqToken != token) {
-        req.response.statusCode = HttpStatus.forbidden;
-        await req.response.close();
-        return;
-      }
+  static QrPairPayload createPayload({
+    String? existingCode,
+    String host = '',
+    String username = '',
+  }) {
+    final code = (existingCode != null && existingCode.isNotEmpty)
+        ? existingCode
+        : generateSessionCode();
 
-      if (req.method == 'GET') {
-        req.response.headers.contentType = ContentType.html;
-        req.response.write(_htmlForm(token));
-        await req.response.close();
-        return;
-      }
+    final encodedHost = Uri.encodeComponent(host.trim());
+    final encodedUser = Uri.encodeComponent(username.trim());
+    final pairUrl =
+        '$_relayBase/canlitv_pair_${code.toLowerCase()}?code=$code&host=$encodedHost&user=$encodedUser';
 
-      if (req.method == 'POST') {
-        try {
-          final body = await utf8.decoder.bind(req).join();
-          final decoded = json.decode(body);
-          if (decoded is Map<String, dynamic>) {
-            final creds = QrCredentials(
-              url: (decoded['url'] ?? '').toString().trim(),
-              username: (decoded['username'] ?? '').toString().trim(),
-              password: (decoded['password'] ?? '').toString().trim(),
-            );
-            req.response.statusCode = HttpStatus.ok;
-            req.response.write('OK');
-            await req.response.close();
-            if (!_completer.isCompleted) {
-              _completer.complete(creds);
-            }
-            await close();
-            return;
-          }
-        } catch (_) {}
-
-        req.response.statusCode = HttpStatus.badRequest;
-        await req.response.close();
-      }
+    final rawQrData = jsonEncode({
+      'app': 'canlitv',
+      'code': code,
+      'pair_url': pairUrl,
+      'host': host.trim(),
+      'username': username.trim(),
     });
-  }
 
-  Future<void> close() async {
-    try {
-      await _server.close(force: true);
-    } catch (_) {}
-    if (!_completer.isCompleted) {
-      _completer.complete(null);
-    }
-  }
-
-  static String _randomToken() {
-    final rng = Random.secure();
-    return List.generate(6, (_) => rng.nextInt(10)).join();
-  }
-
-  static Future<String?> _findLocalIpv4() async {
-    final interfaces = await NetworkInterface.list(
-      type: InternetAddressType.IPv4,
-      includeLinkLocal: false,
+    return QrPairPayload(
+      sessionCode: code,
+      pairUrl: pairUrl,
+      rawQrData: rawQrData,
     );
-    for (final iface in interfaces) {
-      for (final addr in iface.addresses) {
-        final ip = addr.address;
-        if (!ip.startsWith('127.')) {
-          return ip;
+  }
+
+  /// Telefondan/webden QR okutulup gönderilen Xtream bilgilerini TV tarafında çeker.
+  static Future<XtreamCredentials?> pollCredentials(String sessionCode) async {
+    final topic = 'canlitv_pair_${sessionCode.toLowerCase()}';
+    final uri = Uri.parse('$_relayBase/$topic/json?poll=1&since=5m');
+
+    final res = await http.get(uri).timeout(const Duration(seconds: 8));
+    if (res.statusCode != 200) return null;
+
+    final lines = const LineSplitter().convert(res.body);
+    for (final line in lines.reversed) {
+      if (line.trim().isEmpty) continue;
+      try {
+        final map = jsonDecode(line);
+        if (map is! Map<String, dynamic>) continue;
+        final msg = map['message'];
+        if (msg is! String || msg.trim().isEmpty) continue;
+
+        final data = jsonDecode(msg);
+        if (data is! Map<String, dynamic>) continue;
+        final host = (data['host'] ?? '').toString().trim();
+        final user = (data['username'] ?? '').toString().trim();
+        final pass = (data['password'] ?? '').toString().trim();
+        if (host.isNotEmpty && user.isNotEmpty && pass.isNotEmpty) {
+          return XtreamCredentials(host: host, username: user, password: pass);
         }
-      }
+      } catch (_) {}
     }
     return null;
   }
 
-  static String _htmlForm(String token) => '''
-<!doctype html>
-<html lang="tr">
-<head>
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>IPTV Liste Gönder</title>
-<style>
-  body{font-family:sans-serif;background:#0d1117;color:#fff;padding:24px;max-width:460px;margin:auto}
-  input{width:100%;padding:12px;margin:8px 0 14px;border-radius:8px;border:1px solid #30363d;background:#161b22;color:#fff;box-sizing:border-box}
-  button{width:100%;padding:14px;border:0;border-radius:8px;background:#1f6feb;color:#fff;font-size:16px;font-weight:bold}
-</style>
-</head>
-<body>
-  <h2>TV'ye Liste Gönder</h2>
-  <form id="f">
-    <label>Sunucu URL</label>
-    <input id="url" placeholder="http://panel.com:8080" required>
-    <label>Kullanıcı Adı</label>
-    <input id="user" required>
-    <label>Şifre</label>
-    <input id="pass" type="password" required>
-    <button type="submit">TV'ye Gönder</button>
-  </form>
-  <p id="msg"></p>
-  <script>
-    document.getElementById('f').onsubmit = async (e) => {
-      e.preventDefault();
-      const r = await fetch('/?token=$token', {
-        method: 'POST',
-        headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({
-          url: document.getElementById('url').value,
-          username: document.getElementById('user').value,
-          password: document.getElementById('pass').value
-        })
-      });
-      document.getElementById('msg').textContent = r.ok ? 'Gönderildi! TV ekranına bak.' : 'Hata oluştu.';
-    };
-  </script>
-</body>
-</html>
-''';
+  /// Telefon/tarayıcı tarafında QR okutulduktan sonra TV'ye bilgileri göndermek için.
+  static Future<bool> pushCredentials({
+    required String sessionCode,
+    required XtreamCredentials creds,
+  }) async {
+    final topic = 'canlitv_pair_${sessionCode.toLowerCase()}';
+    final uri = Uri.parse('$_relayBase/$topic');
+    final body = jsonEncode({
+      'host': creds.host.trim(),
+      'username': creds.username.trim(),
+      'password': creds.password.trim(),
+    });
+
+    final res = await http
+        .post(uri, body: body)
+        .timeout(const Duration(seconds: 8));
+    return res.statusCode >= 200 && res.statusCode < 300;
+  }
 }
