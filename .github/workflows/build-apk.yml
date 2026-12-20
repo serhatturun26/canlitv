@@ -39,6 +39,45 @@ jobs:
             flutter create --platforms=android --org com.example.canlitv .
           fi
 
+      - name: pubspec.yaml bagimliliklarini kontrol et ve tamamla
+        run: |
+          python3 - <<'EOF'
+          from pathlib import Path
+          import re
+
+          p = Path('pubspec.yaml')
+          txt = p.read_text(encoding='utf-8')
+          needed = {
+              'http': '^1.2.2',
+              'shared_preferences': '^2.3.3',
+              'qr_flutter': '^4.1.0',
+              'media_kit': '^1.1.11',
+              'media_kit_video': '^1.2.5',
+              'media_kit_libs_android_video': '^1.3.6',
+          }
+
+          if 'dependencies:' not in txt:
+              txt += '\ndependencies:\n  flutter:\n    sdk: flutter\n'
+
+          missing_lines = []
+          for pkg, ver in needed.items():
+              if not re.search(rf'^\s*{re.escape(pkg)}\s*:', txt, flags=re.M):
+                  missing_lines.append(f'  {pkg}: {ver}')
+
+          if missing_lines:
+              txt = re.sub(
+                  r'(dependencies:\s*\n(?:\s*flutter:\s*\n\s*sdk:\s*flutter\s*\n)?)',
+                  r'\1' + '\n'.join(missing_lines) + '\n',
+                  txt,
+                  count=1,
+              )
+              p.write_text(txt, encoding='utf-8')
+              print('Added missing packages:', missing_lines)
+          else:
+              print('All required packages already present in pubspec.yaml')
+          EOF
+          grep -E 'http|shared_preferences|qr_flutter|media_kit' pubspec.yaml
+
       - name: Temiz Paket Kurulumu
         run: |
           rm -rf .dart_tool/package_config.json .packages
