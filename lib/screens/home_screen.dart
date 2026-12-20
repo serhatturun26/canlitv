@@ -44,37 +44,43 @@ class HomeScreen extends StatelessWidget {
         ],
       ),
       body: Padding(
-        padding: const EdgeInsets.all(32.0),
+        padding: const EdgeInsets.all(24.0),
         child: Row(
           children: [
-            _FocusableMenuCard(
-              autofocus: true,
-              title: 'CANLI TV',
-              icon: Icons.live_tv,
-              baseColor: Colors.blue.shade800,
-              onTap: () => _openSection(
-                context,
-                ChannelListScreen(service: service),
+            Expanded(
+              child: _FocusableMenuCard(
+                autofocus: true,
+                title: 'CANLI TV',
+                icon: Icons.live_tv,
+                baseColor: Colors.blue.shade800,
+                onTap: () => _openSection(
+                  context,
+                  ChannelListScreen(service: service),
+                ),
               ),
             ),
-            const SizedBox(width: 24),
-            _FocusableMenuCard(
-              title: 'FİLMLER (VOD)',
-              icon: Icons.movie,
-              baseColor: Colors.deepPurple.shade800,
-              onTap: () => _openSection(
-                context,
-                VodListScreen(service: service),
+            const SizedBox(width: 16),
+            Expanded(
+              child: _FocusableMenuCard(
+                title: 'FİLMLER (VOD)',
+                icon: Icons.movie,
+                baseColor: Colors.deepPurple.shade800,
+                onTap: () => _openSection(
+                  context,
+                  VodListScreen(service: service),
+                ),
               ),
             ),
-            const SizedBox(width: 24),
-            _FocusableMenuCard(
-              title: 'DİZİLER',
-              icon: Icons.tv,
-              baseColor: Colors.teal.shade800,
-              onTap: () => _openSection(
-                context,
-                SeriesListScreen(service: service),
+            const SizedBox(width: 16),
+            Expanded(
+              child: _FocusableMenuCard(
+                title: 'DİZİLER',
+                icon: Icons.tv,
+                baseColor: Colors.teal.shade800,
+                onTap: () => _openSection(
+                  context,
+                  SeriesListScreen(service: service),
+                ),
               ),
             ),
           ],
@@ -107,34 +113,41 @@ class _FocusableActionButtonState extends State<_FocusableActionButton> {
           },
         ),
       },
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 120),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        decoration: BoxDecoration(
-          color: _focused ? Colors.amber : Colors.transparent,
+      child: Material(
+        color: _focused ? Colors.amber : Colors.transparent,
+        borderRadius: BorderRadius.circular(8),
+        child: InkWell(
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color: _focused ? Colors.white : Colors.white54,
-            width: _focused ? 3 : 1,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.swap_horiz,
-              size: 18,
-              color: _focused ? Colors.black : Colors.white,
-            ),
-            const SizedBox(width: 6),
-            Text(
-              'Sunucu Değiştir',
-              style: TextStyle(
-                color: _focused ? Colors.black : Colors.white,
-                fontWeight: _focused ? FontWeight.bold : FontWeight.w500,
+          onTap: widget.onPressed,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 120),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: _focused ? Colors.white : Colors.white54,
+                width: _focused ? 3 : 1,
               ),
             ),
-          ],
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.swap_horiz,
+                  size: 18,
+                  color: _focused ? Colors.black : Colors.white,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  'Sunucu Değiştir',
+                  style: TextStyle(
+                    color: _focused ? Colors.black : Colors.white,
+                    fontWeight: _focused ? FontWeight.bold : FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -165,59 +178,65 @@ class _FocusableMenuCardState extends State<_FocusableMenuCard> {
 
   @override
   Widget build(BuildContext context) {
-    return Expanded(
-      child: FocusableActionDetector(
-        autofocus: widget.autofocus,
-        onShowFocusHighlight: (v) => setState(() => _focused = v),
-        actions: {
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              widget.onTap();
-              return null;
-            },
-          ),
-        },
-        child: AnimatedScale(
-          scale: _focused ? 1.05 : 1.0,
-          duration: const Duration(milliseconds: 140),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 140),
-            height: 220,
-            decoration: BoxDecoration(
-              color: widget.baseColor,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: _focused ? Colors.amberAccent : Colors.transparent,
-                width: _focused ? 5 : 0,
-              ),
-              boxShadow: _focused
-                  ? [
-                      BoxShadow(
-                        color: Colors.amber.withOpacity(0.55),
-                        blurRadius: 24,
-                        spreadRadius: 3,
-                      ),
-                    ]
-                  : const [],
-            ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  widget.icon,
-                  size: _focused ? 72 : 64,
-                  color: _focused ? Colors.amberAccent : Colors.white,
+    return FocusableActionDetector(
+      autofocus: widget.autofocus,
+      onShowFocusHighlight: (v) => setState(() => _focused = v),
+      actions: {
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (_) {
+            widget.onTap();
+            return null;
+          },
+        ),
+      },
+      child: AnimatedScale(
+        scale: _focused ? 1.04 : 1.0,
+        duration: const Duration(milliseconds: 140),
+        child: Material(
+          color: widget.baseColor,
+          borderRadius: BorderRadius.circular(16),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: widget.onTap,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 140),
+              height: 220,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: _focused ? Colors.amberAccent : Colors.transparent,
+                  width: _focused ? 5 : 0,
                 ),
-                const SizedBox(height: 16),
-                Text(
-                  widget.title,
-                  style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.bold,
+                boxShadow: _focused
+                    ? [
+                        BoxShadow(
+                          color: Colors.amber.withOpacity(0.55),
+                          blurRadius: 24,
+                          spreadRadius: 3,
+                        ),
+                      ]
+                    : const [],
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    widget.icon,
+                    size: _focused ? 72 : 64,
                     color: _focused ? Colors.amberAccent : Colors.white,
                   ),
-                ),
-              ],
+                  const SizedBox(height: 16),
+                  Text(
+                    widget.title,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                      color: _focused ? Colors.amberAccent : Colors.white,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
