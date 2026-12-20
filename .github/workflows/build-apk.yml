@@ -39,8 +39,12 @@ jobs:
             flutter create --platforms=android --org com.example.canlitv .
           fi
 
-      - name: Paketleri Yukle
-        run: flutter pub get
+      - name: Temiz Paket Kurulumu
+        run: |
+          rm -rf .dart_tool/package_config.json .packages
+          flutter pub get
+          test -f .dart_tool/package_config.json
+          grep -q '"name": "media_kit"' .dart_tool/package_config.json
 
       - name: Bozuk NDK 28 kalintisini temizle ve kurulu NDK surumunu sec
         run: |
@@ -55,11 +59,9 @@ jobs:
           if ndk_dir.exists():
               bad = ndk_dir / '28.2.13676358'
               if bad.exists():
-                  print(f'Removing corrupted NDK: {bad}')
                   shutil.rmtree(bad, ignore_errors=True)
 
               versions = sorted([p.name for p in ndk_dir.iterdir() if p.is_dir() and not p.name.startswith('28.2')])
-              print('Available NDKs:', versions)
               if versions:
                   chosen_ndk = versions[-1]
 
@@ -72,9 +74,6 @@ jobs:
               g = gradle_path.read_text(encoding='utf-8')
               if chosen_ndk:
                   g = re.sub(r'ndkVersion\s*=?\s*["\'][^"\']+["\']', f'ndkVersion = "{chosen_ndk}"', g)
-                  print(f'Pinned ndkVersion to {chosen_ndk} in {gradle_path}')
-              else:
-                  g = re.sub(r'ndkVersion\s*=?\s*["\']28\.[^"\']+["\']', 'ndkVersion = "27.2.12479018"', g)
               gradle_path.write_text(g, encoding='utf-8')
           EOF
 
@@ -141,7 +140,7 @@ jobs:
           EOF
 
       - name: APK Derle (Android 6+ / DREAMSTAR arm64-v8a)
-        run: flutter build apk --release --target-platform android-arm64 --no-pub
+        run: flutter build apk --release --target-platform android-arm64
 
       - name: APK Dosyalarini Yukle
         uses: actions/upload-artifact@v4
