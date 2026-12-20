@@ -24,6 +24,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   late final FocusNode _focusNode;
   late int _currentIndex;
   bool _isBuffering = true;
+  bool _disposed = false;
   String? _errorMessage;
 
   @override
@@ -31,6 +32,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     super.initState();
     _currentIndex = widget.initialIndex;
     _focusNode = FocusNode();
+
     player = Player(
       configuration: const PlayerConfiguration(
         bufferSize: 16 * 1024 * 1024,
@@ -39,18 +41,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
     controller = VideoController(
       player,
       configuration: const VideoControllerConfiguration(
-        enableHardwareAcceleration: true,
+        enableHardwareAcceleration: false,
       ),
     );
 
-    _configureNativePlayer();
-
     player.stream.buffering.listen((buffering) {
-      if (mounted) setState(() => _isBuffering = buffering);
+      if (mounted && !_disposed) setState(() => _isBuffering = buffering);
     });
 
     player.stream.error.listen((err) {
-      if (mounted && err.isNotEmpty) {
+      if (mounted && !_disposed && err.isNotEmpty) {
         setState(() {
           _errorMessage = err;
           _isBuffering = false;
@@ -58,39 +58,59 @@ class _PlayerScreenState extends State<PlayerScreen> {
       }
     });
 
-    _playChannel(_currentIndex);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _disposed) return;
+      _startPlayer();
+    });
+  }
+
+  Future<void> _startPlayer() async {
+    await _configureNativePlayer();
+    await _playChannel(_currentIndex);
   }
 
   Future<void> _configureNativePlayer() async {
-    final platform = player.platform;
-    if (platform is NativePlayer) {
-      await platform.setProperty('hwdec', 'mediacodec');
-      await platform.setProperty('vd-lavc-threads', '2');
-      await platform.setProperty('cache', 'yes');
-      await platform.setProperty('cache-secs', '2');
-      await platform.setProperty('demuxer-max-bytes', '12MiB');
-      await platform.setProperty('demuxer-max-back-bytes', '4MiB');
-      await platform.setProperty('demuxer-readahead-secs', '2');
-      await platform.setProperty('cache-pause-initial', 'no');
-      await platform.setProperty('network-timeout', '6');
-      await platform.setProperty('reconnect', 'yes');
-      await platform.setProperty('reconnect-delay-max', '2');
-      await platform.setProperty('video-sync', 'audio');
-      await platform.setProperty('framedrop', 'decoder+vo');
-      await platform.setProperty('user-agent', 'Mozilla/5.0');
-    }
+    try {
+      final platform = player.platform;
+      if (platform is NativePlayer) {
+        await platform.setProperty('hwdec', 'no');
+        await platform.setProperty('vd-lavc-threads', '2');
+        await platform.setProperty('cache', 'yes');
+        await platform.setProperty('cache-secs', '2');
+        await platform.setProperty('demuxer-max-bytes', '12MiB');
+        await platform.setProperty('demuxer-max-back-bytes', '4MiB');
+        await platform.setProperty('demuxer-readahead-secs', '2');
+        await platform.setProperty('cache-pause-initial', 'no');
+        await platform.setProperty('network-timeout', '6');
+        await platform.setProperty('reconnect', 'yes');
+        await platform.setProperty('reconnect-delay-max', '2');
+        await platform.setProperty('video-sync', 'audio');
+        await platform.setProperty('framedrop', 'decoder+vo');
+        await platform.setProperty('user-agent', 'Mozilla/5.0');
+      }
+    } catch (_) {}
   }
 
   Future<void> _playChannel(int index) async {
+    if (_disposed) return;
     setState(() {
       _currentIndex = index;
       _isBuffering = true;
       _errorMessage = null;
     });
-    await player.open(
-      Media(widget.channels[index].streamUrl),
-      play: true,
-    );
+    try {
+      await player.open(
+        Media(widget.channels[index].streamUrl),
+        play: true,
+      );
+    } catch (e) {
+      if (mounted && !_disposed) {
+        setState(() {
+          _errorMessage = e.toString();
+          _isBuffering = false;
+        });
+      }
+    }
   }
 
   void _nextChannel() {
@@ -107,8 +127,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   @override
   void dispose() {
+    _disposed = true;
     _focusNode.dispose();
-    player.dispose();
+    try {
+      player.dispose();
+    } catch (_) {}
     super.dispose();
   }
 
