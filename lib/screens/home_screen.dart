@@ -9,6 +9,20 @@ class HomeScreen extends StatelessWidget {
   final XtreamService service;
   const HomeScreen({super.key, required this.service});
 
+  Future<void> _openSection(BuildContext context, Widget page) async {
+    try {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => page),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Bölüm açılamadı: $e')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -38,11 +52,9 @@ class HomeScreen extends StatelessWidget {
               title: 'CANLI TV',
               icon: Icons.live_tv,
               baseColor: Colors.blue.shade800,
-              onTap: () => Navigator.push(
+              onTap: () => _openSection(
                 context,
-                MaterialPageRoute(
-                  builder: (_) => ChannelListScreen(service: service),
-                ),
+                ChannelListScreen(service: service),
               ),
             ),
             const SizedBox(width: 24),
@@ -50,11 +62,9 @@ class HomeScreen extends StatelessWidget {
               title: 'FİLMLER (VOD)',
               icon: Icons.movie,
               baseColor: Colors.deepPurple.shade800,
-              onTap: () => Navigator.push(
+              onTap: () => _openSection(
                 context,
-                MaterialPageRoute(
-                  builder: (_) => VodListScreen(service: service),
-                ),
+                VodListScreen(service: service),
               ),
             ),
             const SizedBox(width: 24),
@@ -62,11 +72,9 @@ class HomeScreen extends StatelessWidget {
               title: 'DİZİLER',
               icon: Icons.tv,
               baseColor: Colors.teal.shade800,
-              onTap: () => Navigator.push(
+              onTap: () => _openSection(
                 context,
-                MaterialPageRoute(
-                  builder: (_) => SeriesListScreen(service: service),
-                ),
+                SeriesListScreen(service: service),
               ),
             ),
           ],
