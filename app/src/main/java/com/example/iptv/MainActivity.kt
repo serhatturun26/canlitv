@@ -7,6 +7,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -16,6 +17,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
@@ -38,6 +41,37 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
+@Composable
+private fun Modifier.tvFocusHighlight(
+    isFocused: Boolean,
+    isActive: Boolean = false,
+    idleBg: Color = Color.Transparent,
+    idleBorder: Color = Color.Transparent,
+    cornerRadius: Int = 8
+): Modifier {
+    val shape = RoundedCornerShape(cornerRadius.dp)
+    val bgBrush = when {
+        isFocused -> Brush.horizontalGradient(
+            listOf(Color(0xFF38BDF8), Color(0xFF0284C7))
+        )
+        isActive -> Brush.horizontalGradient(
+            listOf(Color(0xFF1D4ED8), Color(0xFF2563EB))
+        )
+        else -> Brush.horizontalGradient(listOf(idleBg, idleBg))
+    }
+    val borderColor = when {
+        isFocused -> Color(0xFFE0F2FE)
+        isActive -> Color(0xFF60A5FA)
+        else -> idleBorder
+    }
+    val borderWidth = if (isFocused) 2.5.dp else 1.dp
+
+    return this
+        .clip(shape)
+        .background(bgBrush)
+        .border(borderWidth, borderColor, shape)
+}
+
 class MainActivity : ComponentActivity() {
     private var qrServer: LocalQrServer? = null
 
@@ -54,6 +88,7 @@ class MainActivity : ComponentActivity() {
             val cardDark = Color(0xFF131A2D)
             val borderDark = Color(0xFF26324E)
             val accentBlue = Color(0xFF3B82F6)
+            val focusCyan = Color(0xFF7DD3FC)
             val textMuted = Color(0xFF94A3B8)
 
             val darkColors = darkColorScheme(
@@ -240,12 +275,14 @@ class MainActivity : ComponentActivity() {
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             listOf("Xtream", "M3U8", "QR Kod").forEachIndexed { idx, label ->
+                                var focused by remember { mutableStateOf(false) }
                                 val selected = loginTab == idx
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(if (selected) accentBlue else Color.Transparent)
+                                        .onFocusChanged { focused = it.isFocused }
+                                        .focusable()
+                                        .tvFocusHighlight(isFocused = focused, isActive = selected)
                                         .clickable { loginTab = idx }
                                         .padding(vertical = 10.dp),
                                     contentAlignment = Alignment.Center
@@ -299,7 +336,7 @@ class MainActivity : ComponentActivity() {
                                 2 -> {
                                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                                         Text("Aynı ağdaki telefondan okut:", color = textMuted, fontSize = 12.sp)
-                                        Text(qrUrl, color = accentBlue, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 8.dp))
+                                        Text(qrUrl, color = focusCyan, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 8.dp))
                                         val bmp = remember(qrUrl) { generateQrBitmap(qrUrl) }
                                         Image(
                                             bitmap = bmp.asImageBitmap(),
@@ -363,12 +400,14 @@ class MainActivity : ComponentActivity() {
                                 }
 
                                 listOf("Arama", "Canlı TV", "Diziler", "Filmler").forEach { item ->
+                                    var focused by remember { mutableStateOf(false) }
                                     val selected = if (item == "Arama") showSearchBar else navSection == item
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(if (selected) accentBlue else Color.Transparent)
+                                            .onFocusChanged { focused = it.isFocused }
+                                            .focusable()
+                                            .tvFocusHighlight(isFocused = focused, isActive = selected)
                                             .clickable {
                                                 if (item == "Arama") showSearchBar = !showSearchBar
                                                 else navSection = item
@@ -381,24 +420,33 @@ class MainActivity : ComponentActivity() {
 
                                 Spacer(Modifier.weight(1f))
 
+                                var modeFocused by remember { mutableStateOf(false) }
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(bgDark)
+                                        .onFocusChanged { modeFocused = it.isFocused }
+                                        .focusable()
+                                        .tvFocusHighlight(isFocused = modeFocused, idleBg = bgDark)
                                         .clickable {
                                             mode = if (mode == PlayerQualityMode.LITE) PlayerQualityMode.QUALITY else PlayerQualityMode.LITE
                                         }
                                         .padding(horizontal = 6.dp, vertical = 8.dp)
                                 ) {
-                                    Text(if (mode == PlayerQualityMode.LITE) "Mod: LITE" else "Mod: KALİTE", color = accentBlue, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        if (mode == PlayerQualityMode.LITE) "Mod: LITE" else "Mod: KALİTE",
+                                        color = if (modeFocused) Color.White else focusCyan,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
                                 }
 
+                                var loginFocused by remember { mutableStateOf(false) }
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(bgDark)
+                                        .onFocusChanged { loginFocused = it.isFocused }
+                                        .focusable()
+                                        .tvFocusHighlight(isFocused = loginFocused, idleBg = bgDark)
                                         .clickable { isLoggedIn = false }
                                         .padding(horizontal = 6.dp, vertical = 8.dp)
                                 ) {
@@ -418,20 +466,22 @@ class MainActivity : ComponentActivity() {
                                 verticalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
                                 itemsIndexed(categories) { _, cat ->
+                                    var focused by remember { mutableStateOf(false) }
                                     val selected = cat == selectedCategory
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clip(RoundedCornerShape(7.dp))
-                                            .background(if (selected) accentBlue else Color.Transparent)
+                                            .onFocusChanged { focused = it.isFocused }
+                                            .focusable()
+                                            .tvFocusHighlight(isFocused = focused, isActive = selected, cornerRadius = 7)
                                             .clickable { selectedCategory = cat }
                                             .padding(horizontal = 8.dp, vertical = 9.dp)
                                     ) {
                                         Text(
                                             text = cat,
-                                            color = if (selected) Color.White else textMuted,
+                                            color = if (focused || selected) Color.White else textMuted,
                                             fontSize = 11.sp,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                            fontWeight = if (focused || selected) FontWeight.Bold else FontWeight.Normal,
                                             maxLines = 1
                                         )
                                     }
@@ -450,20 +500,28 @@ class MainActivity : ComponentActivity() {
                                 verticalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
                                 itemsIndexed(visibleChannels) { index, item ->
+                                    var rowFocused by remember { mutableStateOf(false) }
+                                    var starFocused by remember { mutableStateOf(false) }
                                     val selected = item.url == activeUrl
                                     val isFav = favoriteUrls.contains(item.url)
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clip(RoundedCornerShape(7.dp))
-                                            .background(if (selected) accentBlue else bgDark)
+                                            .onFocusChanged { rowFocused = it.isFocused }
+                                            .focusable()
+                                            .tvFocusHighlight(
+                                                isFocused = rowFocused,
+                                                isActive = selected,
+                                                idleBg = bgDark,
+                                                cornerRadius = 7
+                                            )
                                             .clickable { playChannel(item) }
                                             .padding(horizontal = 8.dp, vertical = 8.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
                                             text = "${index + 1}",
-                                            color = if (selected) Color.White else accentBlue,
+                                            color = if (rowFocused || selected) Color.White else focusCyan,
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold,
                                             modifier = Modifier.width(28.dp)
@@ -472,16 +530,18 @@ class MainActivity : ComponentActivity() {
                                             text = item.name,
                                             color = Color.White,
                                             fontSize = 11.sp,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                            fontWeight = if (rowFocused || selected) FontWeight.Bold else FontWeight.Normal,
                                             maxLines = 1,
                                             modifier = Modifier.weight(1f)
                                         )
                                         Text(
                                             text = if (isFav) "★" else "☆",
-                                            color = Color.White,
-                                            fontSize = 12.sp,
+                                            color = if (starFocused) Color(0xFFFDE047) else Color.White,
+                                            fontSize = 13.sp,
                                             modifier = Modifier
                                                 .padding(start = 4.dp)
+                                                .onFocusChanged { starFocused = it.isFocused }
+                                                .focusable()
                                                 .clickable {
                                                     favoriteUrls = if (isFav) favoriteUrls - item.url else favoriteUrls + item.url
                                                 }
@@ -506,7 +566,7 @@ class MainActivity : ComponentActivity() {
                                         .fillMaxWidth()
                                         .height(175.dp)
                                         .clip(RoundedCornerShape(8.dp))
-                                        .border(1.dp, accentBlue, RoundedCornerShape(8.dp))
+                                        .border(1.5.dp, focusCyan, RoundedCornerShape(8.dp))
                                         .background(Color.Black)
                                 ) {
                                     AndroidView(
@@ -524,7 +584,7 @@ class MainActivity : ComponentActivity() {
                                         .padding(8.dp)
                                 ) {
                                     Text(activeName, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
-                                    Text(activeGroup, color = accentBlue, fontSize = 11.sp, maxLines = 1)
+                                    Text(activeGroup, color = focusCyan, fontSize = 11.sp, maxLines = 1)
                                     Spacer(Modifier.height(4.dp))
                                     Text(
                                         text = if (mode == PlayerQualityMode.LITE) "LITE (720p max)" else "KALİTE (ABR)",
