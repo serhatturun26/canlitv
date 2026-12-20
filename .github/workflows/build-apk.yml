@@ -131,6 +131,19 @@ jobs:
               'class MainActivity : FlutterActivity()\n',
               encoding='utf-8',
           )
+
+          pub_cache = Path.home() / '.pub-cache'
+          if pub_cache.exists():
+              hits = []
+              for f in pub_cache.rglob('*.java'):
+                  if 'android' not in f.parts:
+                      continue
+                  txt = f.read_text(encoding='utf-8', errors='ignore')
+                  if 'Registrar' in txt or 'PluginRegistry' in txt:
+                      hits.append(str(f))
+              print(f'Pub-cache v1 plugin hits: {len(hits)}')
+              for h in hits[:20]:
+                  print('  HIT:', h)
           EOF
 
       - name: Dart yazim kalintilarini temizle
@@ -157,7 +170,7 @@ jobs:
           EOF
 
       - name: APK Derle (Android 6+ / DREAMSTAR arm64-v8a)
-        run: flutter build apk --release --target-platform android-arm64 --no-pub
+        run: flutter build apk --release --target-platform android-arm64 --no-pub --verbose 2>&1 | tail -n 120
 
       - name: APK Dosyalarini Yukle
         uses: actions/upload-artifact@v4
