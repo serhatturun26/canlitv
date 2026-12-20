@@ -91,6 +91,7 @@ class _LoginScreenState extends State<LoginScreen> {
             .map((c) => {
                   'streamId': c.streamId,
                   'name': c.name,
+                  'streamIcon': c.streamIcon,
                   'streamUrl': c.streamUrl,
                 })
             .toList(),
@@ -100,7 +101,8 @@ class _LoginScreenState extends State<LoginScreen> {
     if (!mounted) return;
     setState(() {
       _m3uUrlCtrl.text = data.m3uUrl ?? 'M3U8 icerik';
-      _statusMessage = 'M3U8 kaydedildi (${channels.length} kanal). Xtream girisi yap veya devam et.';
+      _statusMessage =
+          'M3U8 kaydedildi (${channels.length} kanal). Xtream girisi yap veya devam et.';
     });
   }
 
@@ -108,11 +110,14 @@ class _LoginScreenState extends State<LoginScreen> {
     final lines = input.split(RegExp(r'\r?\n'));
     final list = <ChannelModel>[];
     String currentName = 'Kanal';
+    String currentIcon = '';
 
     for (final line in lines) {
       final trimmed = line.trim();
       if (trimmed.isEmpty) continue;
       if (trimmed.startsWith('#EXTINF:')) {
+        final logoMatch = RegExp(r'tvg-logo="([^"]*)"').firstMatch(trimmed);
+        currentIcon = logoMatch?.group(1) ?? '';
         final commaIdx = trimmed.lastIndexOf(',');
         currentName = commaIdx != -1 ? trimmed.substring(commaIdx + 1).trim() : 'Kanal';
       } else if (!trimmed.startsWith('#')) {
@@ -120,10 +125,12 @@ class _LoginScreenState extends State<LoginScreen> {
           ChannelModel(
             streamId: 'm3u_${list.length + 1}',
             name: currentName,
+            streamIcon: currentIcon,
             streamUrl: trimmed,
           ),
         );
         currentName = 'Kanal';
+        currentIcon = '';
       }
     }
 
@@ -132,6 +139,7 @@ class _LoginScreenState extends State<LoginScreen> {
         ChannelModel(
           streamId: 'm3u_1',
           name: 'M3U8 Yayin',
+          streamIcon: '',
           streamUrl: input.trim(),
         ),
       );
@@ -207,6 +215,7 @@ class _LoginScreenState extends State<LoginScreen> {
             .map((c) => {
                   'streamId': c.streamId,
                   'name': c.name,
+                  'streamIcon': c.streamIcon,
                   'streamUrl': c.streamUrl,
                 })
             .toList(),
