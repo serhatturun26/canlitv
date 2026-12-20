@@ -1,324 +1,359 @@
-package com.example.iptv.network
+package com.example.iptv
 
-import java.io.BufferedReader
-import java.io.InputStreamReader
-import java.io.OutputStreamWriter
-import java.net.Inet4Address
-import java.net.NetworkInterface
-import java.net.ServerSocket
-import java.net.Socket
-import java.net.URLDecoder
-import java.util.concurrent.Executors
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.ui.PlayerView
+import com.example.iptv.model.PlayerQualityMode
+import com.example.iptv.model.StreamItem
+import com.example.iptv.network.LocalQrServer
+import com.example.iptv.network.PlaylistLoader
+import com.example.iptv.ui.generateQrBitmap
+import kotlinx.coroutines.launch
 
-class LocalQrServer(
-    private val port: Int = 8080,
-    private val fallbackHost: String = "192.168.1.109",
-    private val onPayloadReceived: (String) -> Unit
-) {
-    private val executor = Executors.newCachedThreadPool()
-    @Volatile private var running = false
-    private var serverSocket: ServerSocket? = null
+class MainActivity : ComponentActivity() {
+    private var qrServer: LocalQrServer? = null
 
-    fun getLocalIp(): String = NetworkInterface.getNetworkInterfaces()
-        ?.toList()
-        ?.flatMap { it.inetAddresses.toList() }
-        ?.firstOrNull { !it.isLoopbackAddress && it is Inet4Address }
-        ?.hostAddress
-        ?: fallbackHost
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
 
-    fun getQrUrl(): String = "http://${getLocalIp()}:$port"
+        setContent {
+            val scope = rememberCoroutineScope()
+            val loader = remember { PlaylistLoader() }
 
-    fun start() {
-        if (running) return
-        running = true
-        executor.execute {
-            runCatching {
-                serverSocket = ServerSocket(port).also { sock ->
-                    while (running) {
-                        val client = sock.accept()
-                        executor.execute { handleClient(client) }
+            val bgDark = Color(0xFF090D16)
+            val cardDark = Color(0xFF131A2D)
+            val borderDark = Color(0xFF26324E)
+            val accentBlue = Color(0xFF3B82F6)
+            val textMuted = Color(0xFF94A3B8)
+
+            val darkColors = darkColorScheme(
+                primary = accentBlue,
+                background = bgDark,
+                surface = cardDark,
+                onPrimary = Color.White,
+                onBackground = Color(0xFFF1F5F9),
+                onSurface = Color(0xFFF1F5F9)
+            )
+
+            var mode by remember { mutableStateOf(PlayerQualityMode.LITE) }
+            var channels by remember { mutableStateOf<List<StreamItem>>(emptyList()) }
+            var activeUrl by remember { mutableStateOf("") }
+            var activeName by remember { mutableStateOf("Yayın seçilmedi") }
+            var searchQuery by remember { mutableStateOf("") }
+            var status by remember { mutableStateOf("Hazır — QR veya Xtream ile liste yükle") }
+            var showQrModal by remember { mutableStateOf(false) }
+
+            var host by remember { mutableStateOf("http://192.168.1.109:8080") }
+            var user by remember { mutableStateOf("") }
+            var pass by remember { mutableStateOf("") }
+
+            val trackSelector = remember(mode) {
+                DefaultTrackSelector(this).apply {
+                    parameters = if (mode == PlayerQualityMode.LITE) {
+                        buildUponParameters()
+                            .setMaxVideoSize(1280, 720)
+                            .setForceLowestBitrate(false)
+                            .build()
+                    } else {
+                        buildUponParameters()
+                            .clearVideoSizeConstraints()
+                            .build()
+                    }
+                }
+            }
+
+            val exoPlayer = remember(trackSelector) {
+                ExoPlayer.Builder(this)
+                    .setTrackSelector(trackSelector)
+                    .build()
+            }
+
+            DisposableEffect(exoPlayer) {
+                onDispose { exoPlayer.release() }
+            }
+
+            fun playChannel(item: StreamItem) {
+                activeUrl = item.url
+                activeName = item.name
+                exoPlayer.setMediaItem(MediaItem.fromUri(item.url))
+                exoPlayer.prepare()
+                exoPlayer.playWhenReady = true
+            }
+
+            fun applyPayload(payload: String) {
+                val trimmed = payload.trim()
+                if (trimmed.startsWith("xtream|", ignoreCase = true)) {
+                    val parts = trimmed.split("|")
+                    if (parts.size >= 4) {
+                        host = parts[1]
+                        user = parts[2]
+                        pass = parts[3]
+                        scope.launch {
+                            runCatching {
+                                val list = loader.loadXtream(host, user, pass)
+                                channels = list
+                                status = "Xtream yüklendi: ${list.size} kanal"
+                                list.firstOrNull()?.let { playChannel(it) }
+                            }.onFailure { status = "Xtream hatası: ${it.message}" }
+                        }
+                    }
+                } else {
+                    val list = loader.parseM3u8Content(trimmed)
+                    channels = list
+                    status = "M3U8 yüklendi: ${list.size} kanal"
+                    list.firstOrNull()?.let { playChannel(it) }
+                }
+            }
+
+            DisposableEffect(Unit) {
+                val server = LocalQrServer(8080, "192.168.1.109") { incoming ->
+                    runOnUiThread {
+                        applyPayload(incoming)
+                        showQrModal = false
+                    }
+                }.also { it.start() }
+                qrServer = server
+                onDispose { server.stop() }
+            }
+
+            val qrUrl = remember { qrServer?.getQrUrl() ?: "http://192.168.1.109:8080" }
+            val filteredChannels = remember(channels, searchQuery) {
+                if (searchQuery.isBlank()) channels
+                else channels.filter { it.name.contains(searchQuery, ignoreCase = true) }
+            }
+
+            MaterialTheme(colorScheme = darkColors) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(bgDark)
+                        .padding(12.dp)
+                ) {
+                    // Üst Bar
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                "IPTV Player",
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                            Text(activeName, fontSize = 12.sp, color = textMuted)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    mode = if (mode == PlayerQualityMode.LITE) {
+                                        PlayerQualityMode.QUALITY
+                                    } else {
+                                        PlayerQualityMode.LITE
+                                    }
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = cardDark)
+                            ) {
+                                Text(if (mode == PlayerQualityMode.LITE) "LITE" else "KALİTE")
+                            }
+                            Button(
+                                onClick = { showQrModal = true },
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text("QR Gönder")
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+
+                    // Video Alanı
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(215.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .border(1.dp, borderDark, RoundedCornerShape(16.dp))
+                            .background(Color.Black)
+                    ) {
+                        AndroidView(
+                            factory = { ctx ->
+                                PlayerView(ctx).apply { player = exoPlayer }
+                            },
+                            update = { it.player = exoPlayer },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+
+                    // Xtream Kartı
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(cardDark)
+                            .border(1.dp, borderDark, RoundedCornerShape(14.dp))
+                            .padding(10.dp)
+                    ) {
+                        Text(status, fontSize = 12.sp, color = textMuted)
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = host,
+                                onValueChange = { host = it },
+                                label = { Text("Host") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1.3f)
+                            )
+                            OutlinedTextField(
+                                value = user,
+                                onValueChange = { user = it },
+                                label = { Text("User") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = pass,
+                                onValueChange = { pass = it },
+                                label = { Text("Pass") },
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = { applyPayload("xtream|$host|$user|$pass") },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Xtream Yükle")
+                            }
+                            OutlinedTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                label = { Text("Kanal Ara") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1.4f)
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+
+                    // Kanal Listesi
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(filteredChannels) { item ->
+                            val isSelected = item.url == activeUrl
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (isSelected) Color(0xFF1D4ED8) else cardDark)
+                                    .border(
+                                        1.dp,
+                                        if (isSelected) accentBlue else borderDark,
+                                        RoundedCornerShape(12.dp)
+                                    )
+                                    .clickable { playChannel(item) }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column {
+                                    Text(
+                                        item.name,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color.White,
+                                        fontSize = 14.sp
+                                    )
+                                    Text(
+                                        item.group,
+                                        color = if (isSelected) Color(0xFFDBEAFE) else textMuted,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                                Text(
+                                    if (isSelected) "OYNATILIYOR" else "İZLE",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isSelected) Color.White else accentBlue
+                                )
+                            }
+                        }
+                    }
+
+                    if (showQrModal) {
+                        AlertDialog(
+                            onDismissRequest = { showQrModal = false },
+                            containerColor = cardDark,
+                            confirmButton = {
+                                TextButton(onClick = { showQrModal = false }) {
+                                    Text("Kapat")
+                                }
+                            },
+                            title = { Text("Aynı Ağdan QR İle Gönder", color = Color.White) },
+                            text = {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        qrUrl,
+                                        color = accentBlue,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Spacer(Modifier.height(10.dp))
+                                    val bmp = remember(qrUrl) { generateQrBitmap(qrUrl) }
+                                    Image(
+                                        bitmap = bmp.asImageBitmap(),
+                                        contentDescription = "QR Kod",
+                                        modifier = Modifier
+                                            .size(220.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(Color.White)
+                                            .padding(6.dp)
+                                    )
+                                }
+                            }
+                        )
                     }
                 }
             }
         }
-    }
-
-    private fun handleClient(socket: Socket) {
-        socket.use { s ->
-            val reader = BufferedReader(InputStreamReader(s.getInputStream(), Charsets.UTF_8))
-            val requestLine = reader.readLine() ?: return
-            var contentLength = 0
-            while (true) {
-                val line = reader.readLine() ?: break
-                if (line.isEmpty()) break
-                if (line.startsWith("Content-Length:", ignoreCase = true)) {
-                    contentLength = line.substringAfter(":").trim().toIntOrNull() ?: 0
-                }
-            }
-            val bodyChars = CharArray(contentLength)
-            var readTotal = 0
-            while (readTotal < contentLength) {
-                val n = reader.read(bodyChars, readTotal, contentLength - readTotal)
-                if (n <= 0) break
-                readTotal += n
-            }
-            val body = String(bodyChars, 0, readTotal)
-
-            val responseBody: String
-            if (requestLine.startsWith("GET")) {
-                responseBody = buildModernWebPage()
-            } else if (requestLine.startsWith("POST") && body.isNotBlank()) {
-                val decoded = parseFormPayload(body)
-                if (decoded.isNotBlank()) {
-                    onPayloadReceived(decoded)
-                    responseBody = buildResultPage(true, "Liste cihaza başarıyla gönderildi!")
-                } else {
-                    responseBody = buildResultPage(false, "Boş veri gönderildi. Lütfen bilgileri kontrol edin.")
-                }
-            } else {
-                responseBody = "READY"
-            }
-
-            val bytes = responseBody.toByteArray(Charsets.UTF_8)
-            val writer = OutputStreamWriter(s.getOutputStream(), Charsets.UTF_8)
-            writer.write(
-                "HTTP/1.1 200 OK\r\n" +
-                    "Content-Type: text/html; charset=utf-8\r\n" +
-                    "Content-Length: ${bytes.size}\r\n" +
-                    "Connection: close\r\n\r\n$responseBody"
-            )
-            writer.flush()
-        }
-    }
-
-    private fun parseFormPayload(body: String): String {
-        val params = body.split("&").mapNotNull { pair ->
-            val idx = pair.indexOf('=')
-            if (idx == -1) return@mapNotNull null
-            val key = URLDecoder.decode(pair.substring(0, idx), "UTF-8")
-            val value = URLDecoder.decode(pair.substring(idx + 1), "UTF-8")
-            key to value
-        }.toMap()
-
-        val mode = params["mode"].orEmpty()
-        return if (mode == "xtream") {
-            val host = params["host"].orEmpty().trim()
-            val user = params["user"].orEmpty().trim()
-            val pass = params["pass"].orEmpty().trim()
-            if (host.isNotEmpty() && user.isNotEmpty() && pass.isNotEmpty()) {
-                "xtream|$host|$user|$pass"
-            } else ""
-        } else {
-            params["payload"].orEmpty().trim()
-        }
-    }
-
-    private fun buildModernWebPage(): String {
-        val url = getQrUrl()
-        return """
-            <!DOCTYPE html>
-            <html lang="tr">
-            <head>
-              <meta charset="UTF-8">
-              <meta name="viewport" content="width=device-width,initial-scale=1.0">
-              <title>IPTV Gönder</title>
-              <style>
-                * { box-sizing: border-box; }
-                body {
-                  margin: 0;
-                  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-                  background: radial-gradient(circle at top, #172554 0%, #090d16 55%);
-                  color: #f1f5f9;
-                  min-height: 100vh;
-                  display: flex;
-                  align-items: center;
-                  justify-content: center;
-                  padding: 16px;
-                }
-                .card {
-                  width: 100%;
-                  max-width: 440px;
-                  background: rgba(19, 26, 45, 0.92);
-                  border: 1px solid rgba(148, 163, 184, 0.18);
-                  border-radius: 20px;
-                  padding: 20px;
-                  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
-                }
-                .header { margin-bottom: 16px; }
-                .title { font-size: 20px; font-weight: 700; margin: 0 0 4px 0; }
-                .sub { font-size: 12px; color: #94a3b8; margin: 0; }
-                .tabs {
-                  display: grid;
-                  grid-template-columns: 1fr 1fr;
-                  gap: 8px;
-                  background: #0b1020;
-                  padding: 5px;
-                  border-radius: 12px;
-                  margin-bottom: 16px;
-                }
-                .tab {
-                  border: none;
-                  padding: 10px;
-                  border-radius: 9px;
-                  font-weight: 600;
-                  font-size: 14px;
-                  cursor: pointer;
-                  background: transparent;
-                  color: #94a3b8;
-                  transition: 0.2s;
-                }
-                .tab.active {
-                  background: #2563eb;
-                  color: #fff;
-                }
-                label {
-                  display: block;
-                  font-size: 12px;
-                  color: #cbd5e1;
-                  margin-bottom: 6px;
-                  font-weight: 600;
-                }
-                input[type="text"], input[type="password"], textarea {
-                  width: 100%;
-                  padding: 12px;
-                  border-radius: 12px;
-                  border: 1px solid #334155;
-                  background: #0b1020;
-                  color: #f8fafc;
-                  font-size: 14px;
-                  margin-bottom: 12px;
-                  outline: none;
-                }
-                input:focus, textarea:focus {
-                  border-color: #3b82f6;
-                }
-                .file-box {
-                  border: 1px dashed #475569;
-                  border-radius: 12px;
-                  padding: 12px;
-                  text-align: center;
-                  margin-bottom: 12px;
-                  background: #0b1020;
-                }
-                .file-box input[type="file"] {
-                  width: 100%;
-                  color: #cbd5e1;
-                  font-size: 13px;
-                }
-                .btn {
-                  width: 100%;
-                  padding: 13px;
-                  border: none;
-                  border-radius: 12px;
-                  background: linear-gradient(135deg, #2563eb, #3b82f6);
-                  color: #fff;
-                  font-size: 15px;
-                  font-weight: 700;
-                  cursor: pointer;
-                }
-                .hidden { display: none; }
-              </style>
-            </head>
-            <body>
-              <div class="card">
-                <div class="header">
-                  <h1 class="title">IPTV Gönder</h1>
-                  <p class="sub">Bağlı adres: $url</p>
-                </div>
-
-                <div class="tabs">
-                  <button type="button" id="tabXtream" class="tab active" onclick="setMode('xtream')">Xtream</button>
-                  <button type="button" id="tabM3u" class="tab" onclick="setMode('m3u8')">M3U8</button>
-                </div>
-
-                <form method="POST" action="/">
-                  <input type="hidden" name="mode" id="modeInput" value="xtream">
-
-                  <div id="xtreamBox">
-                    <label>Sunucu (Host / URL)</label>
-                    <input type="text" name="host" placeholder="http://sunucu:8080">
-                    <label>Kullanıcı Adı</label>
-                    <input type="text" name="user" placeholder="kullanıcı adı">
-                    <label>Şifre</label>
-                    <input type="password" name="pass" placeholder="şifre">
-                  </div>
-
-                  <div id="m3uBox" class="hidden">
-                    <div class="file-box">
-                      <label for="m3uFile">Telefondan .m3u / .m3u8 Dosyası Seç</label>
-                      <input type="file" id="m3uFile" accept=".m3u,.m3u8,text/plain">
-                    </div>
-                    <label>Veya M3U8 İçeriğini Yapıştır</label>
-                    <textarea id="m3uText" name="payload" rows="7" placeholder="#EXTM3U&#10;#EXTINF:-1,Kanal Adı&#10;http://..."></textarea>
-                  </div>
-
-                  <button type="submit" class="btn">Cihaza Gönder</button>
-                </form>
-              </div>
-
-              <script>
-                function setMode(mode) {
-                  document.getElementById('modeInput').value = mode;
-                  const isX = mode === 'xtream';
-                  document.getElementById('xtreamBox').classList.toggle('hidden', !isX);
-                  document.getElementById('m3uBox').classList.toggle('hidden', isX);
-                  document.getElementById('tabXtream').classList.toggle('active', isX);
-                  document.getElementById('tabM3u').classList.toggle('active', !isX);
-                }
-
-                document.getElementById('m3uFile').addEventListener('change', function(e) {
-                  const file = e.target.files[0];
-                  if (!file) return;
-                  const reader = new FileReader();
-                  reader.onload = function(evt) {
-                    document.getElementById('m3uText').value = evt.target.result || '';
-                  };
-                  reader.readAsText(file, 'UTF-8');
-                });
-              </script>
-            </body>
-            </html>
-        """.trimIndent()
-    }
-
-    private fun buildResultPage(success: Boolean, message: String): String {
-        val color = if (success) "#22c55e" else "#ef4444"
-        return """
-            <!DOCTYPE html>
-            <html lang="tr">
-            <head>
-              <meta charset="UTF-8">
-              <meta name="viewport" content="width=device-width,initial-scale=1.0">
-              <title>Sonuç</title>
-              <style>
-                body {
-                  margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-                  background: #090d16; color: #f1f5f9; min-height: 100vh;
-                  display: flex; align-items: center; justify-content: center; padding: 16px;
-                }
-                .card {
-                  max-width: 400px; width: 100%; background: #131a2d; border-radius: 18px;
-                  padding: 24px; text-align: center; border: 1px solid #334155;
-                }
-                .msg { font-size: 16px; font-weight: 600; color: $color; margin-bottom: 18px; }
-                a {
-                  display: inline-block; padding: 10px 18px; border-radius: 10px;
-                  background: #2563eb; color: #fff; text-decoration: none; font-weight: 600;
-                }
-              </style>
-            </head>
-            <body>
-              <div class="card">
-                <div class="msg">$message</div>
-                <a href="/">Geri Dön</a>
-              </div>
-            </body>
-            </html>
-        """.trimIndent()
-    }
-
-    fun stop() {
-        running = false
-        runCatching { serverSocket?.close() }
     }
 }
