@@ -72,11 +72,7 @@ jobs:
                   count=1,
               )
               p.write_text(txt, encoding='utf-8')
-              print('Added missing packages:', missing_lines)
-          else:
-              print('All required packages already present in pubspec.yaml')
           EOF
-          grep -E 'http|shared_preferences|qr_flutter|media_kit' pubspec.yaml
 
       - name: Temiz Paket Kurulumu
         run: |
@@ -99,7 +95,6 @@ jobs:
               bad = ndk_dir / '28.2.13676358'
               if bad.exists():
                   shutil.rmtree(bad, ignore_errors=True)
-
               versions = sorted([p.name for p in ndk_dir.iterdir() if p.is_dir() and not p.name.startswith('28.2')])
               if versions:
                   chosen_ndk = versions[-1]
@@ -116,71 +111,54 @@ jobs:
               gradle_path.write_text(g, encoding='utf-8')
           EOF
 
-      - name: Android 6+ (minSdk 23), Packaging ve v2 Embedding Kontrolu
+      - name: Android 6+ (minSdk 23), Packaging ve MainActivity Hizalama
         run: |
           python3 - <<'EOF'
           from pathlib import Path
           import re
+
+          pkg = 'com.example.canlitv'
+          for gradle_path in [
+              Path('android/app/build.gradle.kts'),
+              Path('android/app/build.gradle'),
+          ]:
+              if gradle_path.exists():
+                  g = gradle_path.read_text(encoding='utf-8')
+                  m = re.search(r'(?:namespace|applicationId)\s*=?\s*["\']([^"\']+)["\']', g)
+                  if m:
+                      pkg = m.group(1)
+                  g = re.sub(r'minSdk\s*=\s*\d+', 'minSdk = 23', g)
+                  g = re.sub(r'minSdkVersion\s+\d+', 'minSdkVersion 23', g)
+                  g = re.sub(r'flutter\.minSdkVersion', '23', g)
+                  if 'useLegacyPackaging' not in g:
+                      if gradle_path.suffix == '.kts':
+                          g += '\nandroid {\n    packaging {\n        jniLibs {\n            useLegacyPackaging = true\n        }\n    }\n}\n'
+                      else:
+                          g += '\nandroid {\n    packagingOptions {\n        jniLibs {\n            useLegacyPackaging true\n        }\n    }\n}\n'
+                  gradle_path.write_text(g, encoding='utf-8')
 
           manifest = Path('android/app/src/main/AndroidManifest.xml')
           if manifest.exists():
               txt = manifest.read_text(encoding='utf-8')
               txt = re.sub(r'\s*android:extractNativeLibs\s*=\s*["\'][^"\']*["\']', '', txt)
               if 'android.permission.INTERNET' not in txt:
-                  txt = txt.replace(
-                      '<application',
-                      '<uses-permission android:name="android.permission.INTERNET"/>\n    <application',
-                      1,
-                  )
+                  txt = txt.replace('<application', '<uses-permission android:name="android.permission.INTERNET"/>\n    <application', 1)
               if 'android:usesCleartextTraffic' not in txt:
-                  txt = txt.replace(
-                      '<application ',
-                      '<application android:usesCleartextTraffic="true" ',
-                      1,
-                  )
+                  txt = txt.replace('<application ', '<application android:usesCleartextTraffic="true" ', 1)
               if 'name="flutterEmbedding"' not in txt:
-                  txt = txt.replace(
-                      '</application>',
-                      '        <meta-data\n            android:name="flutterEmbedding"\n            android:value="2" />\n    </application>',
-                      1,
-                  )
+                  txt = txt.replace('</application>', '        <meta-data\n            android:name="flutterEmbedding"\n            android:value="2" />\n    </application>', 1)
               manifest.write_text(txt, encoding='utf-8')
 
-          kts = Path('android/app/build.gradle.kts')
-          if kts.exists():
-              g = kts.read_text(encoding='utf-8')
-              g = re.sub(r'minSdk\s*=\s*\d+', 'minSdk = 23', g)
-              g = re.sub(r'flutter\.minSdkVersion', '23', g)
-              if 'useLegacyPackaging' not in g:
-                  block = (
-                      '\nandroid {\n'
-                      '    packaging {\n'
-                      '        jniLibs {\n'
-                      '            useLegacyPackaging = true\n'
-                      '        }\n'
-                      '    }\n'
-                      '}\n'
-                  )
-                  g = g + block
-              kts.write_text(g, encoding='utf-8')
+          for old in Path('android/app/src/main').rglob('MainActivity.*'):
+              old.unlink()
 
-          groovy = Path('android/app/build.gradle')
-          if groovy.exists():
-              g = groovy.read_text(encoding='utf-8')
-              g = re.sub(r'minSdkVersion\s+\d+', 'minSdkVersion 23', g)
-              g = re.sub(r'flutter\.minSdkVersion', '23', g)
-              if 'useLegacyPackaging' not in g:
-                  block = (
-                      '\nandroid {\n'
-                      '    packagingOptions {\n'
-                      '        jniLibs {\n'
-                      '            useLegacyPackaging true\n'
-                      '        }\n'
-                      '    }\n'
-                      '}\n'
-                  )
-                  g = g + block
-              groovy.write_text(g, encoding='utf-8')
+          pkg_path = Path('android/app/src/main/kotlin') / Path(*pkg.split('.'))
+          pkg_path.mkdir(parents=True, exist_ok=True)
+          (pkg_path / 'MainActivity.kt').write_text(
+              f'package {pkg}\n\nimport io.flutter.embedding.android.FlutterActivity\n\nclass MainActivity : FlutterActivity()\n',
+              encoding='utf-8',
+          )
+          print('Aligned MainActivity to package:', pkg)
           EOF
 
       - name: Dart yazim kalintilarini temizle
