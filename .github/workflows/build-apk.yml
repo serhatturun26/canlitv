@@ -158,7 +158,6 @@ jobs:
               f'package {pkg}\n\nimport io.flutter.embedding.android.FlutterActivity\n\nclass MainActivity : FlutterActivity()\n',
               encoding='utf-8',
           )
-          print('Aligned MainActivity to package:', pkg)
           EOF
 
       - name: Dart yazim kalintilarini temizle
@@ -180,26 +179,13 @@ jobs:
               fixed = src.replace('whereType>().map', 'whereType>().map')
               if fixed != src:
                   epg.write_text(fixed, encoding='utf-8')
-
-          xs = Path('lib/services/xtream_service.dart')
-          ls = Path('lib/screens/login_screen.dart')
-          if xs.exists() and ls.exists():
-              xs_src = xs.read_text(encoding='utf-8')
-              m = re.search(r'XtreamService\s*\(\s*\{[^}]*?required\s+this\.([a-zA-Z_][a-zA-Z0-9_]*)', xs_src, re.S)
-              if m:
-                  param = m.group(1)
-                  ls_src = ls.read_text(encoding='utf-8')
-                  fixed_ls = ls_src.replace('XtreamService(host: host,', f'XtreamService({param}: host,')
-                  if fixed_ls != ls_src:
-                      ls.write_text(fixed_ls, encoding='utf-8')
-                      print(f'Fixed XtreamService param: host -> {param}')
           EOF
 
-      - name: APK Derle (Android 6+ / DREAMSTAR arm64-v8a)
-        run: flutter build apk --release --target-platform android-arm64
+      - name: APK Derle (3lu Split APK / Android 6+)
+        run: flutter build apk --release --split-per-abi
 
       - name: APK Dosyalarini Yukle
         uses: actions/upload-artifact@v4
         with:
-          name: hiremco-iptv-dreamstar-arm64
-          path: build/app/outputs/flutter-apk/app-release.apk
+          name: hiremco-iptv-split-apks
+          path: build/app/outputs/flutter-apk/app-*-release.apk
