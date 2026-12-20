@@ -33,7 +33,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _focusNode = FocusNode();
     player = Player(
       configuration: const PlayerConfiguration(
-        bufferSize: 32 * 1024 * 1024,
+        bufferSize: 16 * 1024 * 1024,
       ),
     );
     controller = VideoController(
@@ -64,17 +64,20 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Future<void> _configureNativePlayer() async {
     final platform = player.platform;
     if (platform is NativePlayer) {
-      await platform.setProperty('hwdec', 'mediacodec,auto-safe');
-      await platform.setProperty('vd-lavc-threads', '4');
+      await platform.setProperty('hwdec', 'mediacodec');
+      await platform.setProperty('vd-lavc-threads', '2');
       await platform.setProperty('cache', 'yes');
-      await platform.setProperty('demuxer-max-bytes', '64MiB');
-      await platform.setProperty('demuxer-max-back-bytes', '16MiB');
-      await platform.setProperty('cache-secs', '8');
-      await platform.setProperty('network-timeout', '10');
+      await platform.setProperty('cache-secs', '2');
+      await platform.setProperty('demuxer-max-bytes', '12MiB');
+      await platform.setProperty('demuxer-max-back-bytes', '4MiB');
+      await platform.setProperty('demuxer-readahead-secs', '2');
+      await platform.setProperty('cache-pause-initial', 'no');
+      await platform.setProperty('network-timeout', '6');
       await platform.setProperty('reconnect', 'yes');
-      await platform.setProperty('reconnect-delay-max', '4');
-      await platform.setProperty('reconnect-streamed', 'yes');
-      await platform.setProperty('framedrop', 'vo');
+      await platform.setProperty('reconnect-delay-max', '2');
+      await platform.setProperty('video-sync', 'audio');
+      await platform.setProperty('framedrop', 'decoder+vo');
+      await platform.setProperty('user-agent', 'Mozilla/5.0');
     }
   }
 
@@ -84,8 +87,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _isBuffering = true;
       _errorMessage = null;
     });
-    await player.stop();
-    await player.open(Media(widget.channels[index].streamUrl));
+    await player.open(
+      Media(widget.channels[index].streamUrl),
+      play: true,
+    );
   }
 
   void _nextChannel() {
