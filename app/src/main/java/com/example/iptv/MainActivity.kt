@@ -41,7 +41,7 @@ class MainActivity : ComponentActivity() {
             var status by remember { mutableStateOf("Hazır — QR veya Xtream ile liste yükle") }
             var showQrModal by remember { mutableStateOf(false) }
 
-            var host by remember { mutableStateOf("") }
+            var host by remember { mutableStateOf("http://192.168.1.109:8080") }
             var user by remember { mutableStateOf("") }
             var pass by remember { mutableStateOf("") }
 
@@ -106,7 +106,7 @@ class MainActivity : ComponentActivity() {
             }
 
             DisposableEffect(Unit) {
-                val server = LocalQrServer(8765) { incoming ->
+                val server = LocalQrServer(8080, "192.168.1.109") { incoming ->
                     runOnUiThread {
                         applyPayload(incoming)
                         showQrModal = false
@@ -116,8 +116,7 @@ class MainActivity : ComponentActivity() {
                 onDispose { server.stop() }
             }
 
-            val localIp = remember { qrServer?.getLocalIp() ?: "0.0.0.0" }
-            val qrUrl = "http://$localIp:8765"
+            val qrUrl = remember { qrServer?.getQrUrl() ?: "http://192.168.1.109:8080" }
 
             MaterialTheme {
                 Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
