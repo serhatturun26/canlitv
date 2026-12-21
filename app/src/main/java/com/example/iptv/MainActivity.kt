@@ -16,6 +16,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -47,6 +50,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -359,8 +363,9 @@ class MainActivity : ComponentActivity() {
             var showArchiveTypeDialog by remember { mutableStateOf(false) }
             var isFullscreen by remember { mutableStateOf(false) }
             var loginTab by remember { mutableStateOf(0) } // 0: Xtream, 1: M3U8, 2: QR
-            var navSection by remember { mutableStateOf("Canlı TV") }
+            var navSection by remember { mutableStateOf("Kanallar") }
             var showSearchBar by remember { mutableStateOf(false) }
+            var showCategoryGrid by remember { mutableStateOf(true) }
 
             var mode by remember {
                 mutableStateOf(
@@ -492,13 +497,15 @@ class MainActivity : ComponentActivity() {
             }
 
             BackHandler(
-                enabled = isFullscreen || showEpisodesDialog || showArchiveTypeDialog || showCreateListDialog || currentScreen != AppScreen.WELCOME
+                enabled = isFullscreen || showEpisodesDialog || showArchiveTypeDialog || showCreateListDialog ||
+                    (currentScreen == AppScreen.PLAYER && !showCategoryGrid) || currentScreen != AppScreen.WELCOME
             ) {
                 when {
                     isFullscreen -> isFullscreen = false
                     showEpisodesDialog -> showEpisodesDialog = false
                     showArchiveTypeDialog -> showArchiveTypeDialog = false
                     showCreateListDialog -> showCreateListDialog = false
+                    currentScreen == AppScreen.PLAYER && !showCategoryGrid -> showCategoryGrid = true
                     currentScreen == AppScreen.PLAYER -> currentScreen = AppScreen.WELCOME
                     else -> currentScreen = AppScreen.WELCOME
                 }
@@ -630,12 +637,13 @@ class MainActivity : ComponentActivity() {
             fun activateLoadedList(list: List<StreamItem>, label: String, forceOpenPlayer: Boolean) {
                 itemsAll = list
                 navSection = when {
-                    list.any { it.mediaType == MediaContentType.LIVE } -> "Canlı TV"
+                    list.any { it.mediaType == MediaContentType.LIVE } -> "Kanallar"
                     list.any { it.mediaType == MediaContentType.MOVIE } -> "Filmler"
                     list.any { it.mediaType == MediaContentType.SERIES } -> "Diziler"
-                    else -> "Canlı TV"
+                    else -> "Kanallar"
                 }
                 selectedCategory = "Tümü"
+                showCategoryGrid = true
                 val liveCount = list.count { it.mediaType == MediaContentType.LIVE }
                 val vodCount = list.count { it.mediaType == MediaContentType.MOVIE }
                 val serCount = list.count { it.mediaType == MediaContentType.SERIES }
@@ -725,20 +733,27 @@ class MainActivity : ComponentActivity() {
                 itemsAll.filter { it.mediaType == targetType }
             }
 
-            val categoriesWithCounts = remember(sectionItems, favoriteUrls, recentUrls) {
-                val groupCounts = sectionItems
-                    .groupBy { it.group.trim().ifBlank { "Genel" } }
-                    .toSortedMap(String.CASE_INSENSITIVE_ORDER)
-                    .map { (g, list) -> g to list.size }
-
+            val gridCards = remember(sectionItems, favoriteUrls, recentUrls, navSection) {
+                val allLabel = when (navSection) {
+                    "Filmler" -> "Tüm filmler"
+                    "Diziler" -> "Tüm diziler"
+                    else -> "Tüm kanallar"
+                }
                 val favCount = sectionItems.count { favoriteUrls.contains(it.url) }
                 val recentCount = sectionItems.count { recentUrls.contains(it.url) }
 
-                listOf(
-                    "Favoriler" to favCount,
-                    "Son İzlenenler" to recentCount,
-                    "Tümü" to sectionItems.size
-                ) + groupCounts
+                val specialCards = listOf(
+                    Triple(allLabel, "Tümü", sectionItems.size),
+                    Triple("Son izlenen", "Son İzlenenler", recentCount),
+                    Triple("Favoriler", "Favoriler", favCount)
+                )
+
+                val groupCards = sectionItems
+                    .groupBy { it.group.trim().ifBlank { "Genel" } }
+                    .toSortedMap(String.CASE_INSENSITIVE_ORDER)
+                    .map { (group, list) -> Triple(group, group, list.size) }
+
+                specialCards + groupCards
             }
 
             val visibleItems = remember(sectionItems, selectedCategory, searchQuery, favoriteUrls, recentUrls) {
@@ -1059,7 +1074,6 @@ class MainActivity : ComponentActivity() {
                     }
 
                     currentScreen == AppScreen.NEW_LIST && loginTab == 0 -> {
-                        // YENİ XTREAM CODES LİSTE EKRANI
                         val scrollState = rememberScrollState()
                         Column(
                             modifier = Modifier
@@ -1299,7 +1313,6 @@ class MainActivity : ComponentActivity() {
                     }
 
                     currentScreen == AppScreen.NEW_LIST && loginTab == 1 -> {
-                        // YENİ M3U LİSTE EKRANI
                         val scrollState = rememberScrollState()
                         Box(
                             modifier = Modifier
@@ -1576,7 +1589,6 @@ class MainActivity : ComponentActivity() {
                     }
 
                     currentScreen == AppScreen.NEW_LIST -> {
-                        // QR KOD EKRANI
                         val firstTabFocus = remember { FocusRequester() }
                         LaunchedEffect(Unit) { runCatching { firstTabFocus.requestFocus() } }
 
@@ -1627,331 +1639,335 @@ class MainActivity : ComponentActivity() {
                     }
 
                     else -> {
-                        // 4 BÖLMELİ OYNATICI EKRANI
+                        // TELEVİZO TARZI ÜST BAR + 4 SÜTUNLU KATEGORİ IZGARASI / LİSTE + OYNATICI
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .background(bgDark)
-                                .padding(6.dp)
+                                .background(Brush.verticalGradient(listOf(Color(0xFF1A2963), Color(0xFF101B44))))
                         ) {
+                            // Üst Bar
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(Color(0xFF13204F))
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(20.dp)
+                                ) {
+                                    Text(
+                                        text = "TELEVIZO",
+                                        color = Color.White,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 18.sp,
+                                        modifier = Modifier.clickable { currentScreen = AppScreen.WELCOME }
+                                    )
+                                    listOf("Kanallar", "Filmler", "Diziler").forEach { tab ->
+                                        val isSel = navSection == tab
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            modifier = Modifier
+                                                .clickable {
+                                                    navSection = tab
+                                                    selectedCategory = "Tümü"
+                                                    showCategoryGrid = true
+                                                }
+                                                .padding(horizontal = 12.dp, vertical = 4.dp)
+                                        ) {
+                                            Text(
+                                                text = tab,
+                                                color = if (isSel) Color.White else Color(0xFFCBD5E1),
+                                                fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                                fontSize = 15.sp
+                                            )
+                                            Spacer(Modifier.height(4.dp))
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(88.dp)
+                                                    .height(3.dp)
+                                                    .background(if (isSel) Color.White else Color.Transparent)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = "🔍",
+                                        color = Color.White,
+                                        fontSize = 16.sp,
+                                        modifier = Modifier.clickable { showSearchBar = !showSearchBar }
+                                    )
+                                    Text(
+                                        text = "⊞",
+                                        color = if (showCategoryGrid) focusCyan else Color.White,
+                                        fontSize = 18.sp,
+                                        modifier = Modifier.clickable { showCategoryGrid = !showCategoryGrid }
+                                    )
+                                    Text(
+                                        text = "⚙",
+                                        color = Color.White,
+                                        fontSize = 18.sp,
+                                        modifier = Modifier.clickable { currentScreen = AppScreen.SETTINGS }
+                                    )
+                                }
+                            }
+
                             if (showSearchBar) {
                                 OutlinedTextField(
                                     value = searchQuery,
                                     onValueChange = { searchQuery = it },
-                                    label = { Text("Ara") },
+                                    placeholder = { Text("Kanal, film veya dizi ara...") },
                                     singleLine = true,
-                                    modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 6.dp)
                                 )
                             }
 
-                            Row(
-                                modifier = Modifier.fillMaxSize(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                // 1) EN SOL MENÜ
-                                Column(
-                                    modifier = Modifier
-                                        .width(96.dp)
-                                        .fillMaxHeight()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(cardDark)
-                                        .border(1.dp, borderDark, RoundedCornerShape(10.dp))
-                                        .padding(4.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                            if (showCategoryGrid) {
+                                // 4 SÜTUNLU KATEGORİ IZGARASI
+                                LazyVerticalGrid(
+                                    columns = GridCells.Fixed(4),
+                                    contentPadding = PaddingValues(10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.fillMaxSize()
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(accentBlue)
-                                            .padding(vertical = 10.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text("TV", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
-                                    }
-
-                                    listOf("Arama", "Canlı TV", "Filmler", "Diziler").forEach { item ->
+                                    itemsIndexed(gridCards) { _, (label, catKey, count) ->
                                         var focused by remember { mutableStateOf(false) }
-                                        val selected = if (item == "Arama") showSearchBar else navSection == item
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .onFocusChanged { focused = it.isFocused }
-                                                .focusable()
-                                                .tvFocusHighlight(isFocused = focused, isActive = selected)
-                                                .clickable {
-                                                    if (item == "Arama") showSearchBar = !showSearchBar
-                                                    else {
-                                                        navSection = item
-                                                        selectedCategory = "Tümü"
-                                                    }
-                                                }
-                                                .padding(horizontal = 6.dp, vertical = 10.dp)
-                                        ) {
-                                            Text(item, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                        }
-                                    }
-
-                                    Spacer(Modifier.weight(1f))
-
-                                    var modeFocused by remember { mutableStateOf(false) }
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .onFocusChanged { modeFocused = it.isFocused }
-                                            .focusable()
-                                            .tvFocusHighlight(isFocused = modeFocused, idleBg = bgDark)
-                                            .clickable {
-                                                mode = if (mode == PlayerQualityMode.LITE) {
-                                                    prefs.edit().putString("mode", "QUALITY").apply()
-                                                    PlayerQualityMode.QUALITY
-                                                } else {
-                                                    prefs.edit().putString("mode", "LITE").apply()
-                                                    PlayerQualityMode.LITE
-                                                }
-                                            }
-                                            .padding(horizontal = 6.dp, vertical = 8.dp)
-                                    ) {
-                                        Text(
-                                            if (mode == PlayerQualityMode.LITE) "Mod: LITE" else "Mod: KALİTE",
-                                            color = if (modeFocused) Color.White else focusCyan,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-
-                                    var homeFocused by remember { mutableStateOf(false) }
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .onFocusChanged { homeFocused = it.isFocused }
-                                            .focusable()
-                                            .tvFocusHighlight(isFocused = homeFocused, idleBg = bgDark)
-                                            .clickable { currentScreen = AppScreen.WELCOME }
-                                            .padding(horizontal = 6.dp, vertical = 8.dp)
-                                    ) {
-                                        Text("Ana Menü", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                }
-
-                                // 2) ALT ALTA SIRALI KATEGORİLER
-                                Column(
-                                    modifier = Modifier
-                                        .weight(0.25f)
-                                        .fillMaxHeight()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(cardDark)
-                                        .border(1.dp, borderDark, RoundedCornerShape(10.dp))
-                                        .padding(4.dp)
-                                ) {
-                                    Text(
-                                        text = "Kategoriler (${categoriesWithCounts.size})",
-                                        color = focusCyan,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
-                                    )
-                                    LazyColumn(
-                                        modifier = Modifier.fillMaxSize(),
-                                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                                    ) {
-                                        itemsIndexed(categoriesWithCounts) { _, (cat, count) ->
-                                            var focused by remember { mutableStateOf(false) }
-                                            val selected = cat == selectedCategory
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .onFocusChanged { focused = it.isFocused }
-                                                    .focusable()
-                                                    .tvFocusHighlight(
-                                                        isFocused = focused,
-                                                        isActive = selected,
-                                                        idleBg = bgDark.copy(alpha = 0.65f),
-                                                        cornerRadius = 7
-                                                    )
-                                                    .clickable { selectedCategory = cat }
-                                                    .padding(horizontal = 8.dp, vertical = 9.dp),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Text(
-                                                    text = cat,
-                                                    color = if (focused || selected) Color.White else textMuted,
-                                                    fontSize = 11.sp,
-                                                    fontWeight = if (focused || selected) FontWeight.Bold else FontWeight.Normal,
-                                                    maxLines = 1,
-                                                    modifier = Modifier.weight(1f)
-                                                )
-                                                Text(
-                                                    text = count.toString(),
-                                                    color = if (focused || selected) Color.White else focusCyan.copy(alpha = 0.8f),
-                                                    fontSize = 10.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    modifier = Modifier.padding(start = 6.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-
-                                // 3) NUMARALI İÇERİKLER (1. tıklama açar, 2. tıklama büyütür)
-                                LazyColumn(
-                                    modifier = Modifier
-                                        .weight(0.33f)
-                                        .fillMaxHeight()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(cardDark)
-                                        .border(1.dp, borderDark, RoundedCornerShape(10.dp))
-                                        .padding(4.dp),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                                ) {
-                                    itemsIndexed(visibleItems) { index, item ->
-                                        var rowFocused by remember { mutableStateOf(false) }
-                                        var starFocused by remember { mutableStateOf(false) }
-                                        val selected = item.url == activeItem?.url
-                                        val isFav = favoriteUrls.contains(item.url)
+                                        val isSelected = selectedCategory == catKey
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .onFocusChanged { rowFocused = it.isFocused }
+                                                .height(74.dp)
+                                                .onFocusChanged { focused = it.isFocused }
                                                 .focusable()
                                                 .tvFocusHighlight(
-                                                    isFocused = rowFocused,
-                                                    isActive = selected,
-                                                    idleBg = bgDark,
-                                                    cornerRadius = 7
+                                                    isFocused = focused,
+                                                    isActive = isSelected,
+                                                    idleBg = Color(0xFF4763A6).copy(alpha = 0.85f),
+                                                    idleBorder = Color.White.copy(alpha = 0.16f),
+                                                    cornerRadius = 4
                                                 )
-                                                .clickable { handleItemSelect(item) }
-                                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                                                .clickable {
+                                                    selectedCategory = catKey
+                                                    showCategoryGrid = false
+                                                }
+                                                .padding(horizontal = 14.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Text(
-                                                text = "${index + 1}",
-                                                color = if (rowFocused || selected) Color.White else focusCyan,
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.width(28.dp)
-                                            )
-                                            Text(
-                                                text = item.name,
+                                                text = label,
                                                 color = Color.White,
-                                                fontSize = 11.sp,
-                                                fontWeight = if (rowFocused || selected) FontWeight.Bold else FontWeight.Normal,
-                                                maxLines = 1,
-                                                modifier = Modifier.weight(1f)
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f).padding(end = 8.dp)
                                             )
                                             Text(
-                                                text = if (isFav) "★" else "☆",
-                                                color = if (starFocused) Color(0xFFFDE047) else Color.White,
+                                                text = count.toString(),
+                                                color = Color(0xFFE2E8F0),
                                                 fontSize = 13.sp,
-                                                modifier = Modifier
-                                                    .padding(start = 4.dp)
-                                                    .onFocusChanged { starFocused = it.isFocused }
-                                                    .focusable()
-                                                    .clickable {
-                                                        val next = if (isFav) favoriteUrls - item.url else favoriteUrls + item.url
-                                                        saveFavorites(next)
-                                                    }
+                                                fontWeight = FontWeight.SemiBold
                                             )
                                         }
                                     }
                                 }
-
-                                // 4) SAĞ ÖNİZLEME, POSTER & DETAY PANELİ
-                                Column(
+                            } else {
+                                // SEÇİLEN KATEGORİNİN LİSTESİ + OYNATICI PANELİ
+                                Row(
                                     modifier = Modifier
-                                        .weight(0.42f)
-                                        .fillMaxHeight()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(cardDark)
-                                        .border(1.dp, borderDark, RoundedCornerShape(10.dp))
-                                        .padding(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        .fillMaxSize()
+                                        .padding(8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Box(
+                                    Column(
                                         modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(165.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .border(1.5.dp, focusCyan, RoundedCornerShape(8.dp))
-                                            .background(Color.Black)
-                                            .clickable { isFullscreen = true }
+                                            .weight(0.58f)
+                                            .fillMaxHeight()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(cardDark)
+                                            .border(1.dp, borderDark, RoundedCornerShape(10.dp))
+                                            .padding(6.dp)
                                     ) {
-                                        AndroidView(
-                                            factory = { ctx -> PlayerView(ctx).apply { player = exoPlayer } },
-                                            update = { it.player = exoPlayer },
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                        Text(
-                                            text = playerBadge,
-                                            color = Color.White,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
+                                        Row(
                                             modifier = Modifier
-                                                .align(Alignment.TopStart)
-                                                .padding(6.dp)
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .background(accentBlue.copy(alpha = 0.85f))
-                                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                                        )
-                                        var fsFocused by remember { mutableStateOf(false) }
-                                        Text(
-                                            text = "TAM EKRAN",
-                                            color = Color.White,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier
-                                                .align(Alignment.BottomEnd)
-                                                .padding(6.dp)
-                                                .onFocusChanged { fsFocused = it.isFocused }
-                                                .focusable()
-                                                .tvFocusHighlight(isFocused = fsFocused, idleBg = cardDark.copy(alpha = 0.85f), cornerRadius = 6)
-                                                .clickable { isFullscreen = true }
-                                                .padding(horizontal = 7.dp, vertical = 3.dp)
-                                        )
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "← $navSection / $selectedCategory (${visibleItems.size})",
+                                                color = focusCyan,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.clickable { showCategoryGrid = true }
+                                            )
+                                            Text(
+                                                text = "Kategoriler",
+                                                color = Color.White,
+                                                fontSize = 11.sp,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(accentBlue)
+                                                    .clickable { showCategoryGrid = true }
+                                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                        LazyColumn(
+                                            modifier = Modifier.fillMaxSize(),
+                                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            itemsIndexed(visibleItems) { index, item ->
+                                                var rowFocused by remember { mutableStateOf(false) }
+                                                var starFocused by remember { mutableStateOf(false) }
+                                                val selected = item.url == activeItem?.url
+                                                val isFav = favoriteUrls.contains(item.url)
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .onFocusChanged { rowFocused = it.isFocused }
+                                                        .focusable()
+                                                        .tvFocusHighlight(
+                                                            isFocused = rowFocused,
+                                                            isActive = selected,
+                                                            idleBg = bgDark,
+                                                            cornerRadius = 7
+                                                        )
+                                                        .clickable { handleItemSelect(item) }
+                                                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(
+                                                        text = "${index + 1}",
+                                                        color = if (rowFocused || selected) Color.White else focusCyan,
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        modifier = Modifier.width(34.dp)
+                                                    )
+                                                    Text(
+                                                        text = item.name,
+                                                        color = Color.White,
+                                                        fontSize = 12.sp,
+                                                        fontWeight = if (rowFocused || selected) FontWeight.Bold else FontWeight.Normal,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                    Text(
+                                                        text = if (isFav) "★" else "☆",
+                                                        color = if (starFocused) Color(0xFFFDE047) else Color.White,
+                                                        fontSize = 14.sp,
+                                                        modifier = Modifier
+                                                            .padding(start = 6.dp)
+                                                            .onFocusChanged { starFocused = it.isFocused }
+                                                            .focusable()
+                                                            .clickable {
+                                                                val next = if (isFav) favoriteUrls - item.url else favoriteUrls + item.url
+                                                                saveFavorites(next)
+                                                            }
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
 
-                                    Row(
+                                    Column(
                                         modifier = Modifier
-                                            .fillMaxWidth()
-                                            .weight(1f)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(bgDark)
-                                            .padding(8.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            .weight(0.42f)
+                                            .fillMaxHeight()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(cardDark)
+                                            .border(1.dp, borderDark, RoundedCornerShape(10.dp))
+                                            .padding(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        PosterImage(
-                                            url = activeItem?.poster.orEmpty(),
-                                            httpClient = httpClient,
-                                            modifier = Modifier.width(74.dp).fillMaxHeight()
-                                        )
-                                        Column(modifier = Modifier.weight(1f)) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(185.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .border(1.5.dp, focusCyan, RoundedCornerShape(8.dp))
+                                                .background(Color.Black)
+                                                .clickable { isFullscreen = true }
+                                        ) {
+                                            AndroidView(
+                                                factory = { ctx -> PlayerView(ctx).apply { player = exoPlayer } },
+                                                update = { it.player = exoPlayer },
+                                                modifier = Modifier.fillMaxSize()
+                                            )
                                             Text(
-                                                text = activeItem?.name ?: "Yayın seçilmedi",
+                                                text = playerBadge,
                                                 color = Color.White,
+                                                fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                fontSize = 12.sp,
-                                                maxLines = 2
+                                                modifier = Modifier
+                                                    .align(Alignment.TopStart)
+                                                    .padding(6.dp)
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(accentBlue.copy(alpha = 0.85f))
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp)
                                             )
+                                            var fsFocused by remember { mutableStateOf(false) }
                                             Text(
-                                                text = activeItem?.group.orEmpty(),
-                                                color = focusCyan,
+                                                text = "TAM EKRAN",
+                                                color = Color.White,
                                                 fontSize = 10.sp,
-                                                maxLines = 1
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomEnd)
+                                                    .padding(6.dp)
+                                                    .onFocusChanged { fsFocused = it.isFocused }
+                                                    .focusable()
+                                                    .tvFocusHighlight(isFocused = fsFocused, idleBg = cardDark.copy(alpha = 0.85f), cornerRadius = 6)
+                                                    .clickable { isFullscreen = true }
+                                                    .padding(horizontal = 7.dp, vertical = 3.dp)
                                             )
-                                            val meta = listOfNotNull(
-                                                activeItem?.year?.takeIf { it.isNotBlank() },
-                                                activeItem?.rating?.takeIf { it.isNotBlank() }?.let { "★ $it" },
-                                                if (mode == PlayerQualityMode.LITE) "LITE" else "KALİTE"
-                                            ).joinToString(" • ")
-                                            Text(meta, color = textMuted, fontSize = 10.sp, maxLines = 1)
-                                            Spacer(Modifier.height(3.dp))
-                                            Text(
-                                                text = activeItem?.plot?.takeIf { it.isNotBlank() } ?: status,
-                                                color = textMuted,
-                                                fontSize = 10.sp,
-                                                maxLines = 4
+                                        }
+
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(bgDark)
+                                                .padding(8.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            PosterImage(
+                                                url = activeItem?.poster.orEmpty(),
+                                                httpClient = httpClient,
+                                                modifier = Modifier.width(78.dp).fillMaxHeight()
                                             )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = activeItem?.name ?: "Yayın seçilmedi",
+                                                    color = Color.White,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 13.sp,
+                                                    maxLines = 2
+                                                )
+                                                Text(
+                                                    text = activeItem?.group.orEmpty(),
+                                                    color = focusCyan,
+                                                    fontSize = 11.sp,
+                                                    maxLines = 1
+                                                )
+                                                Spacer(Modifier.height(4.dp))
+                                                Text(
+                                                    text = activeItem?.plot?.takeIf { it.isNotBlank() } ?: status,
+                                                    color = textMuted,
+                                                    fontSize = 11.sp,
+                                                    maxLines = 4
+                                                )
+                                            }
                                         }
                                     }
                                 }
