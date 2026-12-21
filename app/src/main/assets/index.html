@@ -177,7 +177,7 @@
       </select>
       <div id="loginError" class="err hidden"></div>
       <button id="loginBtn" class="btn">Kaydet ve Giriş Yap</button>
-      <button id="m3uQuickBtn" class="btn secondary">M3U URL ile Yükle</button>
+      <button id="m3uQuickBtn" class="btn secondary">M3U URL / Dosya ile Yükle</button>
       <button id="demoBtn" class="btn secondary">Demo Modu ile Dene</button>
     </div>
   </div>
@@ -288,6 +288,8 @@
       <strong style="display:block;margin-bottom:8px;">M3U / M3U8 Playlist URL</strong>
       <input id="m3uProfileInput" type="text" placeholder="Profil Adı (Opsiyonel)" style="margin-bottom:8px;" />
       <input id="m3uUrlInput" type="url" placeholder="http://ornek.com/playlist.m3u8" />
+      <label style="margin-top:8px;">veya Cihazdan .m3u / .m3u8 Dosyası Seç</label>
+      <input id="m3uFileInput" type="file" accept=".m3u,.m3u8,text/plain" />
       <div id="m3uError" class="err hidden"></div>
       <div style="display:flex;gap:8px;margin-top:12px;">
         <button id="m3uCancelBtn" class="btn secondary" style="margin:0;">İptal</button>
@@ -752,6 +754,34 @@
     $('m3uQuickBtn').onclick = () => { $('m3uError').classList.add('hidden'); $('m3uModal').classList.remove('hidden'); setTimeout(() => $('m3uProfileInput').focus(), 50); };
     $('m3uCancelBtn').onclick = () => $('m3uModal').classList.add('hidden');
     $('m3uConfirmBtn').onclick = () => loadM3UUrl($('m3uUrlInput').value, $('m3uProfileInput').value);
+    $('m3uFileInput').onchange = async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const errEl = $('m3uError');
+      errEl.classList.add('hidden');
+      try {
+        const text = await file.text();
+        const parsed = parseM3U(text);
+        if (!parsed.items.length) throw new Error('Dosya içinde oynatılabilir kanal bulunamadı.');
+        state.mode = 'm3u';
+        state.liveCats = parsed.cats;
+        state.liveStreams = parsed.items;
+        state.vodCats = [];
+        state.vodStreams = [];
+        state.seriesCats = [];
+        state.seriesList = [];
+        $('m3uModal').classList.add('hidden');
+        $('accountBadge').textContent = 'M3U';
+        $('accountInfo').textContent = `Yerel M3U yüklendi (${file.name}) • ${parsed.items.length} kanal`;
+        enterApp();
+        showToast(`${parsed.items.length} kanal yüklendi`);
+      } catch (err) {
+        errEl.textContent = err.message || 'Dosya okunamadı.';
+        errEl.classList.remove('hidden');
+      } finally {
+        e.target.value = '';
+      }
+    };
     $('demoBtn').onclick = loadDemoData;
     $('closeModalBtn').onclick = () => $('seriesModal').classList.add('hidden');
     $('epgBtn').onclick = openEpgModal; $('epgLine').onclick = openEpgModal; $('closeEpgBtn').onclick = () => $('epgModal').classList.add('hidden');
