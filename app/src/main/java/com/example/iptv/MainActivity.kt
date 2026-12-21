@@ -779,7 +779,7 @@ class MainActivity : ComponentActivity() {
                 poster: String = "",
                 group: String = "",
                 offsetMinutes: Int = 0,
-                openEpgScreen: Boolean = false
+                openEpgScreen: Boolean = true
             ) {
                 val formattedUrl = applyStreamOutputFormat(url, streamFormat)
                 val resolvedUrl = buildArchivePlayUrl(formattedUrl, archiveType, archiveDuration, offsetMinutes)
@@ -825,7 +825,7 @@ class MainActivity : ComponentActivity() {
                         title = item.name,
                         poster = item.poster,
                         group = item.group,
-                        openEpgScreen = item.mediaType == MediaContentType.LIVE || navSection == "Kanallar"
+                        openEpgScreen = true
                     )
                 }
             }
@@ -846,11 +846,6 @@ class MainActivity : ComponentActivity() {
                 val serCount = list.count { it.mediaType == MediaContentType.SERIES }
                 status = "$label • Canlı:$liveCount Film:$vodCount Dizi:$serCount"
                 if (forceOpenPlayer && list.isNotEmpty()) currentScreen = AppScreen.PLAYER
-                val firstPlayable = list.firstOrNull { it.mediaType == MediaContentType.LIVE }
-                    ?: list.firstOrNull { !it.url.startsWith("series://") }
-                firstPlayable?.let {
-                    playUrl(it.url, it.name, it.poster, it.group, openEpgScreen = false)
-                }
             }
 
             fun applyPayload(payload: String, forceOpenPlayer: Boolean = openListAfterSave) {
@@ -1110,7 +1105,7 @@ class MainActivity : ComponentActivity() {
                                                 }
                                                 .padding(horizontal = 12.dp, vertical = 8.dp)
                                         ) {
-                                            Text("Kanallar", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                            Text("Kanallar", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp, softWrap = false)
                                         }
 
                                         var exitFocused by remember { mutableStateOf(false) }
@@ -1122,7 +1117,7 @@ class MainActivity : ComponentActivity() {
                                                 .clickable { isFullscreen = false }
                                                 .padding(horizontal = 12.dp, vertical = 8.dp)
                                         ) {
-                                            Text("Küçült (Geri)", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                            Text("Küçült (Geri)", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp, softWrap = false)
                                         }
                                     }
                                 }
@@ -1954,6 +1949,7 @@ class MainActivity : ComponentActivity() {
                                         color = Color.White,
                                         fontWeight = FontWeight.ExtraBold,
                                         fontSize = if (isCompactPhone) 15.sp else 18.sp,
+                                        softWrap = false,
                                         modifier = Modifier.clickable {
                                             stopPlayback()
                                             currentScreen = AppScreen.WELCOME
@@ -1970,7 +1966,7 @@ class MainActivity : ComponentActivity() {
                                                 showChannelDetailEpg = false
                                             }.padding(horizontal = if (isCompactPhone) 6.dp else 12.dp, vertical = 4.dp)
                                         ) {
-                                            Text(text = tab, color = if (isSel) Color.White else Color(0xFFCBD5E1), fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium, fontSize = if (isCompactPhone) 13.sp else 15.sp)
+                                            Text(text = tab, color = if (isSel) Color.White else Color(0xFFCBD5E1), fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium, fontSize = if (isCompactPhone) 13.sp else 15.sp, softWrap = false)
                                             Spacer(Modifier.height(4.dp))
                                             Box(modifier = Modifier.width(if (isCompactPhone) 58.dp else 88.dp).height(3.dp).background(if (isSel) Color.White else Color.Transparent))
                                         }
@@ -2042,16 +2038,23 @@ class MainActivity : ComponentActivity() {
                                             color = focusCyan,
                                             fontSize = 13.sp,
                                             fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.clickable {
-                                                stopPlayback()
-                                                showCategoryGrid = true
-                                            }
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .padding(end = 8.dp)
+                                                .clickable {
+                                                    stopPlayback()
+                                                    showCategoryGrid = true
+                                                }
                                         )
-                                        if (activeItem != null) {
+                                        if (navSection == "Kanallar" && activeItem != null) {
                                             Text(
-                                                text = "EPG Ekranı",
+                                                text = "EPG",
                                                 color = Color.White,
                                                 fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                softWrap = false,
                                                 modifier = Modifier
                                                     .clip(RoundedCornerShape(6.dp))
                                                     .background(accentBlue)
@@ -2105,7 +2108,7 @@ class MainActivity : ComponentActivity() {
                                                 supportingContent = { if (ep.plot.isNotBlank()) Text(ep.plot, color = textMuted, fontSize = 11.sp, maxLines = 2) },
                                                 modifier = Modifier.clickable {
                                                     showEpisodesDialog = false
-                                                    playUrl(ep.url, ep.title, activeItem?.poster.orEmpty(), selectedSeriesName, openEpgScreen = false)
+                                                    playUrl(ep.url, ep.title, activeItem?.poster.orEmpty(), selectedSeriesName, openEpgScreen = true)
                                                 }
                                             )
                                         }
