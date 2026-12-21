@@ -144,13 +144,18 @@
       background: rgba(11, 11, 20, 0.92); border: 1px solid var(--accent-2);
       border-radius: 12px; padding: 8px 14px; font-size: 20px; font-weight: 700; color: var(--accent-2);
     }
+    .toast {
+      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 80;
+      background: rgba(20, 22, 36, 0.96); border: 1px solid var(--accent-2);
+      color: var(--text); padding: 9px 16px; border-radius: 999px; font-size: 12px;
+    }
   </style>
 </head>
 <body>
   <div id="loginView" class="login-wrap">
     <div class="card">
       <h1>Xtream Pro IPTV Player</h1>
-      <p class="sub">Grup Görünümü • Kademeli Yükleme • PIN Kilidi • EPG</p>
+      <p class="sub">Grup Görünümü • Dış Oynatıcı • PIN Kilidi • EPG</p>
       <div id="profileList" class="profiles"></div>
       <label>Profil Adı (Opsiyonel)</label>
       <input id="profileName" type="text" placeholder="Ev Hesabı" />
@@ -191,8 +196,10 @@
         <button id="prevBtn" class="btn sm secondary">◀ Önceki</button>
         <button id="nextBtn" class="btn sm secondary">Sonraki ▶</button>
         <button id="retryBtn" class="btn sm secondary">Yenile</button>
+        <button id="externalBtn" class="btn sm secondary">Dış Oynatıcı</button>
         <button id="copyUrlBtn" class="btn sm secondary">URL Kopyala</button>
         <button id="fitBtn" class="btn sm secondary">Oran: Sığdır</button>
+        <button id="autoNextBtn" class="btn sm secondary">Oto-Geçiş: Açık</button>
         <button id="sleepBtn" class="btn sm secondary">Uyku: Kapalı</button>
         <button id="rotateBtn" class="btn sm secondary">Döndür</button>
         <button id="pipBtn" class="btn sm secondary">PiP</button>
@@ -218,6 +225,11 @@
     <div id="groupToolbar" class="group-toolbar hidden">
       <span id="resultSummary">0 içerik</span>
       <div class="group-actions">
+        <select id="groupSortSelect" style="width:auto;padding:5px 8px;font-size:11px;border-radius:10px;">
+          <option value="api">Sıra: API</option>
+          <option value="az">Sıra: A → Z</option>
+          <option value="count">Sıra: Çoktan Aza</option>
+        </select>
         <button id="collapseAllBtn" class="btn sm secondary">Tümünü Daralt</button>
         <button id="expandAllBtn" class="btn sm secondary">Tümünü Aç</button>
         <button id="showHiddenBtn" class="btn sm secondary">Gizli Gruplar (0)</button>
@@ -255,13 +267,26 @@
     </div>
   </div>
 
+  <div id="pinModal" class="modal hidden">
+    <div class="modal-box" style="max-width:340px;">
+      <strong style="display:block;margin-bottom:8px;">Ebeveyn Kilidi PIN</strong>
+      <input id="pinVerifyInput" type="password" maxlength="4" placeholder="••••" />
+      <div id="pinError" class="err hidden"></div>
+      <div style="display:flex;gap:8px;margin-top:12px;">
+        <button id="pinCancelBtn" class="btn secondary" style="margin:0;">İptal</button>
+        <button id="pinConfirmBtn" class="btn" style="margin:0;">Onayla</button>
+      </div>
+    </div>
+  </div>
+
   <div id="chJumpBadge" class="ch-badge hidden"></div>
+  <div id="toast" class="toast hidden"></div>
 
   <script>
     const GROUP_PAGE_SIZE = 48;
     const state = {
       mode: 'demo', creds: null, format: 'm3u8', landscape: false,
-      fitMode: 0, sleepTimer: null, sleepMinutes: 0, showHiddenGroups: false,
+      fitMode: 0, autoNext: true, groupSort: 'api', sleepTimer: null, sleepMinutes: 0, showHiddenGroups: false,
       tab: 'live', category: 'ALL', search: '',
       liveCats: [], liveStreams: [], vodCats: [], vodStreams: [], seriesCats: [], seriesList: [],
       collapsedGroups: JSON.parse(localStorage.getItem('xtream_collapsed') || '{}'),
@@ -278,7 +303,34 @@
 
     const $ = (id) => document.getElementById(id);
     const pendingAsync = new Map();
-    let asyncSeq = 0, reconnectAttempts = 0, reconnectTimer = null, chBuffer = '', chTimer = null;
+    let asyncSeq = 0, reconnectAttempts = 0, reconnectTimer = null, chBuffer = '', chTimer = null, toastTimer = null;
+    let pinResolver = null;
+
+    function showToast(msg) {
+      const el = $('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.add('hidden'), 2200);
+    }
+
+    function requestPin() {
+      if (!state.pin) return Promise.resolve(true);
+      return new Promise((resolve) => {
+        pinResolver = resolve;
+        $('pinVerifyInput').value = '';
+        $('pinError').classList.add('hidden');
+        $('pinModal').classList.remove('hidden');
+        setTimeout(() => $('pinVerifyInput').focus(), 50);
+      });
+    }
+
+    function finishPin(ok) {
+      $('pinModal').classList.add('hidden');
+      const r = pinResolver;
+      pinResolver = null;
+      if (r) r(ok);
+    }
 
     window.__xtreamAsyncCallback = (reqId, raw) => {
       const resolver = pendingAsync.get(reqId);
@@ -317,14 +369,6 @@
       let s = raw.trim().replace(/\/+$/, '');
       if (!/^https?:\/\//i.test(s)) s = 'http://' + s;
       return s;
-    }
-
-    function verifyPinIfNeeded() {
-      if (!state.pin) return true;
-      const entered = prompt('Ebeveyn Kilidi PIN girin:');
-      if (entered === state.pin) return true;
-      alert('PIN hatalı.');
-      return false;
     }
 
     function renderProfiles() {
@@ -607,7 +651,11 @@
 
         if (!grouped.size) { $('contentGrid').innerHTML = '<p class="sub" style="padding:12px;">İçerik bulunamadı.</p>'; return; }
 
-        $('contentGrid').innerHTML = Array.from(grouped.values()).map((grp) => {
+        const sectionsArr = Array.from(grouped.values());
+        if (state.groupSort === 'az') sectionsArr.sort((a, b) => a.catName.localeCompare(b.catName, 'tr'));
+        else if (state.groupSort === 'count') sectionsArr.sort((a, b) => b.entries.length - a.entries.length);
+
+        $('contentGrid').innerHTML = sectionsArr.map((grp) => {
           const isCollapsed = !!state.collapsedGroups[grp.gKey] && state.category === 'ALL' && !state.search;
           const limit = state.groupLimits[grp.gKey] || GROUP_PAGE_SIZE;
           const visibleEntries = grp.entries.slice(0, limit);
@@ -633,8 +681,8 @@
           btn.onclick = () => { const k = btn.dataset.gk; state.collapsedGroups[k] = !state.collapsedGroups[k]; localStorage.setItem('xtream_collapsed', JSON.stringify(state.collapsedGroups)); render(); };
         });
         $('contentGrid').querySelectorAll('.group-hide').forEach((btn) => {
-          btn.onclick = () => {
-            if (!verifyPinIfNeeded()) return;
+          btn.onclick = async () => {
+            if (!(await requestPin())) return;
             const k = btn.dataset.gk; state.hiddenGroups[k] = !state.hiddenGroups[k];
             localStorage.setItem('xtream_hidden_groups', JSON.stringify(state.hiddenGroups)); render();
           };
@@ -674,7 +722,14 @@
       updateStreamStats();
     }, 1500);
 
-    $('video').addEventListener('playing', () => { reconnectAttempts = 0; if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; } $('statState').textContent = 'Durum: Oynatılıyor'; });
+    const videoEl = $('video');
+    videoEl.addEventListener('playing', () => { reconnectAttempts = 0; if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; } $('statState').textContent = 'Durum: Oynatılıyor'; });
+    videoEl.addEventListener('ended', () => {
+      if (!state.autoNext || !state.playlist.length) return;
+      const cur = state.currentStream;
+      if (cur && cur.kind === 'live') return;
+      $('nextBtn').click();
+    });
 
     document.addEventListener('keydown', (e) => {
       const tag = (document.activeElement && document.activeElement.tagName || '').toLowerCase();
@@ -701,12 +756,18 @@
 
     $('loginBtn').onclick = loginXtream; $('m3uQuickBtn').onclick = loadM3UFromPrompt; $('demoBtn').onclick = loadDemoData;
     $('closeModalBtn').onclick = () => $('seriesModal').classList.add('hidden');
-    $('clearHistoryBtn').onclick = () => { state.history = []; localStorage.removeItem('xtream_history'); render(); };
+    $('pinCancelBtn').onclick = () => finishPin(false);
+    $('pinConfirmBtn').onclick = () => {
+      if ($('pinVerifyInput').value.trim() === state.pin) finishPin(true);
+      else { $('pinError').textContent = 'PIN hatalı.'; $('pinError').classList.remove('hidden'); }
+    };
+    $('clearHistoryBtn').onclick = () => { state.history = []; localStorage.removeItem('xtream_history'); render(); showToast('Geçmiş temizlendi'); };
     $('savePinBtn').onclick = () => {
       const val = $('pinInput').value.trim();
-      if (val && !/^\d{4}$/.test(val)) { alert('PIN 4 haneli rakam olmalı.'); return; }
-      state.pin = val; localStorage.setItem('xtream_pin', val); alert(val ? 'PIN kaydedildi.' : 'PIN kaldırıldı.');
+      if (val && !/^\d{4}$/.test(val)) { showToast('PIN 4 haneli rakam olmalı'); return; }
+      state.pin = val; localStorage.setItem('xtream_pin', val); showToast(val ? 'PIN kaydedildi' : 'PIN kaldırıldı');
     };
+    $('groupSortSelect').onchange = (e) => { state.groupSort = e.target.value; render(); };
     $('collapseAllBtn').onclick = () => {
       state.playlist.forEach((it) => { state.collapsedGroups[`${state.tab}_${it.catId}`] = true; });
       localStorage.setItem('xtream_collapsed', JSON.stringify(state.collapsedGroups)); render();
@@ -715,15 +776,21 @@
       state.playlist.forEach((it) => { state.collapsedGroups[`${state.tab}_${it.catId}`] = false; });
       localStorage.setItem('xtream_collapsed', JSON.stringify(state.collapsedGroups)); render();
     };
-    $('showHiddenBtn').onclick = () => {
-      if (!state.showHiddenGroups && !verifyPinIfNeeded()) return;
+    $('showHiddenBtn').onclick = async () => {
+      if (!state.showHiddenGroups && !(await requestPin())) return;
       state.showHiddenGroups = !state.showHiddenGroups; render();
+    };
+    $('externalBtn').onclick = () => {
+      const cur = state.currentStream;
+      if (!cur?.url) { showToast('Önce yayın seçin'); return; }
+      if (window.AndroidBridge?.openExternalPlayer) window.AndroidBridge.openExternalPlayer(cur.url, cur.title || 'Xtream Pro');
+      else window.open(cur.url, '_blank');
     };
     $('copyUrlBtn').onclick = () => {
       const url = state.currentStream?.url; if (!url) return;
-      navigator.clipboard?.writeText(url).then(() => alert('Akış URL kopyalandı.')).catch(() => prompt('Akış URL:', url));
+      navigator.clipboard?.writeText(url).then(() => showToast('Akış URL kopyalandı')).catch(() => prompt('Akış URL:', url));
     };
-    $('exportBtn').onclick = () => { $('backupBox').value = JSON.stringify({ profiles: state.profiles, favs: state.favs, history: state.history, hiddenGroups: state.hiddenGroups }, null, 2); };
+    $('exportBtn').onclick = () => { $('backupBox').value = JSON.stringify({ profiles: state.profiles, favs: state.favs, history: state.history, hiddenGroups: state.hiddenGroups }, null, 2); showToast('JSON hazırlandı'); };
     $('importBtn').onclick = () => {
       try {
         const data = JSON.parse($('backupBox').value);
@@ -731,8 +798,8 @@
         if (Array.isArray(data.favs)) { state.favs = data.favs; localStorage.setItem('xtream_favs', JSON.stringify(state.favs)); }
         if (Array.isArray(data.history)) { state.history = data.history; localStorage.setItem('xtream_history', JSON.stringify(state.history)); }
         if (data.hiddenGroups && typeof data.hiddenGroups === 'object') { state.hiddenGroups = data.hiddenGroups; localStorage.setItem('xtream_hidden_groups', JSON.stringify(state.hiddenGroups)); }
-        alert('Yedek geri yüklendi.'); render();
-      } catch (_) { alert('Geçersiz JSON.'); }
+        showToast('Yedek geri yüklendi'); render();
+      } catch (_) { showToast('Geçersiz JSON'); }
     };
     $('prevBtn').onclick = () => { if (!state.playlist.length) return; const i = (state.currentIndex - 1 + state.playlist.length) % state.playlist.length; const it = state.playlist[i]; playStream(it.name, it.url, it.kind, it.id, it.thumb, i); };
     $('nextBtn').onclick = () => { if (!state.playlist.length) return; const i = (state.currentIndex + 1) % state.playlist.length; const it = state.playlist[i]; playStream(it.name, it.url, it.kind, it.id, it.thumb, i); };
@@ -742,6 +809,11 @@
       if (state.fitMode === 1) { video.classList.add('fit-cover'); $('fitBtn').textContent = 'Oran: Kırp'; }
       else if (state.fitMode === 2) { video.classList.add('fit-fill'); $('fitBtn').textContent = 'Oran: Doldur'; }
       else { $('fitBtn').textContent = 'Oran: Sığdır'; }
+    };
+    $('autoNextBtn').onclick = () => {
+      state.autoNext = !state.autoNext;
+      $('autoNextBtn').textContent = state.autoNext ? 'Oto-Geçiş: Açık' : 'Oto-Geçiş: Kapalı';
+      showToast(state.autoNext ? 'Otomatik geçiş açık' : 'Otomatik geçiş kapalı');
     };
     $('sleepBtn').onclick = () => {
       const steps = [0, 15, 30, 60]; state.sleepMinutes = steps[(steps.indexOf(state.sleepMinutes) + 1) % steps.length];
