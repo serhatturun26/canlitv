@@ -133,6 +133,7 @@
       display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;
       padding: 9px 10px; border-radius: 10px; background: var(--surface-2); margin-bottom: 7px; font-size: 12px;
     }
+    .ep-meta { font-size: 11px; color: var(--ok); margin-top: 3px; }
     .epg-time { color: var(--accent-2); white-space: nowrap; font-weight: 600; font-size: 11px; }
     .epg-desc { color: var(--muted); font-size: 11px; margin-top: 3px; }
     .colors { display: flex; gap: 10px; margin-top: 8px; }
@@ -157,7 +158,7 @@
   <div id="loginView" class="login-wrap">
     <div class="card">
       <h1>Xtream Pro IPTV Player</h1>
-      <p class="sub">Grup Görünümü • Günlük EPG • Dış Oynatıcı • PIN Kilidi</p>
+      <p class="sub">Grup Görünümü • Çoklu M3U • Günlük EPG • Dış Oynatıcı</p>
       <div id="profileList" class="profiles"></div>
       <label>Profil Adı (Opsiyonel)</label>
       <input id="profileName" type="text" placeholder="Ev Hesabı" />
@@ -283,6 +284,7 @@
   <div id="m3uModal" class="modal hidden">
     <div class="modal-box" style="max-width:420px;">
       <strong style="display:block;margin-bottom:8px;">M3U / M3U8 Playlist URL</strong>
+      <input id="m3uProfileInput" type="text" placeholder="Profil Adı (Opsiyonel)" style="margin-bottom:8px;" />
       <input id="m3uUrlInput" type="url" placeholder="http://ornek.com/playlist.m3u8" />
       <div id="m3uError" class="err hidden"></div>
       <div style="display:flex;gap:8px;margin-top:12px;">
@@ -332,10 +334,15 @@
     let asyncSeq = 0, reconnectAttempts = 0, reconnectTimer = null, chBuffer = '', chTimer = null, toastTimer = null;
     let pinResolver = null;
 
+    function formatSec(sec) {
+      const s = Math.max(0, Math.floor(Number(sec) || 0));
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      return `${m}:${String(r).padStart(2, '0')}`;
+    }
+
     function showToast(msg) {
-      const el = $('toast');
-      el.textContent = msg;
-      el.classList.remove('hidden');
+      const el = $('toast'); el.textContent = msg; el.classList.remove('hidden');
       if (toastTimer) clearTimeout(toastTimer);
       toastTimer = setTimeout(() => el.classList.add('hidden'), 2200);
     }
@@ -343,67 +350,42 @@
     function requestPin() {
       if (!state.pin) return Promise.resolve(true);
       return new Promise((resolve) => {
-        pinResolver = resolve;
-        $('pinVerifyInput').value = '';
-        $('pinError').classList.add('hidden');
-        $('pinModal').classList.remove('hidden');
-        setTimeout(() => $('pinVerifyInput').focus(), 50);
+        pinResolver = resolve; $('pinVerifyInput').value = ''; $('pinError').classList.add('hidden');
+        $('pinModal').classList.remove('hidden'); setTimeout(() => $('pinVerifyInput').focus(), 50);
       });
     }
 
-    function finishPin(ok) {
-      $('pinModal').classList.add('hidden');
-      const r = pinResolver;
-      pinResolver = null;
-      if (r) r(ok);
-    }
+    function finishPin(ok) { $('pinModal').classList.add('hidden'); const r = pinResolver; pinResolver = null; if (r) r(ok); }
 
     window.__xtreamAsyncCallback = (reqId, raw) => {
-      const resolver = pendingAsync.get(reqId);
-      if (!resolver) return;
-      pendingAsync.delete(reqId);
-      resolver(raw);
+      const resolver = pendingAsync.get(reqId); if (!resolver) return; pendingAsync.delete(reqId); resolver(raw);
     };
 
-    function decodeBase64Utf8(str) {
-      try { return decodeURIComponent(escape(atob(str))); } catch (_) { return str; }
-    }
+    function decodeBase64Utf8(str) { try { return decodeURIComponent(escape(atob(str))); } catch (_) { return str; } }
 
     async function fetchText(url) {
       if (window.AndroidBridge && typeof window.AndroidBridge.fetchUrlAsync === 'function') {
         const reqId = `req_${++asyncSeq}`;
-        const raw = await new Promise((resolve) => {
-          pendingAsync.set(reqId, resolve);
-          window.AndroidBridge.fetchUrlAsync(reqId, url, 'window.__xtreamAsyncCallback');
-        });
-        const parsed = JSON.parse(raw);
-        if (!parsed.ok) throw new Error(parsed.error || `HTTP ${parsed.status}`);
-        return parsed.body;
+        const raw = await new Promise((resolve) => { pendingAsync.set(reqId, resolve); window.AndroidBridge.fetchUrlAsync(reqId, url, 'window.__xtreamAsyncCallback'); });
+        const parsed = JSON.parse(raw); if (!parsed.ok) throw new Error(parsed.error || `HTTP ${parsed.status}`); return parsed.body;
       }
       if (window.AndroidBridge && typeof window.AndroidBridge.fetchUrl === 'function') {
-        const parsed = JSON.parse(window.AndroidBridge.fetchUrl(url));
-        if (!parsed.ok) throw new Error(parsed.error || `HTTP ${parsed.status}`);
-        return parsed.body;
+        const parsed = JSON.parse(window.AndroidBridge.fetchUrl(url)); if (!parsed.ok) throw new Error(parsed.error || `HTTP ${parsed.status}`); return parsed.body;
       }
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return res.text();
+      const res = await fetch(url); if (!res.ok) throw new Error(`HTTP ${res.status}`); return res.text();
     }
 
     async function apiGet(url) { return JSON.parse(await fetchText(url)); }
-    function normalizeServer(raw) {
-      let s = raw.trim().replace(/\/+$/, '');
-      if (!/^https?:\/\//i.test(s)) s = 'http://' + s;
-      return s;
-    }
+    function normalizeServer(raw) { let s = raw.trim().replace(/\/+$/, ''); if (!/^https?:\/\//i.test(s)) s = 'http://' + s; return s; }
 
     function renderProfiles() {
       const box = $('profileList');
       if (!state.profiles.length) { box.innerHTML = ''; return; }
-      box.innerHTML = state.profiles.map((p, i) => `<button class="chip" data-i="${i}">${p.name || p.user}</button>`).join('');
+      box.innerHTML = state.profiles.map((p, i) => `<button class="chip" data-i="${i}">${p.type === 'm3u' ? 'M3U: ' : ''}${p.name || p.user || 'Profil'}</button>`).join('');
       box.querySelectorAll('.chip').forEach((el) => {
         el.onclick = () => {
           const p = state.profiles[Number(el.dataset.i)];
+          if (p.type === 'm3u') { loadM3UUrl(p.m3uUrl, p.name); return; }
           $('profileName').value = p.name || ''; $('serverUrl').value = p.server || '';
           $('username').value = p.user || ''; $('password').value = p.pass || '';
           $('streamFormat').value = p.format || 'm3u8';
@@ -412,42 +394,35 @@
     }
 
     function saveProfile(profile) {
-      const idx = state.profiles.findIndex((p) => p.server === profile.server && p.user === profile.user);
+      const idx = state.profiles.findIndex((p) => (p.type === 'm3u' && profile.type === 'm3u' && p.m3uUrl === profile.m3uUrl) || (p.server && p.server === profile.server && p.user === profile.user));
       if (idx >= 0) state.profiles[idx] = profile; else state.profiles.unshift(profile);
-      state.profiles = state.profiles.slice(0, 8);
-      localStorage.setItem('xtream_profiles', JSON.stringify(state.profiles));
-      renderProfiles();
+      state.profiles = state.profiles.slice(0, 10);
+      localStorage.setItem('xtream_profiles', JSON.stringify(state.profiles)); renderProfiles();
     }
 
     function parseM3U(text) {
-      const lines = text.split(/\r?\n/);
-      const items = [], catSet = new Set();
-      let current = null;
+      const lines = text.split(/\r?\n/), items = [], catSet = new Set(); let current = null;
       for (const raw of lines) {
-        const line = raw.trim();
-        if (!line) continue;
+        const line = raw.trim(); if (!line) continue;
         if (line.startsWith('#EXTINF:')) {
-          const groupMatch = line.match(/group-title="([^"]*)"/i);
-          const logoMatch = line.match(/tvg-logo="([^"]*)"/i);
-          const title = line.split(',').slice(1).join(',').trim() || 'M3U Kanal';
-          const cat = (groupMatch && groupMatch[1]) || 'Genel';
-          catSet.add(cat);
-          current = { name: title, category_id: cat, thumb: (logoMatch && logoMatch[1]) || '', kind: 'live' };
+          const groupMatch = line.match(/group-title="([^"]*)"/i), logoMatch = line.match(/tvg-logo="([^"]*)"/i);
+          const title = line.split(',').slice(1).join(',').trim() || 'M3U Kanal', cat = (groupMatch && groupMatch[1]) || 'Genel';
+          catSet.add(cat); current = { name: title, category_id: cat, thumb: (logoMatch && logoMatch[1]) || '', kind: 'live' };
         } else if (!line.startsWith('#') && current) {
-          current.url = line; current.stream_id = `m3u_${items.length + 1}`;
-          items.push(current); current = null;
+          current.url = line; current.stream_id = `m3u_${items.length + 1}`; items.push(current); current = null;
         }
       }
       return { cats: Array.from(catSet).map((c) => ({ category_id: c, category_name: c })), items };
     }
 
-    async function loadM3UUrl(url) {
+    async function loadM3UUrl(url, profileName = '') {
       const errEl = $('m3uError'); errEl.classList.add('hidden');
       const clean = normalizeServer(url);
       if (!clean) { errEl.textContent = 'Geçerli bir URL girin.'; errEl.classList.remove('hidden'); return; }
       try {
         const parsed = parseM3U(await fetchText(clean));
         if (!parsed.items.length) throw new Error('M3U içinde oynatılabilir kanal bulunamadı.');
+        saveProfile({ type: 'm3u', name: (profileName || '').trim() || 'Playlist', m3uUrl: clean });
         state.mode = 'm3u'; state.liveCats = parsed.cats; state.liveStreams = parsed.items;
         state.vodCats = []; state.vodStreams = []; state.seriesCats = []; state.seriesList = [];
         $('m3uModal').classList.add('hidden');
@@ -478,14 +453,12 @@
           { id: 'e3', title: 'S01E01 - İlk Gün', url: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8' }
         ]}
       ];
-      $('accountBadge').textContent = 'DEMO'; $('accountInfo').textContent = 'Demo modunda çalışıyor.';
-      enterApp();
+      $('accountBadge').textContent = 'DEMO'; $('accountInfo').textContent = 'Demo modunda çalışıyor.'; enterApp();
     }
 
     async function loginXtream() {
       const name = $('profileName').value.trim(), server = normalizeServer($('serverUrl').value);
-      const user = $('username').value.trim(), pass = $('password').value.trim();
-      const format = $('streamFormat').value || 'm3u8', errEl = $('loginError');
+      const user = $('username').value.trim(), pass = $('password').value.trim(), format = $('streamFormat').value || 'm3u8', errEl = $('loginError');
       errEl.classList.add('hidden');
       if (!server || !user || !pass) { errEl.textContent = 'Sunucu URL, kullanıcı adı ve şifre zorunludur.'; errEl.classList.remove('hidden'); return; }
       try {
@@ -493,18 +466,13 @@
         const auth = await apiGet(base);
         if (!auth.user_info || String(auth.user_info.auth) === '0') throw new Error('Kimlik doğrulama başarısız.');
         state.mode = 'xtream'; state.format = format; state.creds = { server, user, pass, auth };
-        saveProfile({ name: name || user, server, user, pass, format });
+        saveProfile({ type: 'xtream', name: name || user, server, user, pass, format });
         const [lc, ls, vc, vs, sc, ss] = await Promise.all([
-          apiGet(`${base}&action=get_live_categories`).catch(() => []),
-          apiGet(`${base}&action=get_live_streams`).catch(() => []),
-          apiGet(`${base}&action=get_vod_categories`).catch(() => []),
-          apiGet(`${base}&action=get_vod_streams`).catch(() => []),
-          apiGet(`${base}&action=get_series_categories`).catch(() => []),
-          apiGet(`${base}&action=get_series`).catch(() => [])
+          apiGet(`${base}&action=get_live_categories`).catch(() => []), apiGet(`${base}&action=get_live_streams`).catch(() => []),
+          apiGet(`${base}&action=get_vod_categories`).catch(() => []), apiGet(`${base}&action=get_vod_streams`).catch(() => []),
+          apiGet(`${base}&action=get_series_categories`).catch(() => []), apiGet(`${base}&action=get_series`).catch(() => [])
         ]);
-        state.liveCats = lc || []; state.liveStreams = ls || [];
-        state.vodCats = vc || []; state.vodStreams = vs || [];
-        state.seriesCats = sc || []; state.seriesList = ss || [];
+        state.liveCats = lc || []; state.liveStreams = ls || []; state.vodCats = vc || []; state.vodStreams = vs || []; state.seriesCats = sc || []; state.seriesList = ss || [];
         const exp = auth.user_info.exp_date ? new Date(Number(auth.user_info.exp_date) * 1000).toLocaleDateString('tr-TR') : 'Sınırsız';
         $('accountBadge').textContent = auth.user_info.status || 'AKTİF';
         $('accountInfo').textContent = `Kullanıcı: ${user} • Bitiş: ${exp} • Bağlantı: ${auth.user_info.active_cons || 0}/${auth.user_info.max_connections || '?'}`;
@@ -515,9 +483,7 @@
     function enterApp() {
       $('loginView').classList.add('hidden'); $('appView').classList.remove('hidden');
       state.category = 'ALL'; state.groupLimits = {}; render();
-      if (state.lastStream?.url && !state.currentStream) {
-        $('nowTitle').textContent = `Son: ${state.lastStream.title}`;
-      }
+      if (state.lastStream?.url && !state.currentStream) $('nowTitle').textContent = `Son: ${state.lastStream.title}`;
     }
 
     function pushHistory(item) { state.history = [item, ...state.history.filter((x) => x.url !== item.url)].slice(0, 40); localStorage.setItem('xtream_history', JSON.stringify(state.history)); }
@@ -532,8 +498,7 @@
     async function loadEpg(streamId) {
       if (state.mode !== 'xtream' || !streamId) { $('epgLine').textContent = 'EPG: Canlı / VOD yayını'; return; }
       try {
-        const listings = await fetchEpgListings(streamId);
-        const first = listings[0];
+        const listings = await fetchEpgListings(streamId); const first = listings[0];
         if (first) {
           const next = listings[1] ? ` → Sonraki: ${decodeBase64Utf8(listings[1].title || '')}` : '';
           $('epgLine').textContent = `EPG: ${decodeBase64Utf8(first.title || '')}${next}`;
@@ -542,10 +507,8 @@
     }
 
     async function openEpgModal() {
-      const cur = state.currentStream;
-      $('epgModalTitle').textContent = cur ? `EPG — ${cur.title}` : 'Yayın Akışı (EPG)';
-      $('epgList').innerHTML = '<p class="sub">Yayın akışı yükleniyor...</p>';
-      $('epgModal').classList.remove('hidden');
+      const cur = state.currentStream; $('epgModalTitle').textContent = cur ? `EPG — ${cur.title}` : 'Yayın Akışı (EPG)';
+      $('epgList').innerHTML = '<p class="sub">Yayın akışı yükleniyor...</p>'; $('epgModal').classList.remove('hidden');
       if (state.mode === 'demo') {
         $('epgList').innerHTML = [
           { start: '20:00', title: 'Ana Haber Bülteni', desc: 'Günün öne çıkan gelişmeleri ve canlı bağlantılar.' },
@@ -554,48 +517,28 @@
         ].map((r) => `<div class="epg-row"><div><strong>${r.title}</strong><div class="epg-desc">${r.desc}</div></div><span class="epg-time">${r.start}</span></div>`).join('');
         return;
       }
-      if (state.mode !== 'xtream' || !cur?.id || String(cur.id).startsWith('m3u_')) {
-        $('epgList').innerHTML = '<p class="sub">Bu kaynak için EPG akışı bulunmuyor.</p>';
-        return;
-      }
+      if (state.mode !== 'xtream' || !cur?.id || String(cur.id).startsWith('m3u_')) { $('epgList').innerHTML = '<p class="sub">Bu kaynak için EPG akışı bulunmuyor.</p>'; return; }
       try {
         const listings = await fetchEpgListings(cur.id);
         if (!listings.length) { $('epgList').innerHTML = '<p class="sub">Kayıtlı program akışı yok.</p>'; return; }
-        $('epgList').innerHTML = listings.map((ep) => {
-          const title = decodeBase64Utf8(ep.title || 'Program');
-          const desc = decodeBase64Utf8(ep.description || '');
-          const time = ep.start || ep.stop || '';
-          return `<div class="epg-row"><div><strong>${title}</strong>${desc ? `<div class="epg-desc">${desc}</div>` : ''}</div><span class="epg-time">${time}</span></div>`;
-        }).join('');
-      } catch (e) {
-        $('epgList').innerHTML = `<p class="sub">EPG alınamadı: ${e.message}</p>`;
-      }
+        $('epgList').innerHTML = listings.map((ep) => `<div class="epg-row"><div><strong>${decodeBase64Utf8(ep.title || 'Program')}</strong>${decodeBase64Utf8(ep.description || '') ? `<div class="epg-desc">${decodeBase64Utf8(ep.description || '')}</div>` : ''}</div><span class="epg-time">${ep.start || ep.stop || ''}</span></div>`).join('');
+      } catch (e) { $('epgList').innerHTML = `<p class="sub">EPG alınamadı: ${e.message}</p>`; }
     }
 
     function playStream(title, url, kind = 'live', id = '', thumb = '', index = -1, isRetry = false) {
       if (!url) return;
       if (!isRetry) { reconnectAttempts = 0; if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; } }
       state.currentStream = { title, url, kind, id, thumb };
-      if (kind === 'live') {
-        state.lastStream = state.currentStream;
-        localStorage.setItem('xtream_last_stream', JSON.stringify(state.lastStream));
-      }
+      if (kind === 'live') { state.lastStream = state.currentStream; localStorage.setItem('xtream_last_stream', JSON.stringify(state.lastStream)); }
       if (index >= 0) state.currentIndex = index;
       $('nowTitle').textContent = title;
       pushHistory({ title, url, kind, id, thumb, at: Date.now() });
       if (kind === 'live' && id && !String(id).startsWith('m3u_')) loadEpg(id);
       else $('epgLine').textContent = kind === 'vod' ? 'Film Oynatılıyor' : 'Dizi / Akış Oynatılıyor';
 
-      const video = $('video');
-      if (state.hls) { state.hls.destroy(); state.hls = null; }
-      video.onerror = null;
-
+      const video = $('video'); if (state.hls) { state.hls.destroy(); state.hls = null; } video.onerror = null;
       const tryFallback = () => { if (url.endsWith('.m3u8')) { video.src = url.replace(/\.m3u8$/, '.ts'); video.play().catch(() => {}); } };
-      const startPlayback = () => {
-        const savedPos = state.resumeMap[url];
-        if (kind !== 'live' && savedPos && savedPos > 10) video.currentTime = savedPos;
-        video.play().catch(() => {});
-      };
+      const startPlayback = () => { const savedPos = state.resumeMap[url]; if (kind !== 'live' && savedPos && savedPos > 10) video.currentTime = savedPos; video.play().catch(() => {}); };
 
       if (url.includes('.m3u8') && window.Hls && window.Hls.isSupported()) {
         const hls = new window.Hls({ enableWorker: true, lowLatencyMode: true });
@@ -603,26 +546,30 @@
         hls.on(window.Hls.Events.MANIFEST_PARSED, startPlayback);
         hls.on(window.Hls.Events.ERROR, (_, data) => { if (data.fatal) { hls.destroy(); tryFallback(); scheduleReconnect(); } });
         state.hls = hls;
-      } else {
-        video.src = url; video.onerror = () => { tryFallback(); scheduleReconnect(); }; startPlayback();
-      }
+      } else { video.src = url; video.onerror = () => { tryFallback(); scheduleReconnect(); }; startPlayback(); }
     }
 
     function scheduleReconnect() {
-      const cur = state.currentStream;
-      if (!cur || cur.kind !== 'live' || reconnectAttempts >= 3 || reconnectTimer) return;
-      reconnectAttempts += 1;
-      $('statState').textContent = `Durum: Yeniden bağlanıyor (${reconnectAttempts}/3)...`;
+      const cur = state.currentStream; if (!cur || cur.kind !== 'live' || reconnectAttempts >= 3 || reconnectTimer) return;
+      reconnectAttempts += 1; $('statState').textContent = `Durum: Yeniden bağlanıyor (${reconnectAttempts}/3)...`;
       reconnectTimer = setTimeout(() => { reconnectTimer = null; playStream(cur.title, cur.url, cur.kind, cur.id, cur.thumb, state.currentIndex, true); }, 3000);
     }
 
     function buildStreamUrl(kind, item) {
-      if (item.url) return item.url;
-      if (!state.creds) return '';
+      if (item.url) return item.url; if (!state.creds) return '';
       const { server, user, pass } = state.creds;
       if (kind === 'live') return `${server}/live/${user}/${pass}/${item.stream_id}.${state.format}`;
       if (kind === 'vod') return `${server}/movie/${user}/${pass}/${item.stream_id}.${item.container_extension || 'mp4'}`;
       return '';
+    }
+
+    function renderEpisodeRows(eps, cover) {
+      $('episodeList').innerHTML = eps.map((ep) => {
+        const pos = state.resumeMap[ep.url] || 0;
+        const badge = pos > 10 ? `<div class="ep-meta">Kaldığı yer: ${formatSec(pos)}</div>` : '';
+        return `<div class="ep-row"><div><span>${ep.title}</span>${badge}</div><button class="btn sm" data-u="${encodeURIComponent(ep.url)}" data-t="${encodeURIComponent(ep.title)}">${pos > 10 ? 'Devam Et' : 'İzle'}</button></div>`;
+      }).join('');
+      bindEpisodeClicks(cover);
     }
 
     async function openSeriesModal(item) {
@@ -630,8 +577,7 @@
       $('episodeList').innerHTML = '<p class="sub">Bölümler yükleniyor...</p>'; $('seriesModal').classList.remove('hidden');
       if (item.demoEpisodes) {
         $('seasonSelect').innerHTML = '<option value="1">Sezon 1</option>';
-        $('episodeList').innerHTML = item.demoEpisodes.map((ep) => `<div class="ep-row"><span>${ep.title}</span><button class="btn sm" data-u="${encodeURIComponent(ep.url)}" data-t="${encodeURIComponent(ep.title)}">İzle</button></div>`).join('');
-        bindEpisodeClicks(item.cover); return;
+        renderEpisodeRows(item.demoEpisodes, item.cover); return;
       }
       try {
         const { server, user, pass } = state.creds;
@@ -639,17 +585,15 @@
         const seasons = Object.keys(info.episodes || {});
         if (!seasons.length) { $('episodeList').innerHTML = '<p class="sub">Bölüm bulunamadı.</p>'; return; }
         $('seasonSelect').innerHTML = seasons.map((s) => `<option value="${s}">Sezon ${s}</option>`).join('');
-        const renderEpisodes = (sKey) => {
-          const eps = info.episodes[sKey] || [];
-          $('episodeList').innerHTML = eps.map((ep) => {
-            const epUrl = `${server}/series/${user}/${pass}/${ep.id}.${ep.container_extension || 'mp4'}`;
-            const epTitle = `${item.name} - S${sKey}E${ep.episode_num || ''} ${ep.title || ''}`.trim();
-            return `<div class="ep-row"><span>${epTitle}</span><button class="btn sm" data-u="${encodeURIComponent(epUrl)}" data-t="${encodeURIComponent(epTitle)}">İzle</button></div>`;
-          }).join('');
-          bindEpisodeClicks(item.cover);
+        const loadSeason = (sKey) => {
+          const eps = (info.episodes[sKey] || []).map((ep) => ({
+            url: `${server}/series/${user}/${pass}/${ep.id}.${ep.container_extension || 'mp4'}`,
+            title: `${item.name} - S${sKey}E${ep.episode_num || ''} ${ep.title || ''}`.trim()
+          }));
+          renderEpisodeRows(eps, item.cover);
         };
-        $('seasonSelect').onchange = (e) => renderEpisodes(e.target.value);
-        renderEpisodes(seasons[0]);
+        $('seasonSelect').onchange = (e) => loadSeason(e.target.value);
+        loadSeason(seasons[0]);
       } catch (e) { $('episodeList').innerHTML = `<p class="sub">Bölümler alınamadı: ${e.message}</p>`; }
     }
 
@@ -666,16 +610,15 @@
     }
 
     function renderCardHtml(it, idx, isFav) {
-      return `<div class="item" tabindex="0" data-idx="${idx}"><img class="thumb" src="${it.thumb || ''}" onerror="this.style.opacity=0.2" /><div class="meta"><div class="title">${idx + 1}. ${it.name || 'İsimsiz'}</div><div class="row"><span>${(it.kind || 'item').toUpperCase()}</span><button class="fav-btn" data-fav-idx="${idx}">${isFav ? '★' : '☆'}</button></div></div></div>`;
+      const resumeSec = (it.kind !== 'live' && state.resumeMap[it.url] > 10) ? ` • ${formatSec(state.resumeMap[it.url])}` : '';
+      return `<div class="item" tabindex="0" data-idx="${idx}"><img class="thumb" src="${it.thumb || ''}" onerror="this.style.opacity=0.2" /><div class="meta"><div class="title">${idx + 1}. ${it.name || 'İsimsiz'}</div><div class="row"><span>${(it.kind || 'item').toUpperCase()}${resumeSec}</span><button class="fav-btn" data-fav-idx="${idx}">${isFav ? '★' : '☆'}</button></div></div></div>`;
     }
 
     function render() {
       const isSettings = state.tab === 'settings';
       $('settingsPanel').classList.toggle('hidden', !isSettings);
       const isGroupTab = state.tab === 'live' || state.tab === 'vod' || state.tab === 'series';
-      $('catBar').classList.toggle('hidden', !isGroupTab);
-      $('groupToolbar').classList.toggle('hidden', !isGroupTab);
-      $('contentGrid').classList.toggle('hidden', isSettings);
+      $('catBar').classList.toggle('hidden', !isGroupTab); $('groupToolbar').classList.toggle('hidden', !isGroupTab); $('contentGrid').classList.toggle('hidden', isSettings);
       if (isSettings) return;
 
       let cats = [], items = [];
@@ -699,8 +642,7 @@
       });
 
       const enriched = filtered.map((it) => ({
-        ...it, catId: String(it.category_id || 'OTHER'),
-        catName: catNameMap.get(String(it.category_id)) || String(it.category_id || 'Diğer'),
+        ...it, catId: String(it.category_id || 'OTHER'), catName: catNameMap.get(String(it.category_id)) || String(it.category_id || 'Diğer'),
         key: it.key || `${it.kind}_${it.id}`, url: buildStreamUrl(it.kind, it)
       }));
       state.playlist = enriched;
@@ -709,13 +651,10 @@
         const cards = enriched.slice(0, 200).map((it, idx) => renderCardHtml(it, idx, state.favs.some((f) => f.key === it.key))).join('');
         $('contentGrid').innerHTML = cards ? `<div class="grid">${cards}</div>` : '<p class="sub" style="padding:12px;">İçerik bulunamadı.</p>';
       } else {
-        const grouped = new Map();
-        let hiddenCountInTab = 0;
+        const grouped = new Map(); let hiddenCountInTab = 0;
         enriched.forEach((it, idx) => {
           const gKey = `${state.tab}_${it.catId}`;
-          if (state.hiddenGroups[gKey] && !state.showHiddenGroups && state.category === 'ALL' && !state.search) {
-            hiddenCountInTab += 1; return;
-          }
+          if (state.hiddenGroups[gKey] && !state.showHiddenGroups && state.category === 'ALL' && !state.search) { hiddenCountInTab += 1; return; }
           if (!grouped.has(it.catId)) grouped.set(it.catId, { catId: it.catId, catName: it.catName, gKey, entries: [] });
           grouped.get(it.catId).entries.push({ it, idx });
         });
@@ -723,7 +662,6 @@
         const totalHidden = Object.keys(state.hiddenGroups).filter((k) => k.startsWith(`${state.tab}_`) && state.hiddenGroups[k]).length;
         $('showHiddenBtn').textContent = state.showHiddenGroups ? 'Gizlileri Sakla' : `Gizli Gruplar (${totalHidden})`;
         $('resultSummary').textContent = `${enriched.length} içerik • ${grouped.size} grup${hiddenCountInTab ? ` (${hiddenCountInTab} gizli)` : ''}`;
-
         if (!grouped.size) { $('contentGrid').innerHTML = '<p class="sub" style="padding:12px;">İçerik bulunamadı.</p>'; return; }
 
         const sectionsArr = Array.from(grouped.values());
@@ -733,94 +671,53 @@
         $('contentGrid').innerHTML = sectionsArr.map((grp) => {
           const isCollapsed = !!state.collapsedGroups[grp.gKey] && state.category === 'ALL' && !state.search;
           const limit = state.groupLimits[grp.gKey] || GROUP_PAGE_SIZE;
-          const visibleEntries = grp.entries.slice(0, limit);
-          const remaining = grp.entries.length - visibleEntries.length;
+          const visibleEntries = grp.entries.slice(0, limit); const remaining = grp.entries.length - visibleEntries.length;
           const cards = visibleEntries.map(({ it, idx }) => renderCardHtml(it, idx, state.favs.some((f) => f.key === it.key))).join('');
           const isHiddenGroup = !!state.hiddenGroups[grp.gKey];
 
-          return `
-            <section class="group-section">
-              <div class="group-header">
-                <div class="group-title"><span>${grp.catName}</span><span class="group-count">${grp.entries.length}</span></div>
-                <div class="group-actions">
-                  <button class="btn sm secondary group-hide" data-gk="${grp.gKey}">${isHiddenGroup ? 'Göster' : 'Gizle'}</button>
-                  <button class="btn sm secondary group-toggle" data-gk="${grp.gKey}">${isCollapsed ? 'Aç' : 'Daralt'}</button>
-                </div>
-              </div>
-              <div class="grid ${isCollapsed ? 'hidden' : ''}">${cards}</div>
-              ${(!isCollapsed && remaining > 0) ? `<div class="group-more"><button class="btn sm secondary group-more-btn" data-gk="${grp.gKey}" data-step="48">+48 Daha Göster (${remaining} kaldı)</button><button class="btn sm secondary group-more-btn" data-gk="${grp.gKey}" data-step="999999">Tümünü Göster</button></div>` : ''}
-            </section>`;
+          return `<section class="group-section"><div class="group-header"><div class="group-title"><span>${grp.catName}</span><span class="group-count">${grp.entries.length}</span></div><div class="group-actions"><button class="btn sm secondary group-hide" data-gk="${grp.gKey}">${isHiddenGroup ? 'Göster' : 'Gizle'}</button><button class="btn sm secondary group-toggle" data-gk="${grp.gKey}">${isCollapsed ? 'Aç' : 'Daralt'}</button></div></div><div class="grid ${isCollapsed ? 'hidden' : ''}">${cards}</div>${(!isCollapsed && remaining > 0) ? `<div class="group-more"><button class="btn sm secondary group-more-btn" data-gk="${grp.gKey}" data-step="48">+48 Daha Göster (${remaining} kaldı)</button><button class="btn sm secondary group-more-btn" data-gk="${grp.gKey}" data-step="999999">Tümünü Göster</button></div>` : ''}</section>`;
         }).join('');
 
-        $('contentGrid').querySelectorAll('.group-toggle').forEach((btn) => {
-          btn.onclick = () => { const k = btn.dataset.gk; state.collapsedGroups[k] = !state.collapsedGroups[k]; localStorage.setItem('xtream_collapsed', JSON.stringify(state.collapsedGroups)); render(); };
-        });
-        $('contentGrid').querySelectorAll('.group-hide').forEach((btn) => {
-          btn.onclick = async () => {
-            if (!(await requestPin())) return;
-            const k = btn.dataset.gk; state.hiddenGroups[k] = !state.hiddenGroups[k];
-            localStorage.setItem('xtream_hidden_groups', JSON.stringify(state.hiddenGroups)); render();
-          };
-        });
-        $('contentGrid').querySelectorAll('.group-more-btn').forEach((btn) => {
-          btn.onclick = () => { const k = btn.dataset.gk; state.groupLimits[k] = (state.groupLimits[k] || GROUP_PAGE_SIZE) + Number(btn.dataset.step); render(); };
-        });
+        $('contentGrid').querySelectorAll('.group-toggle').forEach((btn) => { btn.onclick = () => { const k = btn.dataset.gk; state.collapsedGroups[k] = !state.collapsedGroups[k]; localStorage.setItem('xtream_collapsed', JSON.stringify(state.collapsedGroups)); render(); }; });
+        $('contentGrid').querySelectorAll('.group-hide').forEach((btn) => { btn.onclick = async () => { if (!(await requestPin())) return; const k = btn.dataset.gk; state.hiddenGroups[k] = !state.hiddenGroups[k]; localStorage.setItem('xtream_hidden_groups', JSON.stringify(state.hiddenGroups)); render(); }; });
+        $('contentGrid').querySelectorAll('.group-more-btn').forEach((btn) => { btn.onclick = () => { const k = btn.dataset.gk; state.groupLimits[k] = (state.groupLimits[k] || GROUP_PAGE_SIZE) + Number(btn.dataset.step); render(); }; });
       }
 
       $('contentGrid').querySelectorAll('.item').forEach((el) => {
         const idx = Number(el.dataset.idx), it = enriched[idx];
         const activate = () => { if (it.kind === 'series' && !it.url) openSeriesModal(it); else playStream(it.name, it.url, it.kind, it.id, it.thumb, idx); };
-        el.onclick = activate;
-        el.onkeydown = (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); activate(); } };
+        el.onclick = activate; el.onkeydown = (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); activate(); } };
       });
-      $('contentGrid').querySelectorAll('.fav-btn').forEach((btn) => {
-        btn.onclick = (ev) => { ev.stopPropagation(); const it = enriched[Number(btn.dataset.favIdx)]; toggleFav(it.key, it.name, it.url, it.thumb, it.kind, it.id); };
-      });
+      $('contentGrid').querySelectorAll('.fav-btn').forEach((btn) => { btn.onclick = (ev) => { ev.stopPropagation(); const it = enriched[Number(btn.dataset.favIdx)]; toggleFav(it.key, it.name, it.url, it.thumb, it.kind, it.id); }; });
     }
 
     function updateStreamStats() {
       const video = $('video'); if (!video) return;
       const w = video.videoWidth || 0, h = video.videoHeight || 0;
       $('statRes').textContent = (w && h) ? `Çözünürlük: ${w}x${h}` : 'Çözünürlük: -';
-      let bufSec = 0;
-      try { if (video.buffered && video.buffered.length > 0) bufSec = Math.max(0, video.buffered.end(video.buffered.length - 1) - video.currentTime); } catch (_) {}
+      let bufSec = 0; try { if (video.buffered && video.buffered.length > 0) bufSec = Math.max(0, video.buffered.end(video.buffered.length - 1) - video.currentTime); } catch (_) {}
       $('statBuf').textContent = `Tampon: ${bufSec.toFixed(1)}s`;
       if (!reconnectTimer) $('statState').textContent = video.paused ? 'Durum: Duraklatıldı' : (video.readyState < 3 ? 'Durum: Yükleniyor...' : 'Durum: Oynatılıyor');
     }
 
     setInterval(() => {
       const video = $('video'), cur = state.currentStream;
-      if (cur && cur.kind !== 'live' && video.currentTime > 10 && !video.paused) {
-        state.resumeMap[cur.url] = Math.floor(video.currentTime);
-        localStorage.setItem('xtream_resume', JSON.stringify(state.resumeMap));
-      }
+      if (cur && cur.kind !== 'live' && video.currentTime > 10 && !video.paused) { state.resumeMap[cur.url] = Math.floor(video.currentTime); localStorage.setItem('xtream_resume', JSON.stringify(state.resumeMap)); }
       updateStreamStats();
     }, 1500);
 
     const videoEl = $('video');
     videoEl.addEventListener('playing', () => { reconnectAttempts = 0; if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; } $('statState').textContent = 'Durum: Oynatılıyor'; });
-    videoEl.addEventListener('ended', () => {
-      if (!state.autoNext || !state.playlist.length) return;
-      const cur = state.currentStream;
-      if (cur && cur.kind === 'live') return;
-      $('nextBtn').click();
-    });
+    videoEl.addEventListener('ended', () => { if (!state.autoNext || !state.playlist.length) return; const cur = state.currentStream; if (cur && cur.kind === 'live') return; $('nextBtn').click(); });
 
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
-        ['epgModal', 'm3uModal', 'pinModal', 'seriesModal'].forEach((id) => $(id).classList.add('hidden'));
-        if (pinResolver) finishPin(false);
-        return;
-      }
+      if (e.key === 'Escape') { ['epgModal', 'm3uModal', 'pinModal', 'seriesModal'].forEach((id) => $(id).classList.add('hidden')); if (pinResolver) finishPin(false); return; }
       const tag = (document.activeElement && document.activeElement.tagName || '').toLowerCase();
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || $('appView').classList.contains('hidden')) return;
       if (/^[0-9]$/.test(e.key) && state.playlist.length > 0) {
         chBuffer = (chBuffer + e.key).slice(0, 4); const badge = $('chJumpBadge'); badge.textContent = `CH ${chBuffer}`; badge.classList.remove('hidden');
         if (chTimer) clearTimeout(chTimer);
-        chTimer = setTimeout(() => {
-          const targetIdx = Number(chBuffer) - 1; badge.classList.add('hidden'); chBuffer = '';
-          if (targetIdx >= 0 && targetIdx < state.playlist.length) { const it = state.playlist[targetIdx]; playStream(it.name, it.url, it.kind, it.id, it.thumb, targetIdx); }
-        }, 1200); return;
+        chTimer = setTimeout(() => { const targetIdx = Number(chBuffer) - 1; badge.classList.add('hidden'); chBuffer = ''; if (targetIdx >= 0 && targetIdx < state.playlist.length) { const it = state.playlist[targetIdx]; playStream(it.name, it.url, it.kind, it.id, it.thumb, targetIdx); } }, 1200); return;
       }
       if (e.key === 'ChannelUp' || e.key === 'PageUp') $('nextBtn').click();
       if (e.key === 'ChannelDown' || e.key === 'PageDown') $('prevBtn').click();
@@ -831,52 +728,26 @@
     $('swatches').querySelectorAll('.swatch').forEach((s) => { s.onclick = () => document.documentElement.style.setProperty('--accent', s.dataset.c); });
 
     renderProfiles();
-    if (state.profiles[0]) { const p = state.profiles[0]; $('profileName').value = p.name || ''; $('serverUrl').value = p.server || ''; $('username').value = p.user || ''; $('password').value = p.pass || ''; $('streamFormat').value = p.format || 'm3u8'; }
+    if (state.profiles[0] && state.profiles[0].type !== 'm3u') { const p = state.profiles[0]; $('profileName').value = p.name || ''; $('serverUrl').value = p.server || ''; $('username').value = p.user || ''; $('password').value = p.pass || ''; $('streamFormat').value = p.format || 'm3u8'; }
     if (state.pin) $('pinInput').value = state.pin;
 
     $('loginBtn').onclick = loginXtream;
-    $('m3uQuickBtn').onclick = () => { $('m3uError').classList.add('hidden'); $('m3uModal').classList.remove('hidden'); setTimeout(() => $('m3uUrlInput').focus(), 50); };
+    $('m3uQuickBtn').onclick = () => { $('m3uError').classList.add('hidden'); $('m3uModal').classList.remove('hidden'); setTimeout(() => $('m3uProfileInput').focus(), 50); };
     $('m3uCancelBtn').onclick = () => $('m3uModal').classList.add('hidden');
-    $('m3uConfirmBtn').onclick = () => loadM3UUrl($('m3uUrlInput').value);
+    $('m3uConfirmBtn').onclick = () => loadM3UUrl($('m3uUrlInput').value, $('m3uProfileInput').value);
     $('demoBtn').onclick = loadDemoData;
     $('closeModalBtn').onclick = () => $('seriesModal').classList.add('hidden');
-    $('epgBtn').onclick = openEpgModal;
-    $('epgLine').onclick = openEpgModal;
-    $('closeEpgBtn').onclick = () => $('epgModal').classList.add('hidden');
+    $('epgBtn').onclick = openEpgModal; $('epgLine').onclick = openEpgModal; $('closeEpgBtn').onclick = () => $('epgModal').classList.add('hidden');
     $('pinCancelBtn').onclick = () => finishPin(false);
-    $('pinConfirmBtn').onclick = () => {
-      if ($('pinVerifyInput').value.trim() === state.pin) finishPin(true);
-      else { $('pinError').textContent = 'PIN hatalı.'; $('pinError').classList.remove('hidden'); }
-    };
+    $('pinConfirmBtn').onclick = () => { if ($('pinVerifyInput').value.trim() === state.pin) finishPin(true); else { $('pinError').textContent = 'PIN hatalı.'; $('pinError').classList.remove('hidden'); } };
     $('clearHistoryBtn').onclick = () => { state.history = []; localStorage.removeItem('xtream_history'); render(); showToast('Geçmiş temizlendi'); };
-    $('savePinBtn').onclick = () => {
-      const val = $('pinInput').value.trim();
-      if (val && !/^\d{4}$/.test(val)) { showToast('PIN 4 haneli rakam olmalı'); return; }
-      state.pin = val; localStorage.setItem('xtream_pin', val); showToast(val ? 'PIN kaydedildi' : 'PIN kaldırıldı');
-    };
+    $('savePinBtn').onclick = () => { const val = $('pinInput').value.trim(); if (val && !/^\d{4}$/.test(val)) { showToast('PIN 4 haneli rakam olmalı'); return; } state.pin = val; localStorage.setItem('xtream_pin', val); showToast(val ? 'PIN kaydedildi' : 'PIN kaldırıldı'); };
     $('groupSortSelect').onchange = (e) => { state.groupSort = e.target.value; render(); };
-    $('collapseAllBtn').onclick = () => {
-      state.playlist.forEach((it) => { state.collapsedGroups[`${state.tab}_${it.catId}`] = true; });
-      localStorage.setItem('xtream_collapsed', JSON.stringify(state.collapsedGroups)); render();
-    };
-    $('expandAllBtn').onclick = () => {
-      state.playlist.forEach((it) => { state.collapsedGroups[`${state.tab}_${it.catId}`] = false; });
-      localStorage.setItem('xtream_collapsed', JSON.stringify(state.collapsedGroups)); render();
-    };
-    $('showHiddenBtn').onclick = async () => {
-      if (!state.showHiddenGroups && !(await requestPin())) return;
-      state.showHiddenGroups = !state.showHiddenGroups; render();
-    };
-    $('externalBtn').onclick = () => {
-      const cur = state.currentStream || state.lastStream;
-      if (!cur?.url) { showToast('Önce yayın seçin'); return; }
-      if (window.AndroidBridge?.openExternalPlayer) window.AndroidBridge.openExternalPlayer(cur.url, cur.title || 'Xtream Pro');
-      else window.open(cur.url, '_blank');
-    };
-    $('copyUrlBtn').onclick = () => {
-      const url = state.currentStream?.url || state.lastStream?.url; if (!url) return;
-      navigator.clipboard?.writeText(url).then(() => showToast('Akış URL kopyalandı')).catch(() => showToast('Kopyalanamadı'));
-    };
+    $('collapseAllBtn').onclick = () => { state.playlist.forEach((it) => { state.collapsedGroups[`${state.tab}_${it.catId}`] = true; }); localStorage.setItem('xtream_collapsed', JSON.stringify(state.collapsedGroups)); render(); };
+    $('expandAllBtn').onclick = () => { state.playlist.forEach((it) => { state.collapsedGroups[`${state.tab}_${it.catId}`] = false; }); localStorage.setItem('xtream_collapsed', JSON.stringify(state.collapsedGroups)); render(); };
+    $('showHiddenBtn').onclick = async () => { if (!state.showHiddenGroups && !(await requestPin())) return; state.showHiddenGroups = !state.showHiddenGroups; render(); };
+    $('externalBtn').onclick = () => { const cur = state.currentStream || state.lastStream; if (!cur?.url) { showToast('Önce yayın seçin'); return; } if (window.AndroidBridge?.openExternalPlayer) window.AndroidBridge.openExternalPlayer(cur.url, cur.title || 'Xtream Pro'); else window.open(cur.url, '_blank'); };
+    $('copyUrlBtn').onclick = () => { const url = state.currentStream?.url || state.lastStream?.url; if (!url) return; navigator.clipboard?.writeText(url).then(() => showToast('Akış URL kopyalandı')).catch(() => showToast('Kopyalanamadı')); };
     $('exportBtn').onclick = () => { $('backupBox').value = JSON.stringify({ profiles: state.profiles, favs: state.favs, history: state.history, hiddenGroups: state.hiddenGroups }, null, 2); showToast('JSON hazırlandı'); };
     $('importBtn').onclick = () => {
       try {
@@ -891,30 +762,14 @@
     $('prevBtn').onclick = () => { if (!state.playlist.length) return; const i = (state.currentIndex - 1 + state.playlist.length) % state.playlist.length; const it = state.playlist[i]; playStream(it.name, it.url, it.kind, it.id, it.thumb, i); };
     $('nextBtn').onclick = () => { if (!state.playlist.length) return; const i = (state.currentIndex + 1) % state.playlist.length; const it = state.playlist[i]; playStream(it.name, it.url, it.kind, it.id, it.thumb, i); };
     $('retryBtn').onclick = () => { const c = state.currentStream || state.lastStream; if (!c?.url) return; playStream(c.title, c.url, c.kind, c.id, c.thumb, state.currentIndex); };
-    $('fitBtn').onclick = () => {
-      const video = $('video'); state.fitMode = (state.fitMode + 1) % 3; video.classList.remove('fit-cover', 'fit-fill');
-      if (state.fitMode === 1) { video.classList.add('fit-cover'); $('fitBtn').textContent = 'Oran: Kırp'; }
-      else if (state.fitMode === 2) { video.classList.add('fit-fill'); $('fitBtn').textContent = 'Oran: Doldur'; }
-      else { $('fitBtn').textContent = 'Oran: Sığdır'; }
-    };
-    $('autoNextBtn').onclick = () => {
-      state.autoNext = !state.autoNext;
-      $('autoNextBtn').textContent = state.autoNext ? 'Oto-Geçiş: Açık' : 'Oto-Geçiş: Kapalı';
-      showToast(state.autoNext ? 'Otomatik geçiş açık' : 'Otomatik geçiş kapalı');
-    };
-    $('sleepBtn').onclick = () => {
-      const steps = [0, 15, 30, 60]; state.sleepMinutes = steps[(steps.indexOf(state.sleepMinutes) + 1) % steps.length];
-      if (state.sleepTimer) { clearTimeout(state.sleepTimer); state.sleepTimer = null; }
-      if (state.sleepMinutes > 0) { $('sleepBtn').textContent = `Uyku: ${state.sleepMinutes}dk`; state.sleepTimer = setTimeout(() => { $('video').pause(); $('sleepBtn').textContent = 'Uyku: Kapalı'; state.sleepMinutes = 0; }, state.sleepMinutes * 60000); }
-      else $('sleepBtn').textContent = 'Uyku: Kapalı';
-    };
+    $('fitBtn').onclick = () => { const video = $('video'); state.fitMode = (state.fitMode + 1) % 3; video.classList.remove('fit-cover', 'fit-fill'); if (state.fitMode === 1) { video.classList.add('fit-cover'); $('fitBtn').textContent = 'Oran: Kırp'; } else if (state.fitMode === 2) { video.classList.add('fit-fill'); $('fitBtn').textContent = 'Oran: Doldur'; } else { $('fitBtn').textContent = 'Oran: Sığdır'; } };
+    $('autoNextBtn').onclick = () => { state.autoNext = !state.autoNext; $('autoNextBtn').textContent = state.autoNext ? 'Oto-Geçiş: Açık' : 'Oto-Geçiş: Kapalı'; showToast(state.autoNext ? 'Otomatik geçiş açık' : 'Otomatik geçiş kapalı'); };
+    $('sleepBtn').onclick = () => { const steps = [0, 15, 30, 60]; state.sleepMinutes = steps[(steps.indexOf(state.sleepMinutes) + 1) % steps.length]; if (state.sleepTimer) { clearTimeout(state.sleepTimer); state.sleepTimer = null; } if (state.sleepMinutes > 0) { $('sleepBtn').textContent = `Uyku: ${state.sleepMinutes}dk`; state.sleepTimer = setTimeout(() => { $('video').pause(); $('sleepBtn').textContent = 'Uyku: Kapalı'; state.sleepMinutes = 0; }, state.sleepMinutes * 60000); } else $('sleepBtn').textContent = 'Uyku: Kapalı'; };
     $('rotateBtn').onclick = () => { state.landscape = !state.landscape; if (window.AndroidBridge?.setLandscape) window.AndroidBridge.setLandscape(state.landscape); };
     $('pipBtn').onclick = () => { if (window.AndroidBridge?.enterPip) window.AndroidBridge.enterPip(); };
     $('searchInput').oninput = (e) => { state.search = e.target.value.trim().toLowerCase(); render(); };
     $('logoutBtn').onclick = () => { $('appView').classList.add('hidden'); $('loginView').classList.remove('hidden'); };
-    document.querySelectorAll('.tab').forEach((t) => {
-      t.onclick = () => { document.querySelectorAll('.tab').forEach((x) => x.classList.remove('active')); t.classList.add('active'); state.tab = t.dataset.tab; state.category = 'ALL'; state.showHiddenGroups = false; render(); };
-    });
+    document.querySelectorAll('.tab').forEach((t) => { t.onclick = () => { document.querySelectorAll('.tab').forEach((x) => x.classList.remove('active')); t.classList.add('active'); state.tab = t.dataset.tab; state.category = 'ALL'; state.showHiddenGroups = false; render(); }; });
   </script>
 </body>
 </html>
