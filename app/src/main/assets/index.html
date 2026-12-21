@@ -75,7 +75,7 @@
     }
     .now-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
     .now-actions { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
-    .epg-line { font-size: 11px; color: var(--accent-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .epg-line { font-size: 11px; color: var(--accent-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
     .stream-stats {
       font-size: 11px; color: var(--muted); display: flex; gap: 10px; flex-wrap: wrap; align-items: center;
     }
@@ -126,13 +126,15 @@
       display: grid; place-items: center; padding: 16px;
     }
     .modal-box {
-      width: 100%; max-width: 520px; max-height: 80vh; overflow: auto;
+      width: 100%; max-width: 540px; max-height: 82vh; overflow: auto;
       background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 16px;
     }
-    .ep-row {
-      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    .ep-row, .epg-row {
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;
       padding: 9px 10px; border-radius: 10px; background: var(--surface-2); margin-bottom: 7px; font-size: 12px;
     }
+    .epg-time { color: var(--accent-2); white-space: nowrap; font-weight: 600; font-size: 11px; }
+    .epg-desc { color: var(--muted); font-size: 11px; margin-top: 3px; }
     .colors { display: flex; gap: 10px; margin-top: 8px; }
     .swatch { width: 28px; height: 28px; border-radius: 50%; border: 2px solid #fff; cursor: pointer; }
     .item:focus, .tab:focus, .cat:focus, .btn:focus, .chip:focus, .fav-btn:focus {
@@ -155,7 +157,7 @@
   <div id="loginView" class="login-wrap">
     <div class="card">
       <h1>Xtream Pro IPTV Player</h1>
-      <p class="sub">Grup Görünümü • Dış Oynatıcı • PIN Kilidi • EPG</p>
+      <p class="sub">Grup Görünümü • Günlük EPG • Dış Oynatıcı • PIN Kilidi</p>
       <div id="profileList" class="profiles"></div>
       <label>Profil Adı (Opsiyonel)</label>
       <input id="profileName" type="text" placeholder="Ev Hesabı" />
@@ -196,6 +198,7 @@
         <button id="prevBtn" class="btn sm secondary">◀ Önceki</button>
         <button id="nextBtn" class="btn sm secondary">Sonraki ▶</button>
         <button id="retryBtn" class="btn sm secondary">Yenile</button>
+        <button id="epgBtn" class="btn sm secondary">EPG</button>
         <button id="externalBtn" class="btn sm secondary">Dış Oynatıcı</button>
         <button id="copyUrlBtn" class="btn sm secondary">URL Kopyala</button>
         <button id="fitBtn" class="btn sm secondary">Oran: Sığdır</button>
@@ -204,7 +207,7 @@
         <button id="rotateBtn" class="btn sm secondary">Döndür</button>
         <button id="pipBtn" class="btn sm secondary">PiP</button>
       </div>
-      <div id="epgLine" class="epg-line">EPG: Yayın bilgisi bekleniyor</div>
+      <div id="epgLine" class="epg-line" title="Program akışı için tıklayın">EPG: Yayın bilgisi bekleniyor</div>
       <div id="streamStats" class="stream-stats">
         <span id="statRes">Çözünürlük: -</span>
         <span id="statBuf">Tampon: -</span>
@@ -267,6 +270,28 @@
     </div>
   </div>
 
+  <div id="epgModal" class="modal hidden">
+    <div class="modal-box">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <strong id="epgModalTitle">Yayın Akışı (EPG)</strong>
+        <button id="closeEpgBtn" class="btn sm secondary">Kapat</button>
+      </div>
+      <div id="epgList"></div>
+    </div>
+  </div>
+
+  <div id="m3uModal" class="modal hidden">
+    <div class="modal-box" style="max-width:420px;">
+      <strong style="display:block;margin-bottom:8px;">M3U / M3U8 Playlist URL</strong>
+      <input id="m3uUrlInput" type="url" placeholder="http://ornek.com/playlist.m3u8" />
+      <div id="m3uError" class="err hidden"></div>
+      <div style="display:flex;gap:8px;margin-top:12px;">
+        <button id="m3uCancelBtn" class="btn secondary" style="margin:0;">İptal</button>
+        <button id="m3uConfirmBtn" class="btn" style="margin:0;">Yükle</button>
+      </div>
+    </div>
+  </div>
+
   <div id="pinModal" class="modal hidden">
     <div class="modal-box" style="max-width:340px;">
       <strong style="display:block;margin-bottom:8px;">Ebeveyn Kilidi PIN</strong>
@@ -293,6 +318,7 @@
       hiddenGroups: JSON.parse(localStorage.getItem('xtream_hidden_groups') || '{}'),
       groupLimits: {},
       pin: localStorage.getItem('xtream_pin') || '',
+      lastStream: JSON.parse(localStorage.getItem('xtream_last_stream') || 'null'),
       playlist: [], currentIndex: -1, currentStream: null,
       profiles: JSON.parse(localStorage.getItem('xtream_profiles') || '[]'),
       favs: JSON.parse(localStorage.getItem('xtream_favs') || '[]'),
@@ -415,15 +441,16 @@
       return { cats: Array.from(catSet).map((c) => ({ category_id: c, category_name: c })), items };
     }
 
-    async function loadM3UFromPrompt() {
-      const errEl = $('loginError'); errEl.classList.add('hidden');
-      const url = prompt('M3U / M3U8 playlist URL girin:');
-      if (!url) return;
+    async function loadM3UUrl(url) {
+      const errEl = $('m3uError'); errEl.classList.add('hidden');
+      const clean = normalizeServer(url);
+      if (!clean) { errEl.textContent = 'Geçerli bir URL girin.'; errEl.classList.remove('hidden'); return; }
       try {
-        const parsed = parseM3U(await fetchText(url.trim()));
+        const parsed = parseM3U(await fetchText(clean));
         if (!parsed.items.length) throw new Error('M3U içinde oynatılabilir kanal bulunamadı.');
         state.mode = 'm3u'; state.liveCats = parsed.cats; state.liveStreams = parsed.items;
         state.vodCats = []; state.vodStreams = []; state.seriesCats = []; state.seriesList = [];
+        $('m3uModal').classList.add('hidden');
         $('accountBadge').textContent = 'M3U'; $('accountInfo').textContent = `M3U yüklendi • ${parsed.items.length} kanal`;
         enterApp();
       } catch (e) { errEl.textContent = e.message || 'M3U yüklenemedi.'; errEl.classList.remove('hidden'); }
@@ -485,26 +512,74 @@
       } catch (e) { errEl.textContent = e.message || 'Bağlantı hatası'; errEl.classList.remove('hidden'); }
     }
 
-    function enterApp() { $('loginView').classList.add('hidden'); $('appView').classList.remove('hidden'); state.category = 'ALL'; state.groupLimits = {}; render(); }
+    function enterApp() {
+      $('loginView').classList.add('hidden'); $('appView').classList.remove('hidden');
+      state.category = 'ALL'; state.groupLimits = {}; render();
+      if (state.lastStream?.url && !state.currentStream) {
+        $('nowTitle').textContent = `Son: ${state.lastStream.title}`;
+      }
+    }
+
     function pushHistory(item) { state.history = [item, ...state.history.filter((x) => x.url !== item.url)].slice(0, 40); localStorage.setItem('xtream_history', JSON.stringify(state.history)); }
+
+    async function fetchEpgListings(streamId) {
+      if (state.mode !== 'xtream' || !streamId) return [];
+      const { server, user, pass } = state.creds;
+      const data = await apiGet(`${server}/player_api.php?username=${encodeURIComponent(user)}&password=${encodeURIComponent(pass)}&action=get_short_epg&stream_id=${encodeURIComponent(streamId)}`);
+      return Array.isArray(data?.epg_listings) ? data.epg_listings : [];
+    }
 
     async function loadEpg(streamId) {
       if (state.mode !== 'xtream' || !streamId) { $('epgLine').textContent = 'EPG: Canlı / VOD yayını'; return; }
       try {
-        const { server, user, pass } = state.creds;
-        const data = await apiGet(`${server}/player_api.php?username=${encodeURIComponent(user)}&password=${encodeURIComponent(pass)}&action=get_short_epg&stream_id=${encodeURIComponent(streamId)}`);
-        const first = data?.epg_listings?.[0];
+        const listings = await fetchEpgListings(streamId);
+        const first = listings[0];
         if (first) {
-          const next = data.epg_listings[1] ? ` → Sonraki: ${decodeBase64Utf8(data.epg_listings[1].title || '')}` : '';
+          const next = listings[1] ? ` → Sonraki: ${decodeBase64Utf8(listings[1].title || '')}` : '';
           $('epgLine').textContent = `EPG: ${decodeBase64Utf8(first.title || '')}${next}`;
         } else $('epgLine').textContent = 'EPG: Şu an kayıtlı program yok';
       } catch (_) { $('epgLine').textContent = 'EPG: Alınamadı'; }
+    }
+
+    async function openEpgModal() {
+      const cur = state.currentStream;
+      $('epgModalTitle').textContent = cur ? `EPG — ${cur.title}` : 'Yayın Akışı (EPG)';
+      $('epgList').innerHTML = '<p class="sub">Yayın akışı yükleniyor...</p>';
+      $('epgModal').classList.remove('hidden');
+      if (state.mode === 'demo') {
+        $('epgList').innerHTML = [
+          { start: '20:00', title: 'Ana Haber Bülteni', desc: 'Günün öne çıkan gelişmeleri ve canlı bağlantılar.' },
+          { start: '21:00', title: 'Haftanın Dosyası', desc: 'Özel röportajlar ve analiz.' },
+          { start: '22:30', title: 'Gece Bülteni', desc: 'Spor ve kültür sanat özetleri.' }
+        ].map((r) => `<div class="epg-row"><div><strong>${r.title}</strong><div class="epg-desc">${r.desc}</div></div><span class="epg-time">${r.start}</span></div>`).join('');
+        return;
+      }
+      if (state.mode !== 'xtream' || !cur?.id || String(cur.id).startsWith('m3u_')) {
+        $('epgList').innerHTML = '<p class="sub">Bu kaynak için EPG akışı bulunmuyor.</p>';
+        return;
+      }
+      try {
+        const listings = await fetchEpgListings(cur.id);
+        if (!listings.length) { $('epgList').innerHTML = '<p class="sub">Kayıtlı program akışı yok.</p>'; return; }
+        $('epgList').innerHTML = listings.map((ep) => {
+          const title = decodeBase64Utf8(ep.title || 'Program');
+          const desc = decodeBase64Utf8(ep.description || '');
+          const time = ep.start || ep.stop || '';
+          return `<div class="epg-row"><div><strong>${title}</strong>${desc ? `<div class="epg-desc">${desc}</div>` : ''}</div><span class="epg-time">${time}</span></div>`;
+        }).join('');
+      } catch (e) {
+        $('epgList').innerHTML = `<p class="sub">EPG alınamadı: ${e.message}</p>`;
+      }
     }
 
     function playStream(title, url, kind = 'live', id = '', thumb = '', index = -1, isRetry = false) {
       if (!url) return;
       if (!isRetry) { reconnectAttempts = 0; if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; } }
       state.currentStream = { title, url, kind, id, thumb };
+      if (kind === 'live') {
+        state.lastStream = state.currentStream;
+        localStorage.setItem('xtream_last_stream', JSON.stringify(state.lastStream));
+      }
       if (index >= 0) state.currentIndex = index;
       $('nowTitle').textContent = title;
       pushHistory({ title, url, kind, id, thumb, at: Date.now() });
@@ -732,6 +807,11 @@
     });
 
     document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        ['epgModal', 'm3uModal', 'pinModal', 'seriesModal'].forEach((id) => $(id).classList.add('hidden'));
+        if (pinResolver) finishPin(false);
+        return;
+      }
       const tag = (document.activeElement && document.activeElement.tagName || '').toLowerCase();
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || $('appView').classList.contains('hidden')) return;
       if (/^[0-9]$/.test(e.key) && state.playlist.length > 0) {
@@ -754,8 +834,15 @@
     if (state.profiles[0]) { const p = state.profiles[0]; $('profileName').value = p.name || ''; $('serverUrl').value = p.server || ''; $('username').value = p.user || ''; $('password').value = p.pass || ''; $('streamFormat').value = p.format || 'm3u8'; }
     if (state.pin) $('pinInput').value = state.pin;
 
-    $('loginBtn').onclick = loginXtream; $('m3uQuickBtn').onclick = loadM3UFromPrompt; $('demoBtn').onclick = loadDemoData;
+    $('loginBtn').onclick = loginXtream;
+    $('m3uQuickBtn').onclick = () => { $('m3uError').classList.add('hidden'); $('m3uModal').classList.remove('hidden'); setTimeout(() => $('m3uUrlInput').focus(), 50); };
+    $('m3uCancelBtn').onclick = () => $('m3uModal').classList.add('hidden');
+    $('m3uConfirmBtn').onclick = () => loadM3UUrl($('m3uUrlInput').value);
+    $('demoBtn').onclick = loadDemoData;
     $('closeModalBtn').onclick = () => $('seriesModal').classList.add('hidden');
+    $('epgBtn').onclick = openEpgModal;
+    $('epgLine').onclick = openEpgModal;
+    $('closeEpgBtn').onclick = () => $('epgModal').classList.add('hidden');
     $('pinCancelBtn').onclick = () => finishPin(false);
     $('pinConfirmBtn').onclick = () => {
       if ($('pinVerifyInput').value.trim() === state.pin) finishPin(true);
@@ -781,14 +868,14 @@
       state.showHiddenGroups = !state.showHiddenGroups; render();
     };
     $('externalBtn').onclick = () => {
-      const cur = state.currentStream;
+      const cur = state.currentStream || state.lastStream;
       if (!cur?.url) { showToast('Önce yayın seçin'); return; }
       if (window.AndroidBridge?.openExternalPlayer) window.AndroidBridge.openExternalPlayer(cur.url, cur.title || 'Xtream Pro');
       else window.open(cur.url, '_blank');
     };
     $('copyUrlBtn').onclick = () => {
-      const url = state.currentStream?.url; if (!url) return;
-      navigator.clipboard?.writeText(url).then(() => showToast('Akış URL kopyalandı')).catch(() => prompt('Akış URL:', url));
+      const url = state.currentStream?.url || state.lastStream?.url; if (!url) return;
+      navigator.clipboard?.writeText(url).then(() => showToast('Akış URL kopyalandı')).catch(() => showToast('Kopyalanamadı'));
     };
     $('exportBtn').onclick = () => { $('backupBox').value = JSON.stringify({ profiles: state.profiles, favs: state.favs, history: state.history, hiddenGroups: state.hiddenGroups }, null, 2); showToast('JSON hazırlandı'); };
     $('importBtn').onclick = () => {
@@ -803,7 +890,7 @@
     };
     $('prevBtn').onclick = () => { if (!state.playlist.length) return; const i = (state.currentIndex - 1 + state.playlist.length) % state.playlist.length; const it = state.playlist[i]; playStream(it.name, it.url, it.kind, it.id, it.thumb, i); };
     $('nextBtn').onclick = () => { if (!state.playlist.length) return; const i = (state.currentIndex + 1) % state.playlist.length; const it = state.playlist[i]; playStream(it.name, it.url, it.kind, it.id, it.thumb, i); };
-    $('retryBtn').onclick = () => { if (!state.currentStream) return; const c = state.currentStream; playStream(c.title, c.url, c.kind, c.id, c.thumb, state.currentIndex); };
+    $('retryBtn').onclick = () => { const c = state.currentStream || state.lastStream; if (!c?.url) return; playStream(c.title, c.url, c.kind, c.id, c.thumb, state.currentIndex); };
     $('fitBtn').onclick = () => {
       const video = $('video'); state.fitMode = (state.fitMode + 1) % 3; video.classList.remove('fit-cover', 'fit-fill');
       if (state.fitMode === 1) { video.classList.add('fit-cover'); $('fitBtn').textContent = 'Oran: Kırp'; }
