@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -783,6 +784,8 @@ class MainActivity : ComponentActivity() {
                 val updatedRecent = (listOf(url) + recentUrls.filterNot { it == url }).take(40)
                 recentUrls = updatedRecent
                 prefs.edit().putString("recent_urls", updatedRecent.joinToString("\n")).apply()
+                exoPlayer.stop()
+                exoPlayer.clearMediaItems()
                 exoPlayer.setMediaItem(MediaItem.fromUri(resolvedUrl))
                 exoPlayer.prepare()
                 exoPlayer.playWhenReady = true
@@ -973,11 +976,19 @@ class MainActivity : ComponentActivity() {
                         val quickChannels = remember(visibleItems, sectionItems) {
                             if (visibleItems.isNotEmpty()) visibleItems else sectionItems
                         }
+                        val listState = rememberLazyListState()
 
                         LaunchedEffect(showOverlay, overlayTick) {
                             if (showOverlay) {
-                                delay(5000)
+                                delay(6000)
                                 showOverlay = false
+                            }
+                        }
+
+                        LaunchedEffect(activeItem?.url, showBottomChannels) {
+                            val idx = quickChannels.indexOfFirst { it.url == activeItem?.url }
+                            if (idx >= 0 && showBottomChannels) {
+                                runCatching { listState.animateScrollToItem(idx) }
                             }
                         }
 
@@ -986,10 +997,6 @@ class MainActivity : ComponentActivity() {
                                 .fillMaxSize()
                                 .background(Color.Black)
                                 .focusable()
-                                .clickable {
-                                    showOverlay = !showOverlay
-                                    if (showOverlay) overlayTick++
-                                }
                                 .onPreviewKeyEvent { ev ->
                                     if (ev.type == KeyEventType.KeyUp) {
                                         when (ev.key) {
@@ -1021,6 +1028,18 @@ class MainActivity : ComponentActivity() {
                                 modifier = Modifier.fillMaxSize()
                             )
 
+                            // Sadece üst-orta boş alana dokununca overlay aç/kapa (kanal şeridine dokunmayı yutmaz)
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .fillMaxWidth()
+                                    .fillMaxHeight(0.45f)
+                                    .clickable {
+                                        showOverlay = !showOverlay
+                                        if (showOverlay) overlayTick++
+                                    }
+                            )
+
                             if (showOverlay) {
                                 Row(
                                     modifier = Modifier
@@ -1028,7 +1047,7 @@ class MainActivity : ComponentActivity() {
                                         .fillMaxWidth()
                                         .background(
                                             Brush.verticalGradient(
-                                                listOf(Color.Black.copy(alpha = 0.78f), Color.Transparent)
+                                                listOf(Color.Black.copy(alpha = 0.82f), Color.Transparent)
                                             )
                                         )
                                         .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -1067,7 +1086,7 @@ class MainActivity : ComponentActivity() {
                                                 .tvFocusHighlight(
                                                     isFocused = listBtnFocused,
                                                     isActive = showBottomChannels,
-                                                    idleBg = cardDark.copy(alpha = 0.85f)
+                                                    idleBg = cardDark.copy(alpha = 0.9f)
                                                 )
                                                 .clickable {
                                                     showBottomChannels = !showBottomChannels
@@ -1083,7 +1102,7 @@ class MainActivity : ComponentActivity() {
                                             modifier = Modifier
                                                 .onFocusChanged { exitFocused = it.isFocused }
                                                 .focusable()
-                                                .tvFocusHighlight(isFocused = exitFocused, idleBg = cardDark.copy(alpha = 0.85f))
+                                                .tvFocusHighlight(isFocused = exitFocused, idleBg = cardDark.copy(alpha = 0.9f))
                                                 .clickable { isFullscreen = false }
                                                 .padding(horizontal = 12.dp, vertical = 8.dp)
                                         ) {
@@ -1097,38 +1116,39 @@ class MainActivity : ComponentActivity() {
                                         modifier = Modifier
                                             .align(Alignment.BottomCenter)
                                             .fillMaxWidth()
-                                            .padding(bottom = 68.dp)
+                                            .padding(bottom = 64.dp)
                                             .background(
                                                 Brush.verticalGradient(
-                                                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.88f))
+                                                    listOf(Color.Black.copy(alpha = 0.35f), Color.Black.copy(alpha = 0.94f))
                                                 )
                                             )
-                                            .padding(top = 10.dp, bottom = 6.dp)
+                                            .padding(top = 8.dp, bottom = 6.dp)
                                     ) {
                                         Text(
-                                            text = "$selectedCategory • ${quickChannels.size} kanal",
+                                            text = "$selectedCategory • ${quickChannels.size} kanal (tıkla değiştir)",
                                             color = focusCyan,
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Bold,
                                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
                                         )
                                         LazyRow(
+                                            state = listState,
                                             contentPadding = PaddingValues(horizontal = 12.dp),
                                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            itemsIndexed(quickChannels) { index, ch ->
+                                            itemsIndexed(quickChannels, key = { idx, ch -> "${idx}_${ch.url}" }) { index, ch ->
                                                 var chFocused by remember { mutableStateOf(false) }
-                                                val isCurrent = ch.url == activeItem?.url
+                                                val isCurrent = ch.url == activeItem?.url && ch.name == activeItem?.name
                                                 Row(
                                                     modifier = Modifier
-                                                        .widthIn(min = 140.dp, max = 220.dp)
+                                                        .widthIn(min = 145.dp, max = 230.dp)
                                                         .onFocusChanged { chFocused = it.isFocused }
                                                         .focusable()
                                                         .tvFocusHighlight(
                                                             isFocused = chFocused,
                                                             isActive = isCurrent,
-                                                            idleBg = Color(0xFF172554).copy(alpha = 0.92f),
-                                                            idleBorder = Color.White.copy(alpha = 0.2f),
+                                                            idleBg = Color(0xFF172554).copy(alpha = 0.96f),
+                                                            idleBorder = Color.White.copy(alpha = 0.25f),
                                                             cornerRadius = 8
                                                         )
                                                         .clickable {
@@ -1549,12 +1569,7 @@ class MainActivity : ComponentActivity() {
                                                 .clickable { showCreateListDialog = true },
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            Text(
-                                                text = "Yeni liste oluştur",
-                                                color = Color(0xFF090D16),
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 15.sp
-                                            )
+                                            Text("Yeni liste oluştur", color = Color(0xFF090D16), fontWeight = FontWeight.Bold, fontSize = 15.sp)
                                         }
 
                                         var settingsFocused by remember { mutableStateOf(false) }
@@ -1574,12 +1589,7 @@ class MainActivity : ComponentActivity() {
                                                 .clickable { currentScreen = AppScreen.SETTINGS },
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            Text(
-                                                text = "Ayarlar",
-                                                color = Color.White,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 15.sp
-                                            )
+                                            Text("Ayarlar", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                                         }
                                     }
                                 }
