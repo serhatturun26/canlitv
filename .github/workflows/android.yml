@@ -19,11 +19,17 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Gradle izinlerini ver
-        run: chmod +x gradlew
+      - name: Gradle kur
+        uses: gradle/actions/setup-gradle@v4
 
       - name: Debug APK derle
-        run: ./gradlew assembleDebug --no-daemon
+        run: |
+          if [ -f "./gradlew" ]; then
+            chmod +x gradlew
+            ./gradlew assembleDebug --no-daemon
+          else
+            gradle assembleDebug --no-daemon
+          fi
 
       - name: APK dosyasını yükle
         uses: actions/upload-artifact@v4
