@@ -341,41 +341,42 @@ private fun Modifier.tvFocusHighlight(
 }
 
 @Composable
-private fun TvWelcomeLogo(modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier.size(width = 160.dp, height = 112.dp)) {
-        val frameW = size.width * 0.86f
-        val frameH = size.height * 0.72f
-        val frameX = (size.width - frameW) / 2f
-        val frameY = 4f
-
-        drawRoundRect(
-            color = Color(0xFFCBD5E1),
-            topLeft = Offset(frameX, frameY),
-            size = Size(frameW, frameH),
-            cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx()),
-            style = Stroke(width = 5.dp.toPx())
-        )
-
-        val standW = frameW * 0.44f
-        drawLine(
-            color = Color(0xFFCBD5E1),
-            start = Offset((size.width - standW) / 2f, frameY + frameH + 10.dp.toPx()),
-            end = Offset((size.width + standW) / 2f, frameY + frameH + 10.dp.toPx()),
-            strokeWidth = 5.dp.toPx()
-        )
-
-        val cx = frameX + frameW / 2f
-        val cy = frameY + frameH / 2f
-        val r = frameH * 0.34f
-        drawCircle(color = Color(0xFFE2E8F0), radius = r, center = Offset(cx, cy))
-
-        val tri = Path().apply {
-            moveTo(cx - r * 0.25f, cy - r * 0.45f)
-            lineTo(cx + r * 0.58f, cy)
-            lineTo(cx - r * 0.25f, cy + r * 0.45f)
-            close()
+private fun AfxBadgeLogo(modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Canvas(modifier = Modifier.size(64.dp)) {
+            val c = Offset(size.width / 2f, size.height / 2f)
+            drawCircle(
+                brush = Brush.sweepGradient(
+                    listOf(Color(0xFF38BDF8), Color(0xFFA855F7), Color(0xFFEC4899), Color(0xFF38BDF8))
+                ),
+                radius = size.minDimension * 0.46f,
+                center = c,
+                style = Stroke(width = 4.dp.toPx())
+            )
+            drawCircle(
+                color = Color(0xFF141124),
+                radius = size.minDimension * 0.38f,
+                center = c
+            )
         }
-        drawPath(tri, color = Color(0xFF090D16))
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = "AFX",
+            color = Color(0xFF7DD3FC),
+            fontSize = 14.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 2.sp
+        )
+        Text(
+            text = "IPTV PLAYER",
+            color = Color.White,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.4.sp
+        )
     }
 }
 
@@ -517,6 +518,8 @@ class MainActivity : ComponentActivity() {
             val seriesBg = Color(0xFF1B1C20)
             val seriesSurface = Color(0xFF25272C)
             val seriesYellow = Color(0xFFFACC15)
+            val afxPurple = Color(0xFF5623A8)
+            val afxPurpleBright = Color(0xFF7C3AED)
 
             val darkColors = darkColorScheme(
                 primary = accentBlue,
@@ -948,6 +951,16 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            fun reloadSavedPortal(forceOpenPlayer: Boolean = false) {
+                when {
+                    user.isNotBlank() && pass.isNotBlank() && host.isNotBlank() ->
+                        applyPayload("xtream|$host|$user|$pass", forceOpenPlayer = forceOpenPlayer)
+                    m3uInput.isNotBlank() ->
+                        applyPayload(m3uInput, forceOpenPlayer = forceOpenPlayer)
+                    else -> showCreateListDialog = true
+                }
+            }
+
             DisposableEffect(Unit) {
                 val server = LocalQrServer(8080, "192.168.1.109") { incoming ->
                     runOnUiThread { applyPayload(incoming, forceOpenPlayer = true) }
@@ -1263,28 +1276,16 @@ class MainActivity : ComponentActivity() {
                         val episodeRows = remember(episodes, selectedSeriesName) {
                             if (episodes.isNotEmpty()) {
                                 episodes.map { ep ->
-                                    Triple(
-                                        ep.title,
-                                        "Sezon ${ep.season.coerceAtLeast(1)}",
-                                        ep.url
-                                    )
+                                    Triple(ep.title, "Sezon ${ep.season.coerceAtLeast(1)}", ep.url)
                                 }
                             } else {
                                 (1..5).map { idx ->
-                                    Triple(
-                                        "Bölüm $idx (${selectedSeriesName.ifBlank { "Dizi" }})",
-                                        "Sezon 1",
-                                        ""
-                                    )
+                                    Triple("Bölüm $idx (${selectedSeriesName.ifBlank { "Dizi" }})", "Sezon 1", "")
                                 }
                             }
                         }
 
-                        Column(
-                            modifier = safeInsetsModifier
-                                .background(seriesBg)
-                        ) {
-                            // Üst bar: saat + geri + dizi adı + cast/liste ikonları
+                        Column(modifier = safeInsetsModifier.background(seriesBg)) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1303,12 +1304,10 @@ class MainActivity : ComponentActivity() {
                                         color = Color.White,
                                         fontSize = 22.sp,
                                         fontWeight = FontWeight.Bold,
-                                        modifier = Modifier
-                                            .clickable {
-                                                stopPlayback()
-                                                showSeriesScreen = false
-                                            }
-                                            .padding(end = 4.dp)
+                                        modifier = Modifier.clickable {
+                                            stopPlayback()
+                                            showSeriesScreen = false
+                                        }.padding(end = 4.dp)
                                     )
                                     Text(
                                         text = selectedSeriesName.ifBlank { "Dizi" },
@@ -1319,24 +1318,16 @@ class MainActivity : ComponentActivity() {
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f)
                                     )
-                                    Text(
-                                        text = "⛶",
-                                        color = Color.White,
-                                        fontSize = 18.sp,
-                                        modifier = Modifier.clickable { isFullscreen = true }
-                                    )
+                                    Text("⛶", color = Color.White, fontSize = 18.sp, modifier = Modifier.clickable { isFullscreen = true })
                                     Text(
                                         text = "☰",
                                         color = if (showSeriesEpisodesDrawer) seriesYellow else Color.White,
                                         fontSize = 20.sp,
-                                        modifier = Modifier.clickable {
-                                            showSeriesEpisodesDrawer = !showSeriesEpisodesDrawer
-                                        }
+                                        modifier = Modifier.clickable { showSeriesEpisodesDrawer = !showSeriesEpisodesDrawer }
                                     )
                                 }
                             }
 
-                            // 16:9 oynatıcı alanı
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1360,7 +1351,6 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
 
-                            // Bölüm başlığı, süre, sarı ilerleme çubuğu ve ikon şeridi
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1382,12 +1372,7 @@ class MainActivity : ComponentActivity() {
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f).padding(end = 8.dp)
                                     )
-                                    Text(
-                                        text = formatHms(remainingMs),
-                                        color = Color(0xFFCBD5E1),
-                                        fontSize = 13.sp,
-                                        softWrap = false
-                                    )
+                                    Text(formatHms(remainingMs), color = Color(0xFFCBD5E1), fontSize = 13.sp, softWrap = false)
                                 }
 
                                 Row(
@@ -1482,23 +1467,13 @@ class MainActivity : ComponentActivity() {
                                                 }
                                             }
                                         )
-                                        Text(
-                                            text = "⛶",
-                                            color = Color.White,
-                                            fontSize = 18.sp,
-                                            modifier = Modifier.clickable { isFullscreen = true }
-                                        )
+                                        Text("⛶", color = Color.White, fontSize = 18.sp, modifier = Modifier.clickable { isFullscreen = true })
                                     }
                                 }
                             }
 
-                            // Alt bölüm listesi
                             if (showSeriesEpisodesDrawer) {
-                                LazyColumn(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(seriesBg)
-                                ) {
+                                LazyColumn(modifier = Modifier.fillMaxSize().background(seriesBg)) {
                                     itemsIndexed(episodeRows) { idx, (epTitle, seasonText, epUrl) ->
                                         val isCurrent = epTitle == activeEpisodeTitle || (activeEpisodeTitle.isBlank() && idx == 0)
                                         Column(
@@ -1509,25 +1484,12 @@ class MainActivity : ComponentActivity() {
                                                     activeEpisodeTitle = epTitle
                                                     activeEpisodeSeason = seasonText
                                                     if (epUrl.isNotBlank()) {
-                                                        playUrl(
-                                                            url = epUrl,
-                                                            title = epTitle,
-                                                            poster = activeItem?.poster.orEmpty(),
-                                                            group = selectedSeriesName,
-                                                            openEpgScreen = false
-                                                        )
+                                                        playUrl(epUrl, epTitle, activeItem?.poster.orEmpty(), selectedSeriesName, openEpgScreen = false)
                                                     }
                                                 }
                                                 .padding(horizontal = 16.dp, vertical = 14.dp)
                                         ) {
-                                            Text(
-                                                text = epTitle,
-                                                color = Color.White,
-                                                fontSize = 15.sp,
-                                                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
+                                            Text(epTitle, color = Color.White, fontSize = 15.sp, fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                             Spacer(Modifier.height(3.dp))
                                             Text(
                                                 text = if (isCurrent) "Şimdi oynatılıyor / $seasonText" else seasonText,
@@ -1546,18 +1508,8 @@ class MainActivity : ComponentActivity() {
                                 onDismissRequest = { showSeriesInfoDialog = false },
                                 containerColor = seriesSurface,
                                 title = { Text(selectedSeriesName.ifBlank { "Dizi Bilgisi" }, color = Color.White, fontSize = 16.sp) },
-                                text = {
-                                    Text(
-                                        text = "${activeEpisodeTitle.ifBlank { "Bölüm 1" }}\n$activeEpisodeSeason • ${episodeRows.size} bölüm",
-                                        color = Color(0xFFE2E8F0),
-                                        fontSize = 13.sp
-                                    )
-                                },
-                                confirmButton = {
-                                    TextButton(onClick = { showSeriesInfoDialog = false }) {
-                                        Text("Tamam", color = seriesYellow)
-                                    }
-                                }
+                                text = { Text("${activeEpisodeTitle.ifBlank { "Bölüm 1" }}\n$activeEpisodeSeason • ${episodeRows.size} bölüm", color = Color(0xFFE2E8F0), fontSize = 13.sp) },
+                                confirmButton = { TextButton(onClick = { showSeriesInfoDialog = false }) { Text("Tamam", color = seriesYellow) } }
                             )
                         }
                     }
@@ -1618,118 +1570,50 @@ class MainActivity : ComponentActivity() {
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
-                                        PosterImage(
-                                            url = activeItem?.poster.orEmpty(),
-                                            httpClient = httpClient,
-                                            modifier = Modifier.size(width = 64.dp, height = 46.dp)
-                                        )
+                                        PosterImage(url = activeItem?.poster.orEmpty(), httpClient = httpClient, modifier = Modifier.size(width = 64.dp, height = 46.dp))
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = activeItem?.name ?: "Kanal",
-                                                color = Color.White,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 16.sp,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = currentSlot?.title ?: "Canlı Yayın",
-                                                color = Color(0xFFE2E8F0),
-                                                fontSize = 13.sp,
-                                                maxLines = 1
-                                            )
-                                            Text(
-                                                text = nextSlot?.title ?: "",
-                                                color = Color(0xFF94A3B8),
-                                                fontSize = 12.sp,
-                                                maxLines = 1
-                                            )
+                                            Text(activeItem?.name ?: "Kanal", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(currentSlot?.title ?: "Canlı Yayın", color = Color(0xFFE2E8F0), fontSize = 13.sp, maxLines = 1)
+                                            Text(nextSlot?.title ?: "", color = Color(0xFF94A3B8), fontSize = 12.sp, maxLines = 1)
                                         }
                                         Column(horizontalAlignment = Alignment.End) {
-                                            Text(
-                                                text = if (archiveNote.isNotBlank()) "ARŞİV" else "00:06:30",
-                                                color = Color.White,
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
-                                            Text(
-                                                text = if (archiveNote.isNotBlank()) archiveNote else "İleri",
-                                                color = focusCyan,
-                                                fontSize = 11.sp
-                                            )
+                                            Text(if (archiveNote.isNotBlank()) "ARŞİV" else "00:06:30", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                            Text(if (archiveNote.isNotBlank()) archiveNote else "İleri", color = focusCyan, fontSize = 11.sp)
                                         }
                                     }
 
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
+                                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Text("16:00", color = Color(0xFFCBD5E1), fontSize = 11.sp)
                                         LinearProgressIndicator(
                                             progress = { currentSlot?.progress ?: 0.55f },
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(4.dp)
-                                                .clip(RoundedCornerShape(2.dp)),
+                                            modifier = Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(2.dp)),
                                             color = Color(0xFF60A5FA),
                                             trackColor = Color.White.copy(alpha = 0.25f)
                                         )
                                         Text("16:46", color = Color(0xFFCBD5E1), fontSize = 11.sp)
                                     }
 
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.SpaceEvenly,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
+                                    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                                         val controls = listOf(
                                             (if (isPlaying) "⏸" else "▶") to {
-                                                if (exoPlayer.isPlaying) {
-                                                    exoPlayer.pause()
-                                                    isPlaying = false
-                                                } else {
-                                                    exoPlayer.playWhenReady = true
-                                                    exoPlayer.play()
-                                                    isPlaying = true
-                                                }
+                                                if (exoPlayer.isPlaying) { exoPlayer.pause(); isPlaying = false }
+                                                else { exoPlayer.playWhenReady = true; exoPlayer.play(); isPlaying = true }
                                             },
-                                            "☰" to {
-                                                stopPlayback()
-                                                showChannelDetailEpg = false
-                                            },
-                                            "↺" to {
-                                                archiveNote = ""
-                                                playUrl(activeUrl, activeItem?.name.orEmpty(), activeItem?.poster.orEmpty(), activeItem?.group.orEmpty(), offsetMinutes = 0, openEpgScreen = true)
-                                            },
+                                            "☰" to { stopPlayback(); showChannelDetailEpg = false },
+                                            "↺" to { archiveNote = ""; playUrl(activeUrl, activeItem?.name.orEmpty(), activeItem?.poster.orEmpty(), activeItem?.group.orEmpty(), offsetMinutes = 0, openEpgScreen = true) },
                                             (if (isFav) "♥" else "♡") to {
-                                                if (activeUrl.isNotBlank()) {
-                                                    val next = if (isFav) favoriteUrls - activeUrl else favoriteUrls + activeUrl
-                                                    saveFavorites(next)
-                                                }
+                                                if (activeUrl.isNotBlank()) saveFavorites(if (isFav) favoriteUrls - activeUrl else favoriteUrls + activeUrl)
                                             },
-                                            (if (isMuted) "🔇" else "🔊") to {
-                                                isMuted = !isMuted
-                                                exoPlayer.volume = if (isMuted) 0f else 1f
-                                            },
+                                            (if (isMuted) "🔇" else "🔊") to { isMuted = !isMuted; exoPlayer.volume = if (isMuted) 0f else 1f },
                                             "⛶" to { isFullscreen = true }
                                         )
                                         controls.forEach { (icon, action) ->
                                             var f by remember { mutableStateOf(false) }
                                             Box(
-                                                modifier = Modifier
-                                                    .padding(horizontal = 4.dp)
-                                                    .size(40.dp)
-                                                    .onFocusChanged { f = it.isFocused }
-                                                    .focusable()
-                                                    .tvFocusHighlight(isFocused = f, idleBg = Color.White.copy(alpha = 0.08f), cornerRadius = 20)
-                                                    .clickable(onClick = action),
+                                                modifier = Modifier.padding(horizontal = 4.dp).size(40.dp).onFocusChanged { f = it.isFocused }.focusable()
+                                                    .tvFocusHighlight(isFocused = f, idleBg = Color.White.copy(alpha = 0.08f), cornerRadius = 20).clickable(onClick = action),
                                                 contentAlignment = Alignment.Center
-                                            ) {
-                                                Text(icon, color = Color.White, fontSize = 16.sp)
-                                            }
+                                            ) { Text(icon, color = Color.White, fontSize = 16.sp) }
                                         }
                                     }
                                 }
@@ -1738,33 +1622,14 @@ class MainActivity : ComponentActivity() {
 
                         @Composable
                         fun EpgPanelSection(modifier: Modifier = Modifier) {
-                            Column(
-                                modifier = modifier
-                                    .background(Brush.verticalGradient(listOf(televizoBlue, televizoBlueDark)))
-                            ) {
+                            Column(modifier = modifier.background(Brush.verticalGradient(listOf(televizoBlue, televizoBlueDark)))) {
                                 Row(modifier = Modifier.fillMaxWidth().background(Color(0xFF283C75))) {
                                     listOf(0 to "Canlı", 1 to "Arşiv").forEach { (idx, title) ->
                                         val selected = epgTab == idx
-                                        Column(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clickable { epgTab = idx }
-                                                .padding(top = 12.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally
-                                        ) {
-                                            Text(
-                                                text = title,
-                                                color = Color.White,
-                                                fontSize = 15.sp,
-                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
-                                            )
+                                        Column(modifier = Modifier.weight(1f).clickable { epgTab = idx }.padding(top = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Text(title, color = Color.White, fontSize = 15.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
                                             Spacer(Modifier.height(10.dp))
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .height(3.dp)
-                                                    .background(if (selected) Color.White else Color.Transparent)
-                                            )
+                                            Box(modifier = Modifier.fillMaxWidth().height(3.dp).background(if (selected) Color.White else Color.Transparent))
                                         }
                                     }
                                 }
@@ -1774,26 +1639,11 @@ class MainActivity : ComponentActivity() {
                                         var rowFocused by remember { mutableStateOf(false) }
                                         val isCurrent = epgTab == 0 && slot.isLiveNow
                                         Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .onFocusChanged { rowFocused = it.isFocused }
-                                                .focusable()
-                                                .tvFocusHighlight(
-                                                    isFocused = rowFocused,
-                                                    isActive = isCurrent,
-                                                    idleBg = if (i % 2 == 0) Color(0xFF536FB3).copy(alpha = 0.72f) else Color(0xFF4762A4).copy(alpha = 0.72f),
-                                                    cornerRadius = 0
-                                                )
+                                            modifier = Modifier.fillMaxWidth().onFocusChanged { rowFocused = it.isFocused }.focusable()
+                                                .tvFocusHighlight(isFocused = rowFocused, isActive = isCurrent, idleBg = if (i % 2 == 0) Color(0xFF536FB3).copy(alpha = 0.72f) else Color(0xFF4762A4).copy(alpha = 0.72f), cornerRadius = 0)
                                                 .clickable {
                                                     val offset = if (epgTab == 1) slot.offsetMinutes.coerceAtMost(-10) else 0
-                                                    playUrl(
-                                                        url = activeUrl,
-                                                        title = activeItem?.name.orEmpty(),
-                                                        poster = activeItem?.poster.orEmpty(),
-                                                        group = activeItem?.group.orEmpty(),
-                                                        offsetMinutes = offset,
-                                                        openEpgScreen = true
-                                                    )
+                                                    playUrl(activeUrl, activeItem?.name.orEmpty(), activeItem?.poster.orEmpty(), activeItem?.group.orEmpty(), offsetMinutes = offset, openEpgScreen = true)
                                                 }
                                                 .padding(horizontal = 14.dp, vertical = 10.dp),
                                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1803,11 +1653,7 @@ class MainActivity : ComponentActivity() {
                                                 Text(slot.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                                                 Text(slot.timeRange, color = Color(0xFFE2E8F0), fontSize = 12.sp)
                                             }
-                                            Text(
-                                                text = if (epgTab == 1) "↺ ${slot.durationText}" else slot.durationText,
-                                                color = Color(0xFFE2E8F0),
-                                                fontSize = 12.sp
-                                            )
+                                            Text(if (epgTab == 1) "↺ ${slot.durationText}" else slot.durationText, color = Color(0xFFE2E8F0), fontSize = 12.sp)
                                         }
                                         HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
                                     }
@@ -1829,149 +1675,221 @@ class MainActivity : ComponentActivity() {
                     }
 
                     currentScreen == AppScreen.WELCOME -> {
-                        val createFocus = remember { FocusRequester() }
-                        LaunchedEffect(Unit) { runCatching { createFocus.requestFocus() } }
+                        val liveFocus = remember { FocusRequester() }
+                        LaunchedEffect(Unit) { runCatching { liveFocus.requestFocus() } }
 
-                        Box(modifier = safeInsetsModifier) {
+                        Box(
+                            modifier = safeInsetsModifier
+                                .background(
+                                    Brush.radialGradient(
+                                        colors = listOf(Color(0xFF28124A), Color(0xFF0A0912), Color(0xFF050508)),
+                                        radius = 1600f
+                                    )
+                                )
+                        ) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .background(Brush.verticalGradient(listOf(Color(0xFF0A1438), bgDark)))
-                                    .padding(horizontal = if (isCompactPhone) 18.dp else 28.dp, vertical = 20.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
+                                    .padding(horizontal = if (isCompactPhone) 14.dp else 28.dp, vertical = 14.dp),
                                 verticalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Spacer(Modifier.height(12.dp))
-
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier.widthIn(max = 680.dp)
+                                // Üst satır: süre uyarısı sağda
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    TvWelcomeLogo()
-                                    Spacer(Modifier.height(18.dp))
                                     Text(
-                                        text = "IPTV Player yalnızca bir video oynatıcısıdır.\nUygulama herhangi bir içerik sağlamaz. Kanalları veya filmleri izlemek için kendi oynatma listenizi eklemelisiniz.",
-                                        color = Color(0xFFE2E8F0),
-                                        fontSize = if (isCompactPhone) 13.sp else 15.sp,
-                                        lineHeight = 22.sp,
-                                        textAlign = TextAlign.Center
+                                        text = if (isLoading) "Portal yükleniyor..." else status,
+                                        color = Color(0xFFC4B5FD),
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f).padding(end = 8.dp)
                                     )
-                                    if (hasSavedProfile) {
-                                        Spacer(Modifier.height(12.dp))
-                                        var savedFocused by remember { mutableStateOf(false) }
-                                        Box(
+                                    Text(
+                                        text = "Mevcut oynatma listesinin süresi doluyor: 25/02/2027",
+                                        color = Color(0xFFE2E8F0),
+                                        fontSize = if (isCompactPhone) 10.sp else 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        softWrap = false
+                                    )
+                                }
+
+                                // Orta: AFX logo
+                                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                    AfxBadgeLogo()
+                                }
+
+                                // Ana AFX menü düzeni
+                                @Composable
+                                fun AfxMenuPanel() {
+                                    val openSection: (String) -> Unit = { section ->
+                                        navSection = section
+                                        selectedCategory = "Tümü"
+                                        showCategoryGrid = true
+                                        showChannelDetailEpg = false
+                                        showSeriesScreen = false
+                                        if (itemsAll.isNotEmpty()) {
+                                            currentScreen = AppScreen.PLAYER
+                                        } else {
+                                            reloadSavedPortal(forceOpenPlayer = true)
+                                        }
+                                    }
+
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .widthIn(max = 980.dp)
+                                            .align(Alignment.CenterHorizontally)
+                                            .height(if (isCompactPhone) 210.dp else 250.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        // 1) Canlı yayın
+                                        var liveFocused by remember { mutableStateOf(false) }
+                                        Column(
                                             modifier = Modifier
-                                                .onFocusChanged { savedFocused = it.isFocused }
+                                                .weight(1.05f)
+                                                .fillMaxHeight()
+                                                .focusRequester(liveFocus)
+                                                .onFocusChanged { liveFocused = it.isFocused }
                                                 .focusable()
-                                                .clip(CircleShape)
-                                                .background(if (savedFocused) accentBlue else cardDark)
-                                                .border(2.dp, if (savedFocused) Color.White else borderDark, CircleShape)
-                                                .clickable {
-                                                    if (user.isNotBlank() && pass.isNotBlank()) {
-                                                        applyPayload("xtream|$host|$user|$pass", forceOpenPlayer = true)
-                                                    } else if (m3uInput.isNotBlank()) {
-                                                        applyPayload(m3uInput, forceOpenPlayer = true)
-                                                    } else {
-                                                        showCreateListDialog = true
-                                                    }
-                                                }
-                                                .padding(horizontal = 20.dp, vertical = 8.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(
+                                                    Brush.verticalGradient(
+                                                        if (liveFocused) listOf(afxPurpleBright, afxPurple)
+                                                        else listOf(Color(0xFF5B21B6), Color(0xFF3B0764))
+                                                    )
+                                                )
+                                                .border(
+                                                    width = if (liveFocused) 2.5.dp else 1.dp,
+                                                    color = if (liveFocused) Color.White else Color(0xFFA855F7).copy(alpha = 0.5f),
+                                                    shape = RoundedCornerShape(10.dp)
+                                                )
+                                                .clickable { openSection("Kanallar") }
+                                                .padding(14.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Center
                                         ) {
-                                            Text(
-                                                text = if (isLoading) "Yükleniyor..." else "Kaydedilen listeyi aç",
-                                                color = Color.White,
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.SemiBold
+                                            Text("📺", fontSize = if (isCompactPhone) 38.sp else 52.sp)
+                                            Spacer(Modifier.height(10.dp))
+                                            Text("Canlı yayın", color = Color.White, fontSize = if (isCompactPhone) 15.sp else 19.sp, fontWeight = FontWeight.SemiBold)
+                                        }
+
+                                        // 2) Orta 2x2: Filmler, Diziler, Sports, Kayıt listesini değiştir
+                                        Column(
+                                            modifier = Modifier.weight(1.35f).fillMaxHeight(),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Row(modifier = Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                var f1 by remember { mutableStateOf(false) }
+                                                Column(
+                                                    modifier = Modifier.weight(1f).fillMaxHeight().onFocusChanged { f1 = it.isFocused }.focusable()
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .background(if (f1) afxPurpleBright else Color(0xFF4C1D95))
+                                                        .border(if (f1) 2.dp else 1.dp, if (f1) Color.White else Color(0xFFA855F7).copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                                        .clickable { openSection("Filmler") },
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.Center
+                                                ) {
+                                                    Text("◎", color = Color.White, fontSize = 26.sp)
+                                                    Spacer(Modifier.height(4.dp))
+                                                    Text("Filmler", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                                }
+
+                                                var f2 by remember { mutableStateOf(false) }
+                                                Column(
+                                                    modifier = Modifier.weight(1f).fillMaxHeight().onFocusChanged { f2 = it.isFocused }.focusable()
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .background(if (f2) afxPurpleBright else Color(0xFF4C1D95))
+                                                        .border(if (f2) 2.dp else 1.dp, if (f2) Color.White else Color(0xFFA855F7).copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                                        .clickable { openSection("Diziler") },
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.Center
+                                                ) {
+                                                    Text("🎬", fontSize = 26.sp)
+                                                    Spacer(Modifier.height(4.dp))
+                                                    Text("Diziler", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                                }
+                                            }
+
+                                            Row(modifier = Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                var f3 by remember { mutableStateOf(false) }
+                                                Column(
+                                                    modifier = Modifier.weight(1f).fillMaxHeight().onFocusChanged { f3 = it.isFocused }.focusable()
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .background(if (f3) afxPurpleBright else Color(0xFF4C1D95))
+                                                        .border(if (f3) 2.dp else 1.dp, if (f3) Color.White else Color(0xFFA855F7).copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                                        .clickable {
+                                                            navSection = "Kanallar"
+                                                            selectedCategory = "Tümü"
+                                                            searchQuery = "spor"
+                                                            showCategoryGrid = false
+                                                            currentScreen = AppScreen.PLAYER
+                                                        },
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.Center
+                                                ) {
+                                                    Text("⚽", fontSize = 26.sp)
+                                                    Spacer(Modifier.height(4.dp))
+                                                    Text("Sports", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                                }
+
+                                                var f4 by remember { mutableStateOf(false) }
+                                                Column(
+                                                    modifier = Modifier.weight(1f).fillMaxHeight().onFocusChanged { f4 = it.isFocused }.focusable()
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .background(if (f4) afxPurpleBright else Color(0xFF4C1D95))
+                                                        .border(if (f4) 2.dp else 1.dp, if (f4) Color.White else Color(0xFFA855F7).copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                                        .clickable { showCreateListDialog = true },
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.Center
+                                                ) {
+                                                    Text("⇄", color = Color.White, fontSize = 24.sp)
+                                                    Spacer(Modifier.height(4.dp))
+                                                    Text("Kayıt listesini\ndeğiştir", color = Color.White, fontSize = 11.sp, textAlign = TextAlign.Center, lineHeight = 13.sp)
+                                                }
+                                            }
+                                        }
+
+                                        // 3) Sağ dikey butonlar: Ayarlar, Portalı yeniden yükle, ÇIKIŞ
+                                        Column(
+                                            modifier = Modifier.weight(0.95f).fillMaxHeight(),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            val sideActions = listOf(
+                                                Triple("⚙", "Ayarlar", { currentScreen = AppScreen.SETTINGS }),
+                                                Triple("↻", "Portalı yeniden yükle", { reloadSavedPortal(forceOpenPlayer = false) }),
+                                                Triple("⎋", "ÇIKIŞ", { stopPlayback(); finish() })
                                             )
+                                            sideActions.forEach { (icon, label, action) ->
+                                                var sf by remember { mutableStateOf(false) }
+                                                Row(
+                                                    modifier = Modifier.weight(1f).fillMaxWidth().onFocusChanged { sf = it.isFocused }.focusable()
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .background(if (sf) Color(0xFF3B0764) else Color(0xFF140D22).copy(alpha = 0.9f))
+                                                        .border(if (sf) 2.dp else 1.dp, if (sf) Color.White else Color(0xFF7C3AED).copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                                                        .clickable(onClick = action)
+                                                        .padding(horizontal = 12.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                                ) {
+                                                    Text(icon, color = Color.White, fontSize = 18.sp)
+                                                    Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                }
+                                            }
                                         }
                                     }
                                 }
 
-                                if (isCompactPhone) {
-                                    Column(
-                                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        var createFocused by remember { mutableStateOf(false) }
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(50.dp)
-                                                .focusRequester(createFocus)
-                                                .onFocusChanged { createFocused = it.isFocused }
-                                                .focusable()
-                                                .clip(CircleShape)
-                                                .background(if (createFocused) Color(0xFF4ADE80) else Color(0xFF86B067))
-                                                .clickable { showCreateListDialog = true },
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text("Yeni liste oluştur", color = Color(0xFF090D16), fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                        }
-                                        var settingsFocused by remember { mutableStateOf(false) }
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(50.dp)
-                                                .onFocusChanged { settingsFocused = it.isFocused }
-                                                .focusable()
-                                                .clip(CircleShape)
-                                                .background(if (settingsFocused) accentBlue else Color(0xFF1A2238))
-                                                .border(1.dp, Color(0xFF64748B), CircleShape)
-                                                .clickable { currentScreen = AppScreen.SETTINGS },
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text("Ayarlar", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                        }
-                                    }
-                                } else {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .widthIn(max = 820.dp)
-                                            .padding(bottom = 12.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(16.dp)
-                                    ) {
-                                        var createFocused by remember { mutableStateOf(false) }
-                                        Box(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(54.dp)
-                                                .focusRequester(createFocus)
-                                                .onFocusChanged { createFocused = it.isFocused }
-                                                .focusable()
-                                                .clip(CircleShape)
-                                                .background(if (createFocused) Color(0xFF4ADE80) else Color(0xFF86B067))
-                                                .border(
-                                                    width = if (createFocused) 3.dp else 1.dp,
-                                                    color = if (createFocused) Color.White else Color(0xFFBBF7D0),
-                                                    shape = CircleShape
-                                                )
-                                                .clickable { showCreateListDialog = true },
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text("Yeni liste oluştur", color = Color(0xFF090D16), fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                                        }
+                                AfxMenuPanel()
 
-                                        var settingsFocused by remember { mutableStateOf(false) }
-                                        Box(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(54.dp)
-                                                .onFocusChanged { settingsFocused = it.isFocused }
-                                                .focusable()
-                                                .clip(CircleShape)
-                                                .background(if (settingsFocused) accentBlue else Color(0xFF1A2238))
-                                                .border(
-                                                    width = if (settingsFocused) 3.dp else 1.5.dp,
-                                                    color = if (settingsFocused) Color.White else Color(0xFF64748B),
-                                                    shape = CircleShape
-                                                )
-                                                .clickable { currentScreen = AppScreen.SETTINGS },
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text("Ayarlar", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                                        }
-                                    }
+                                // Alt sağ: v5.0
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.End
+                                ) {
+                                    Text("v5.0", color = Color(0xFFCBD5E1), fontSize = 13.sp, fontWeight = FontWeight.Medium)
                                 }
                             }
 
@@ -1984,66 +1902,38 @@ class MainActivity : ComponentActivity() {
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .widthIn(max = 520.dp)
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .background(Brush.verticalGradient(listOf(Color(0xFF1B3A7A), Color(0xFF172F66))))
-                                            .border(1.dp, Color(0xFF3B82F6).copy(alpha = 0.5f), RoundedCornerShape(4.dp))
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(Brush.verticalGradient(listOf(Color(0xFF3B0764), Color(0xFF1B0A2E))))
+                                            .border(1.dp, Color(0xFFA855F7).copy(alpha = 0.6f), RoundedCornerShape(6.dp))
                                             .padding(horizontal = 24.dp, vertical = 10.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
                                         var m3uFocused by remember { mutableStateOf(false) }
                                         Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .focusRequester(m3uFocus)
-                                                .onFocusChanged { m3uFocused = it.isFocused }
-                                                .focusable()
+                                            modifier = Modifier.fillMaxWidth().focusRequester(m3uFocus).onFocusChanged { m3uFocused = it.isFocused }.focusable()
                                                 .tvFocusHighlight(isFocused = m3uFocused, cornerRadius = 6)
-                                                .clickable {
-                                                    showCreateListDialog = false
-                                                    loginTab = 1
-                                                    currentScreen = AppScreen.NEW_LIST
-                                                }
+                                                .clickable { showCreateListDialog = false; loginTab = 1; currentScreen = AppScreen.NEW_LIST }
                                                 .padding(vertical = 16.dp),
                                             contentAlignment = Alignment.Center
-                                        ) {
-                                            Text("Yeni M3U liste", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                                        }
-                                        HorizontalDivider(color = Color.White.copy(alpha = 0.55f), thickness = 1.dp)
+                                        ) { Text("Yeni M3U liste", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+                                        HorizontalDivider(color = Color.White.copy(alpha = 0.35f), thickness = 1.dp)
                                         var xtreamFocused by remember { mutableStateOf(false) }
                                         Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .onFocusChanged { xtreamFocused = it.isFocused }
-                                                .focusable()
+                                            modifier = Modifier.fillMaxWidth().onFocusChanged { xtreamFocused = it.isFocused }.focusable()
                                                 .tvFocusHighlight(isFocused = xtreamFocused, cornerRadius = 6)
-                                                .clickable {
-                                                    showCreateListDialog = false
-                                                    loginTab = 0
-                                                    currentScreen = AppScreen.NEW_LIST
-                                                }
+                                                .clickable { showCreateListDialog = false; loginTab = 0; currentScreen = AppScreen.NEW_LIST }
                                                 .padding(vertical = 16.dp),
                                             contentAlignment = Alignment.Center
-                                        ) {
-                                            Text("Yeni Xtream Codes liste", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                                        }
-                                        HorizontalDivider(color = Color.White.copy(alpha = 0.35f), thickness = 1.dp)
+                                        ) { Text("Yeni Xtream Codes liste", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+                                        HorizontalDivider(color = Color.White.copy(alpha = 0.25f), thickness = 1.dp)
                                         var qrFocused by remember { mutableStateOf(false) }
                                         Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .onFocusChanged { qrFocused = it.isFocused }
-                                                .focusable()
+                                            modifier = Modifier.fillMaxWidth().onFocusChanged { qrFocused = it.isFocused }.focusable()
                                                 .tvFocusHighlight(isFocused = qrFocused, cornerRadius = 6)
-                                                .clickable {
-                                                    showCreateListDialog = false
-                                                    loginTab = 2
-                                                    currentScreen = AppScreen.NEW_LIST
-                                                }
+                                                .clickable { showCreateListDialog = false; loginTab = 2; currentScreen = AppScreen.NEW_LIST }
                                                 .padding(vertical = 14.dp),
                                             contentAlignment = Alignment.Center
-                                        ) {
-                                            Text("QR Kod ile gönder", color = Color(0xFFE0F2FE), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                                        }
+                                        ) { Text("QR Kod ile gönder", color = Color(0xFFE0F2FE), fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
                                     }
                                 }
                             }
@@ -2051,21 +1941,10 @@ class MainActivity : ComponentActivity() {
                     }
 
                     currentScreen == AppScreen.SETTINGS -> {
-                        Column(
-                            modifier = safeInsetsModifier
-                                .background(bgDark)
-                                .padding(20.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
+                        Column(modifier = safeInsetsModifier.background(bgDark).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("Ayarlar", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-
                             Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(cardDark)
-                                    .border(1.dp, borderDark, RoundedCornerShape(14.dp))
-                                    .padding(16.dp),
+                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(cardDark).border(1.dp, borderDark, RoundedCornerShape(14.dp)).padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Text("Oynatıcı Kalite Modu", color = focusCyan, fontWeight = FontWeight.Bold, fontSize = 14.sp)
@@ -2073,118 +1952,50 @@ class MainActivity : ComponentActivity() {
                                     listOf(PlayerQualityMode.LITE to "LITE (720p)", PlayerQualityMode.QUALITY to "KALİTE (ABR)").forEach { (m, label) ->
                                         var f by remember { mutableStateOf(false) }
                                         Box(
-                                            modifier = Modifier
-                                                .onFocusChanged { f = it.isFocused }
-                                                .focusable()
+                                            modifier = Modifier.onFocusChanged { f = it.isFocused }.focusable()
                                                 .tvFocusHighlight(isFocused = f, isActive = mode == m, idleBg = bgDark)
                                                 .clickable {
                                                     mode = m
                                                     prefs.edit().putString("mode", if (m == PlayerQualityMode.QUALITY) "QUALITY" else "LITE").apply()
-                                                }
-                                                .padding(horizontal = 16.dp, vertical = 10.dp)
-                                        ) {
-                                            Text(label, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                                        }
+                                                }.padding(horizontal = 16.dp, vertical = 10.dp)
+                                        ) { Text(label, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp) }
                                     }
                                 }
                                 Text("Yerel QR Adresi: $qrUrl", color = textMuted, fontSize = 12.sp)
                                 Text("Kayıtlı Favori Sayısı: ${favoriteUrls.size}", color = textMuted, fontSize = 12.sp)
                             }
-
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Button(
-                                    onClick = {
-                                        prefs.edit().clear().apply()
-                                        user = ""
-                                        pass = ""
-                                        m3uInput = ""
-                                        playlistName = ""
-                                        xtreamListName = ""
-                                        favoriteUrls = emptySet()
-                                        recentUrls = emptyList()
-                                        itemsAll = emptyList()
-                                        status = "Kayıtlı veriler temizlendi"
-                                    }
-                                ) {
-                                    Text("Kayıtları Temizle")
-                                }
-                                OutlinedButton(onClick = { currentScreen = AppScreen.WELCOME }) {
-                                    Text("Geri Dön", color = Color.White)
-                                }
+                                Button(onClick = {
+                                    prefs.edit().clear().apply()
+                                    user = ""; pass = ""; m3uInput = ""; playlistName = ""; xtreamListName = ""
+                                    favoriteUrls = emptySet(); recentUrls = emptyList(); itemsAll = emptyList()
+                                    status = "Kayıtlı veriler temizlendi"
+                                }) { Text("Kayıtları Temizle") }
+                                OutlinedButton(onClick = { currentScreen = AppScreen.WELCOME }) { Text("Geri Dön", color = Color.White) }
                             }
                         }
                     }
 
                     currentScreen == AppScreen.NEW_LIST && loginTab == 0 -> {
                         val scrollState = rememberScrollState()
-                        Column(
-                            modifier = safeInsetsModifier
-                                .background(Brush.verticalGradient(listOf(Color(0xFF0A1438), bgDark)))
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(Color(0xFF13295B))
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    var backFocused by remember { mutableStateOf(false) }
-                                    Box(
-                                        modifier = Modifier
-                                            .onFocusChanged { backFocused = it.isFocused }
-                                            .focusable()
-                                            .tvFocusHighlight(isFocused = backFocused, cornerRadius = 6)
-                                            .clickable { currentScreen = AppScreen.WELCOME }
-                                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                                    ) {
-                                        Text("←", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                                    }
+                        Column(modifier = safeInsetsModifier.background(Brush.verticalGradient(listOf(Color(0xFF0A1438), bgDark)))) {
+                            Row(modifier = Modifier.fillMaxWidth().background(Color(0xFF13295B)).padding(horizontal = 14.dp, vertical = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
+                                    Text("←", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { currentScreen = AppScreen.WELCOME }.padding(horizontal = 8.dp))
                                     Text("Yeni Xtream Codes liste", color = Color.White, fontSize = if (isCompactPhone) 16.sp else 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                     TextButton(onClick = { loginTab = 1 }) { Text("M3U", color = focusCyan, fontSize = 12.sp) }
                                     TextButton(onClick = { loginTab = 2 }) { Text("QR", color = focusCyan, fontSize = 12.sp) }
-                                    var saveFocused by remember { mutableStateOf(false) }
-                                    Box(
-                                        modifier = Modifier
-                                            .onFocusChanged { saveFocused = it.isFocused }
-                                            .focusable()
-                                            .tvFocusHighlight(isFocused = saveFocused, idleBg = Color(0xFF1D4ED8), cornerRadius = 6)
-                                            .clickable {
-                                                persistXtreamSettings()
-                                                if (user.isNotBlank() && pass.isNotBlank() && host.isNotBlank()) {
-                                                    applyPayload("xtream|$host|$user|$pass", forceOpenPlayer = openListAfterSave)
-                                                } else {
-                                                    status = "Sunucu, kullanıcı adı ve parola girin"
-                                                }
-                                            }
-                                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                                    ) {
-                                        Text(if (isLoading) "..." else "✓", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
-                                    }
+                                    Text(if (isLoading) "..." else "✓", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.clickable {
+                                        persistXtreamSettings()
+                                        if (user.isNotBlank() && pass.isNotBlank() && host.isNotBlank()) applyPayload("xtream|$host|$user|$pass", forceOpenPlayer = openListAfterSave)
+                                        else status = "Sunucu, kullanıcı adı ve parola girin"
+                                    }.padding(horizontal = 12.dp, vertical = 6.dp))
                                 }
                             }
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .verticalScroll(scrollState)
-                                    .padding(horizontal = if (isCompactPhone) 16.dp else 24.dp, vertical = 14.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                val fieldColors = TextFieldDefaults.colors(
-                                    focusedContainerColor = Color.Transparent,
-                                    unfocusedContainerColor = Color.Transparent,
-                                    focusedIndicatorColor = Color(0xFFFDE047),
-                                    unfocusedIndicatorColor = Color(0xFFEAB308),
-                                    focusedTextColor = Color.White,
-                                    unfocusedTextColor = Color.White
-                                )
+                            Column(modifier = Modifier.fillMaxSize().verticalScroll(scrollState).padding(horizontal = if (isCompactPhone) 16.dp else 24.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                val fieldColors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent, focusedIndicatorColor = Color(0xFFFDE047), unfocusedIndicatorColor = Color(0xFFEAB308), focusedTextColor = Color.White, unfocusedTextColor = Color.White)
                                 TextField(value = xtreamListName, onValueChange = { xtreamListName = it }, placeholder = { Text("Liste adı", color = Color(0xFFE2E8F0)) }, singleLine = true, colors = fieldColors, modifier = Modifier.fillMaxWidth())
                                 TextField(value = user, onValueChange = { user = it }, placeholder = { Text("Kullanıcı adı", color = Color(0xFFE2E8F0)) }, singleLine = true, colors = fieldColors, modifier = Modifier.fillMaxWidth())
                                 TextField(value = pass, onValueChange = { pass = it }, placeholder = { Text("Parola", color = Color(0xFFE2E8F0)) }, singleLine = true, visualTransformation = PasswordVisualTransformation(), colors = fieldColors, modifier = Modifier.fillMaxWidth())
@@ -2192,10 +2003,7 @@ class MainActivity : ComponentActivity() {
                                 Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).border(1.dp, Color(0xFF3B82F6).copy(alpha = 0.4f), RoundedCornerShape(6.dp))) {
                                     M3uSwitchRow("Listeyi aç", openListAfterSave) { openListAfterSave = it; persistXtreamSettings() }
                                     HorizontalDivider(color = Color.White.copy(alpha = 0.15f))
-                                    M3uSettingRow("Hangi sıklıkta güncellensin?", updateInterval) {
-                                        updateInterval = updateIntervals[(updateIntervals.indexOf(updateInterval) + 1) % updateIntervals.size]
-                                        persistXtreamSettings()
-                                    }
+                                    M3uSettingRow("Hangi sıklıkta güncellensin?", updateInterval) { updateInterval = updateIntervals[(updateIntervals.indexOf(updateInterval) + 1) % updateIntervals.size]; persistXtreamSettings() }
                                     HorizontalDivider(color = Color.White.copy(alpha = 0.15f))
                                     M3uSwitchRow("Kanalları etkinleştir", enableChannels) { enableChannels = it; persistXtreamSettings() }
                                     HorizontalDivider(color = Color.White.copy(alpha = 0.15f))
@@ -2203,10 +2011,7 @@ class MainActivity : ComponentActivity() {
                                     HorizontalDivider(color = Color.White.copy(alpha = 0.15f))
                                     M3uSwitchRow("Dizileri etkinleştir", enableSeries) { enableSeries = it; persistXtreamSettings() }
                                     HorizontalDivider(color = Color.White.copy(alpha = 0.15f))
-                                    M3uSettingRow("Akış türü", streamFormat) {
-                                        streamFormat = streamFormats[(streamFormats.indexOf(streamFormat) + 1) % streamFormats.size]
-                                        persistXtreamSettings()
-                                    }
+                                    M3uSettingRow("Akış türü", streamFormat) { streamFormat = streamFormats[(streamFormats.indexOf(streamFormat) + 1) % streamFormats.size]; persistXtreamSettings() }
                                 }
                                 if (status.isNotBlank()) Text(status, color = focusCyan, fontSize = 12.sp)
                             }
@@ -2217,11 +2022,7 @@ class MainActivity : ComponentActivity() {
                         val scrollState = rememberScrollState()
                         Box(modifier = safeInsetsModifier.background(Brush.verticalGradient(listOf(Color(0xFF0A1438), bgDark)))) {
                             Column(modifier = Modifier.fillMaxSize()) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().background(Color(0xFF13295B)).padding(horizontal = 14.dp, vertical = 12.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
+                                Row(modifier = Modifier.fillMaxWidth().background(Color(0xFF13295B)).padding(horizontal = 14.dp, vertical = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
                                         Text("←", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { currentScreen = AppScreen.WELCOME }.padding(horizontal = 8.dp))
                                         Text("Yeni M3U liste", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
@@ -2245,10 +2046,7 @@ class MainActivity : ComponentActivity() {
                                         HorizontalDivider(color = Color.White.copy(alpha = 0.15f))
                                         M3uSettingRow("Arşiv Tipi", archiveType) { showArchiveTypeDialog = true }
                                         HorizontalDivider(color = Color.White.copy(alpha = 0.15f))
-                                        M3uSettingRow("Arşiv Süresi", archiveDuration) {
-                                            archiveDuration = archiveDurations[(archiveDurations.indexOf(archiveDuration) + 1) % archiveDurations.size]
-                                            persistCommonAndM3uSettings()
-                                        }
+                                        M3uSettingRow("Arşiv Süresi", archiveDuration) { archiveDuration = archiveDurations[(archiveDurations.indexOf(archiveDuration) + 1) % archiveDurations.size]; persistCommonAndM3uSettings() }
                                     }
                                 }
                             }
@@ -2256,14 +2054,7 @@ class MainActivity : ComponentActivity() {
                                 Dialog(onDismissRequest = { showArchiveTypeDialog = false }) {
                                     Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(Color(0xFF13295B))) {
                                         archiveTypes.forEach { option ->
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth().clickable {
-                                                    archiveType = option
-                                                    persistCommonAndM3uSettings()
-                                                    showArchiveTypeDialog = false
-                                                }.padding(16.dp),
-                                                horizontalArrangement = Arrangement.SpaceBetween
-                                            ) {
+                                            Row(modifier = Modifier.fillMaxWidth().clickable { archiveType = option; persistCommonAndM3uSettings(); showArchiveTypeDialog = false }.padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                                                 Text(option, color = Color.White)
                                                 if (archiveType == option) Text("✓", color = Color.White)
                                             }
@@ -2290,47 +2081,23 @@ class MainActivity : ComponentActivity() {
                     }
 
                     else -> {
-                        Column(
-                            modifier = safeInsetsModifier
-                                .background(Brush.verticalGradient(listOf(Color(0xFF1A2963), Color(0xFF101B44))))
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(Color(0xFF13204F))
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(if (isCompactPhone) 10.dp else 20.dp),
-                                    modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState())
-                                ) {
+                        Column(modifier = safeInsetsModifier.background(Brush.verticalGradient(listOf(Color(0xFF1A2963), Color(0xFF101B44))))) {
+                            Row(modifier = Modifier.fillMaxWidth().background(Color(0xFF13204F)).padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (isCompactPhone) 10.dp else 20.dp), modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
                                     Text(
-                                        text = "TELEVIZO",
+                                        text = "AFX TV",
                                         color = Color.White,
                                         fontWeight = FontWeight.ExtraBold,
                                         fontSize = if (isCompactPhone) 15.sp else 18.sp,
                                         softWrap = false,
-                                        modifier = Modifier.clickable {
-                                            stopPlayback()
-                                            currentScreen = AppScreen.WELCOME
-                                        }
+                                        modifier = Modifier.clickable { stopPlayback(); currentScreen = AppScreen.WELCOME }
                                     )
                                     listOf("Kanallar", "Filmler", "Diziler").forEach { tab ->
                                         val isSel = navSection == tab
-                                        Column(
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            modifier = Modifier.clickable {
-                                                navSection = tab
-                                                selectedCategory = "Tümü"
-                                                showCategoryGrid = true
-                                                showChannelDetailEpg = false
-                                                showSeriesScreen = false
-                                            }.padding(horizontal = if (isCompactPhone) 6.dp else 12.dp, vertical = 4.dp)
-                                        ) {
-                                            Text(text = tab, color = if (isSel) Color.White else Color(0xFFCBD5E1), fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium, fontSize = if (isCompactPhone) 13.sp else 15.sp, softWrap = false)
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable {
+                                            navSection = tab; selectedCategory = "Tümü"; showCategoryGrid = true; showChannelDetailEpg = false; showSeriesScreen = false
+                                        }.padding(horizontal = if (isCompactPhone) 6.dp else 12.dp, vertical = 4.dp)) {
+                                            Text(tab, color = if (isSel) Color.White else Color(0xFFCBD5E1), fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium, fontSize = if (isCompactPhone) 13.sp else 15.sp, softWrap = false)
                                             Spacer(Modifier.height(4.dp))
                                             Box(modifier = Modifier.width(if (isCompactPhone) 58.dp else 88.dp).height(3.dp).background(if (isSel) Color.White else Color.Transparent))
                                         }
@@ -2344,87 +2111,36 @@ class MainActivity : ComponentActivity() {
                             }
 
                             if (showSearchBar) {
-                                OutlinedTextField(
-                                    value = searchQuery,
-                                    onValueChange = { searchQuery = it },
-                                    placeholder = { Text("Kanal, film veya dizi ara...") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
-                                )
+                                OutlinedTextField(value = searchQuery, onValueChange = { searchQuery = it }, placeholder = { Text("Kanal, film veya dizi ara...") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp))
                             }
 
                             if (showCategoryGrid) {
-                                LazyVerticalGrid(
-                                    columns = GridCells.Fixed(gridColumns),
-                                    contentPadding = PaddingValues(10.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier.fillMaxSize()
-                                ) {
+                                LazyVerticalGrid(columns = GridCells.Fixed(gridColumns), contentPadding = PaddingValues(10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxSize()) {
                                     itemsIndexed(gridCards) { _, (label, catKey, count) ->
                                         var focused by remember { mutableStateOf(false) }
                                         val isSelected = selectedCategory == catKey
                                         Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(if (isCompactPhone) 64.dp else 74.dp)
-                                                .onFocusChanged { focused = it.isFocused }
-                                                .focusable()
-                                                .tvFocusHighlight(
-                                                    isFocused = focused,
-                                                    isActive = isSelected,
-                                                    idleBg = Color(0xFF4763A6).copy(alpha = 0.85f),
-                                                    idleBorder = Color.White.copy(alpha = 0.16f),
-                                                    cornerRadius = 4
-                                                )
-                                                .clickable {
-                                                    selectedCategory = catKey
-                                                    showCategoryGrid = false
-                                                }
-                                                .padding(horizontal = 12.dp),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
+                                            modifier = Modifier.fillMaxWidth().height(if (isCompactPhone) 64.dp else 74.dp).onFocusChanged { focused = it.isFocused }.focusable()
+                                                .tvFocusHighlight(isFocused = focused, isActive = isSelected, idleBg = Color(0xFF4763A6).copy(alpha = 0.85f), idleBorder = Color.White.copy(alpha = 0.16f), cornerRadius = 4)
+                                                .clickable { selectedCategory = catKey; showCategoryGrid = false }.padding(horizontal = 12.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Text(text = label, color = Color.White, fontSize = if (isCompactPhone) 13.sp else 15.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(end = 6.dp))
-                                            Text(text = count.toString(), color = Color(0xFFE2E8F0), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                            Text(label, color = Color.White, fontSize = if (isCompactPhone) 13.sp else 15.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(end = 6.dp))
+                                            Text(count.toString(), color = Color(0xFFE2E8F0), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                         }
                                     }
                                 }
                             } else {
                                 Column(modifier = Modifier.fillMaxSize().padding(8.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
+                                    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                         Text(
                                             text = "← $navSection / $selectedCategory (${visibleItems.size})",
-                                            color = focusCyan,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .padding(end = 8.dp)
-                                                .clickable {
-                                                    stopPlayback()
-                                                    showCategoryGrid = true
-                                                }
+                                            color = focusCyan, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f).padding(end = 8.dp).clickable { stopPlayback(); showCategoryGrid = true }
                                         )
                                         if (navSection == "Kanallar" && activeItem != null) {
-                                            Text(
-                                                text = "EPG",
-                                                color = Color.White,
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                softWrap = false,
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(6.dp))
-                                                    .background(accentBlue)
-                                                    .clickable { showChannelDetailEpg = true }
-                                                    .padding(horizontal = 10.dp, vertical = 5.dp)
-                                            )
+                                            Text("EPG", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, softWrap = false,
+                                                modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(accentBlue).clickable { showChannelDetailEpg = true }.padding(horizontal = 10.dp, vertical = 5.dp))
                                         }
                                     }
                                     LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -2433,25 +2149,15 @@ class MainActivity : ComponentActivity() {
                                             val selected = item.url == activeItem?.url
                                             val isFav = favoriteUrls.contains(item.url)
                                             Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .onFocusChanged { rowFocused = it.isFocused }
-                                                    .focusable()
+                                                modifier = Modifier.fillMaxWidth().onFocusChanged { rowFocused = it.isFocused }.focusable()
                                                     .tvFocusHighlight(isFocused = rowFocused, isActive = selected, idleBg = cardDark, cornerRadius = 7)
-                                                    .clickable { handleItemSelect(item) }
-                                                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                                                    .clickable { handleItemSelect(item) }.padding(horizontal = 12.dp, vertical = 12.dp),
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 Text("${index + 1}", color = focusCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(36.dp))
                                                 Text(item.name, color = Color.White, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                                Text(
-                                                    text = if (isFav) "★" else "☆",
-                                                    color = if (isFav) Color(0xFFFDE047) else Color.White,
-                                                    modifier = Modifier.clickable {
-                                                        val next = if (isFav) favoriteUrls - item.url else favoriteUrls + item.url
-                                                        saveFavorites(next)
-                                                    }
-                                                )
+                                                Text(if (isFav) "★" else "☆", color = if (isFav) Color(0xFFFDE047) else Color.White,
+                                                    modifier = Modifier.clickable { saveFavorites(if (isFav) favoriteUrls - item.url else favoriteUrls + item.url) })
                                             }
                                         }
                                     }
