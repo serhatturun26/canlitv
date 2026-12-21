@@ -19,15 +19,13 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Gradle 8.7 kur
+      - name: Gradle kur
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.7'
-
-      - name: Android SDK hazirla
-        uses: android-actions/setup-android@v3
 
       - name: Debug APK derle
+        env:
+          ANDROID_HOME: /usr/local/lib/android/sdk
+          ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
         run: gradle assembleDebug --no-daemon
 
       - name: APK yukle
