@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -218,6 +219,7 @@ class MainActivity : ComponentActivity() {
             )
 
             var currentScreen by remember { mutableStateOf(AppScreen.WELCOME) }
+            var showCreateListDialog by remember { mutableStateOf(false) }
             var isFullscreen by remember { mutableStateOf(false) }
             var loginTab by remember { mutableStateOf(0) } // 0: Xtream, 1: M3U8, 2: QR
             var navSection by remember { mutableStateOf("Canlı TV") } // Canlı TV, Filmler, Diziler
@@ -261,10 +263,11 @@ class MainActivity : ComponentActivity() {
 
             val hasSavedProfile = user.isNotBlank() || m3uInput.isNotBlank()
 
-            BackHandler(enabled = isFullscreen || showEpisodesDialog || currentScreen != AppScreen.WELCOME) {
+            BackHandler(enabled = isFullscreen || showEpisodesDialog || showCreateListDialog || currentScreen != AppScreen.WELCOME) {
                 when {
                     isFullscreen -> isFullscreen = false
                     showEpisodesDialog -> showEpisodesDialog = false
+                    showCreateListDialog -> showCreateListDialog = false
                     currentScreen == AppScreen.PLAYER -> currentScreen = AppScreen.WELCOME
                     else -> currentScreen = AppScreen.WELCOME
                 }
@@ -530,120 +533,233 @@ class MainActivity : ComponentActivity() {
                         val createFocus = remember { FocusRequester() }
                         LaunchedEffect(Unit) { runCatching { createFocus.requestFocus() } }
 
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(Brush.verticalGradient(listOf(Color(0xFF0A1438), bgDark)))
-                                .padding(horizontal = 28.dp, vertical = 20.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Spacer(Modifier.height(12.dp))
-
+                        Box(modifier = Modifier.fillMaxSize()) {
                             Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Brush.verticalGradient(listOf(Color(0xFF0A1438), bgDark)))
+                                    .padding(horizontal = 28.dp, vertical = 20.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.widthIn(max = 680.dp)
+                                verticalArrangement = Arrangement.SpaceBetween
                             ) {
-                                TvWelcomeLogo()
-                                Spacer(Modifier.height(18.dp))
-                                Text(
-                                    text = "IPTV Player yalnızca bir video oynatıcısıdır.\nUygulama herhangi bir içerik sağlamaz. Kanalları veya filmleri izlemek için kendi oynatma listenizi eklemelisiniz.",
-                                    color = Color(0xFFE2E8F0),
-                                    fontSize = 15.sp,
-                                    lineHeight = 22.sp,
-                                    textAlign = TextAlign.Center
-                                )
-                                if (hasSavedProfile) {
-                                    Spacer(Modifier.height(12.dp))
-                                    var savedFocused by remember { mutableStateOf(false) }
+                                Spacer(Modifier.height(12.dp))
+
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier.widthIn(max = 680.dp)
+                                ) {
+                                    TvWelcomeLogo()
+                                    Spacer(Modifier.height(18.dp))
+                                    Text(
+                                        text = "IPTV Player yalnızca bir video oynatıcısıdır.\nUygulama herhangi bir içerik sağlamaz. Kanalları veya filmleri izlemek için kendi oynatma listenizi eklemelisiniz.",
+                                        color = Color(0xFFE2E8F0),
+                                        fontSize = 15.sp,
+                                        lineHeight = 22.sp,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    if (hasSavedProfile) {
+                                        Spacer(Modifier.height(12.dp))
+                                        var savedFocused by remember { mutableStateOf(false) }
+                                        Box(
+                                            modifier = Modifier
+                                                .onFocusChanged { savedFocused = it.isFocused }
+                                                .focusable()
+                                                .clip(CircleShape)
+                                                .background(if (savedFocused) accentBlue else cardDark)
+                                                .border(2.dp, if (savedFocused) Color.White else borderDark, CircleShape)
+                                                .clickable {
+                                                    if (user.isNotBlank() && pass.isNotBlank()) {
+                                                        applyPayload("xtream|$host|$user|$pass")
+                                                    } else if (m3uInput.isNotBlank()) {
+                                                        applyPayload(m3uInput)
+                                                    } else {
+                                                        showCreateListDialog = true
+                                                    }
+                                                }
+                                                .padding(horizontal = 20.dp, vertical = 8.dp)
+                                        ) {
+                                            Text(
+                                                text = if (isLoading) "Yükleniyor..." else "Kaydedilen listeyi aç",
+                                                color = Color.White,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .widthIn(max = 820.dp)
+                                        .padding(bottom = 12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                ) {
+                                    var createFocused by remember { mutableStateOf(false) }
                                     Box(
                                         modifier = Modifier
-                                            .onFocusChanged { savedFocused = it.isFocused }
+                                            .weight(1f)
+                                            .height(54.dp)
+                                            .focusRequester(createFocus)
+                                            .onFocusChanged { createFocused = it.isFocused }
                                             .focusable()
                                             .clip(CircleShape)
-                                            .background(if (savedFocused) accentBlue else cardDark)
-                                            .border(2.dp, if (savedFocused) Color.White else borderDark, CircleShape)
-                                            .clickable {
-                                                if (user.isNotBlank() && pass.isNotBlank()) {
-                                                    applyPayload("xtream|$host|$user|$pass")
-                                                } else if (m3uInput.isNotBlank()) {
-                                                    applyPayload(m3uInput)
-                                                } else {
-                                                    currentScreen = AppScreen.NEW_LIST
-                                                }
-                                            }
-                                            .padding(horizontal = 20.dp, vertical = 8.dp)
+                                            .background(
+                                                if (createFocused) Color(0xFF4ADE80) else Color(0xFF86B067)
+                                            )
+                                            .border(
+                                                width = if (createFocused) 3.dp else 1.dp,
+                                                color = if (createFocused) Color.White else Color(0xFFBBF7D0),
+                                                shape = CircleShape
+                                            )
+                                            .clickable { showCreateListDialog = true },
+                                        contentAlignment = Alignment.Center
                                     ) {
                                         Text(
-                                            text = if (isLoading) "Yükleniyor..." else "Kaydedilen listeyi aç",
+                                            text = "Yeni liste oluştur",
+                                            color = Color(0xFF090D16),
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 15.sp
+                                        )
+                                    }
+
+                                    var settingsFocused by remember { mutableStateOf(false) }
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(54.dp)
+                                            .onFocusChanged { settingsFocused = it.isFocused }
+                                            .focusable()
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (settingsFocused) accentBlue else Color(0xFF1A2238)
+                                            )
+                                            .border(
+                                                width = if (settingsFocused) 3.dp else 1.5.dp,
+                                                color = if (settingsFocused) Color.White else Color(0xFF64748B),
+                                                shape = CircleShape
+                                            )
+                                            .clickable { currentScreen = AppScreen.SETTINGS },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "Ayarlar",
                                             color = Color.White,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 15.sp
                                         )
                                     }
                                 }
                             }
 
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .widthIn(max = 820.dp)
-                                    .padding(bottom = 12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp)
-                            ) {
-                                var createFocused by remember { mutableStateOf(false) }
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(54.dp)
-                                        .focusRequester(createFocus)
-                                        .onFocusChanged { createFocused = it.isFocused }
-                                        .focusable()
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (createFocused) Color(0xFF4ADE80) else Color(0xFF86B067)
-                                        )
-                                        .border(
-                                            width = if (createFocused) 3.dp else 1.dp,
-                                            color = if (createFocused) Color.White else Color(0xFFBBF7D0),
-                                            shape = CircleShape
-                                        )
-                                        .clickable { currentScreen = AppScreen.NEW_LIST },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "Yeni liste oluştur",
-                                        color = Color(0xFF090D16),
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 15.sp
-                                    )
-                                }
+                            if (showCreateListDialog) {
+                                val m3uFocus = remember { FocusRequester() }
+                                LaunchedEffect(Unit) { runCatching { m3uFocus.requestFocus() } }
 
-                                var settingsFocused by remember { mutableStateOf(false) }
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(54.dp)
-                                        .onFocusChanged { settingsFocused = it.isFocused }
-                                        .focusable()
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (settingsFocused) accentBlue else Color(0xFF1A2238)
+                                Dialog(onDismissRequest = { showCreateListDialog = false }) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .widthIn(max = 520.dp)
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(
+                                                Brush.verticalGradient(
+                                                    listOf(Color(0xFF1B3A7A), Color(0xFF172F66))
+                                                )
+                                            )
+                                            .border(1.dp, Color(0xFF3B82F6).copy(alpha = 0.5f), RoundedCornerShape(4.dp))
+                                            .padding(horizontal = 24.dp, vertical = 10.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        var m3uFocused by remember { mutableStateOf(false) }
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .focusRequester(m3uFocus)
+                                                .onFocusChanged { m3uFocused = it.isFocused }
+                                                .focusable()
+                                                .tvFocusHighlight(
+                                                    isFocused = m3uFocused,
+                                                    cornerRadius = 6
+                                                )
+                                                .clickable {
+                                                    showCreateListDialog = false
+                                                    loginTab = 1
+                                                    currentScreen = AppScreen.NEW_LIST
+                                                }
+                                                .padding(vertical = 16.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = "Yeni M3U liste",
+                                                color = Color.White,
+                                                fontSize = 18.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+
+                                        HorizontalDivider(
+                                            color = Color.White.copy(alpha = 0.55f),
+                                            thickness = 1.dp
                                         )
-                                        .border(
-                                            width = if (settingsFocused) 3.dp else 1.5.dp,
-                                            color = if (settingsFocused) Color.White else Color(0xFF64748B),
-                                            shape = CircleShape
+
+                                        var xtreamFocused by remember { mutableStateOf(false) }
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .onFocusChanged { xtreamFocused = it.isFocused }
+                                                .focusable()
+                                                .tvFocusHighlight(
+                                                    isFocused = xtreamFocused,
+                                                    cornerRadius = 6
+                                                )
+                                                .clickable {
+                                                    showCreateListDialog = false
+                                                    loginTab = 0
+                                                    currentScreen = AppScreen.NEW_LIST
+                                                }
+                                                .padding(vertical = 16.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = "Yeni Xtream Codes liste",
+                                                color = Color.White,
+                                                fontSize = 18.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+
+                                        HorizontalDivider(
+                                            color = Color.White.copy(alpha = 0.35f),
+                                            thickness = 1.dp
                                         )
-                                        .clickable { currentScreen = AppScreen.SETTINGS },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "Ayarlar",
-                                        color = Color.White,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 15.sp
-                                    )
+
+                                        var qrFocused by remember { mutableStateOf(false) }
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .onFocusChanged { qrFocused = it.isFocused }
+                                                .focusable()
+                                                .tvFocusHighlight(
+                                                    isFocused = qrFocused,
+                                                    cornerRadius = 6
+                                                )
+                                                .clickable {
+                                                    showCreateListDialog = false
+                                                    loginTab = 2
+                                                    currentScreen = AppScreen.NEW_LIST
+                                                }
+                                                .padding(vertical = 14.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = "QR Kod ile gönder",
+                                                color = Color(0xFFE0F2FE),
+                                                fontSize = 16.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
