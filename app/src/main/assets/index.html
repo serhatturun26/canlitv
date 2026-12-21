@@ -7,178 +7,201 @@
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
   <style>
     :root {
-      --bg: #0b0b14;
-      --surface: rgba(20, 22, 36, 0.88);
-      --surface-2: rgba(31, 35, 56, 0.94);
-      --border: rgba(255, 255, 255, 0.1);
-      --text: #f3f4f8;
-      --muted: #9aa0b8;
-      --accent: #7c4dff;
-      --accent-2: #00d4ff;
-      --danger: #ff4d6d;
-      --ok: #22c55e;
+      --bg: #090a0f;
+      --surface: #11131d;
+      --surface-2: #181b28;
+      --border: rgba(255, 255, 255, 0.08);
+      --text: #eef0f6;
+      --muted: #8b92a8;
+      --accent: #38bdf8;
+      --accent-soft: rgba(56, 189, 248, 0.14);
+      --danger: #f43f5e;
+      --ok: #34d399;
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     body {
       margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif;
-      background: radial-gradient(circle at top right, rgba(124,77,255,0.2), transparent 45%), var(--bg);
-      color: var(--text); min-height: 100vh;
+      background: var(--bg); color: var(--text); min-height: 100vh;
     }
     .hidden { display: none !important; }
     .login-wrap { min-height: 100vh; display: grid; place-items: center; padding: 18px; }
     .card {
-      width: 100%; max-width: 460px; background: var(--surface); backdrop-filter: blur(18px);
-      border: 1px solid var(--border); border-radius: 22px; padding: 22px;
-      box-shadow: 0 20px 60px rgba(0,0,0,0.45);
+      width: 100%; max-width: 450px; background: var(--surface);
+      border: 1px solid var(--border); border-radius: 18px; padding: 20px;
     }
-    h1 { margin: 0 0 4px; font-size: 22px; }
-    p.sub { margin: 0 0 14px; color: var(--muted); font-size: 13px; }
-    label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 5px; }
+    h1 { margin: 0 0 4px; font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
+    h3 { margin: 0 0 8px; font-size: 15px; }
+    p.sub { margin: 0 0 14px; color: var(--muted); font-size: 12.5px; }
+    label { display: block; font-size: 11.5px; color: var(--muted); margin: 10px 0 5px; }
     input, select, textarea {
-      width: 100%; padding: 11px 13px; border-radius: 12px;
+      width: 100%; padding: 10px 12px; border-radius: 11px;
       border: 1px solid var(--border); background: var(--surface-2);
-      color: var(--text); font-size: 14px; outline: none; font-family: inherit;
+      color: var(--text); font-size: 13.5px; outline: none; font-family: inherit;
     }
     input:focus, select:focus, textarea:focus { border-color: var(--accent); }
     .btn {
-      width: 100%; margin-top: 12px; padding: 12px 15px; border: none; border-radius: 12px;
-      font-weight: 600; font-size: 14px; cursor: pointer; color: #fff;
-      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      width: 100%; margin-top: 10px; padding: 11px 14px; border: none; border-radius: 11px;
+      font-weight: 600; font-size: 13.5px; cursor: pointer; color: #071018;
+      background: var(--accent);
     }
     .btn.secondary { background: var(--surface-2); border: 1px solid var(--border); color: var(--text); }
-    .btn.sm { width: auto; margin: 0; padding: 6px 10px; font-size: 11px; border-radius: 10px; }
+    .btn.sm { width: auto; margin: 0; padding: 6px 10px; font-size: 11.5px; border-radius: 9px; white-space: nowrap; }
     .err {
-      margin-top: 10px; padding: 10px 12px; border-radius: 12px;
-      background: rgba(255,77,109,0.15); border: 1px solid rgba(255,77,109,0.35);
-      color: #ff9cb0; font-size: 13px;
+      margin-top: 10px; padding: 9px 12px; border-radius: 10px;
+      background: rgba(244, 63, 94, 0.14); border: 1px solid rgba(244, 63, 94, 0.35);
+      color: #fda4af; font-size: 12.5px;
     }
     .profiles { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
-    .profile-chip-wrap { display: inline-flex; align-items: center; gap: 4px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px; padding: 2px 6px 2px 10px; }
-    .chip {
-      padding: 4px 2px; border: none; background: transparent; font-size: 12px; cursor: pointer; color: var(--text);
+    .profile-chip-wrap {
+      display: inline-flex; align-items: center; gap: 4px;
+      background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px; padding: 2px 6px 2px 10px;
     }
-    .chip-del { border: none; background: transparent; color: var(--muted); cursor: pointer; font-size: 13px; padding: 0 3px; }
+    .chip { border: none; background: transparent; color: var(--text); font-size: 12px; cursor: pointer; padding: 3px 2px; }
+    .chip-del { border: none; background: transparent; color: var(--muted); cursor: pointer; font-size: 13px; padding: 0 2px; }
     .chip-del:hover { color: var(--danger); }
+
     .app { display: flex; flex-direction: column; min-height: 100vh; }
     header.topbar {
       position: sticky; top: 0; z-index: 20; display: flex; gap: 8px; align-items: center;
-      padding: 10px 12px; background: rgba(11,11,20,0.9); backdrop-filter: blur(14px);
+      padding: 9px 12px; background: rgba(9, 10, 15, 0.92); backdrop-filter: blur(12px);
       border-bottom: 1px solid var(--border);
     }
-    .brand { font-weight: 700; font-size: 14px; white-space: nowrap; }
-    .search { flex: 1; margin: 0; padding: 8px 11px; font-size: 13px; }
-    .player-box { position: relative; background: #000; aspect-ratio: 16/9; max-height: 44vh; width: 100%; overflow: hidden; }
-    video { width: 100%; height: 100%; object-fit: contain; background: #000; transition: object-fit 0.2s; }
+    .brand { font-weight: 700; font-size: 14px; letter-spacing: -0.01em; white-space: nowrap; }
+    .search { flex: 1; margin: 0; padding: 7px 11px; font-size: 13px; border-radius: 10px; }
+
+    .player-box { position: relative; background: #000; aspect-ratio: 16/9; max-height: 36vh; width: 100%; overflow: hidden; }
+    video { width: 100%; height: 100%; object-fit: contain; background: #000; }
     video.fit-cover { object-fit: cover; }
     video.fit-fill { object-fit: fill; }
+
     .now-playing {
-      padding: 9px 12px; display: flex; flex-direction: column; gap: 6px;
-      background: var(--surface); border-bottom: 1px solid var(--border); font-size: 13px;
+      padding: 9px 12px; display: flex; flex-direction: column; gap: 7px;
+      background: var(--surface); border-bottom: 1px solid var(--border);
     }
-    .now-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-    .now-actions { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
-    .epg-line { font-size: 11px; color: var(--accent-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
-    .stream-stats {
-      font-size: 11px; color: var(--muted); display: flex; gap: 10px; flex-wrap: wrap; align-items: center;
+    .now-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
+    .now-sub { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 11px; color: var(--muted); }
+    .epg-line { color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+    .stream-stats { display: flex; gap: 8px; flex-wrap: nowrap; overflow-x: auto; }
+    .now-actions {
+      display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px;
+      scrollbar-width: none;
     }
-    .tabs { display: flex; gap: 6px; padding: 9px 12px; overflow-x: auto; border-bottom: 1px solid var(--border); }
+    .now-actions::-webkit-scrollbar { display: none; }
+
+    .tabs {
+      display: flex; gap: 6px; padding: 8px 12px; overflow-x: auto;
+      background: var(--bg); border-bottom: 1px solid var(--border); scrollbar-width: none;
+    }
+    .tabs::-webkit-scrollbar { display: none; }
     .tab {
-      padding: 7px 12px; border-radius: 999px; border: 1px solid var(--border);
-      background: var(--surface-2); color: var(--muted); font-size: 12px; cursor: pointer; white-space: nowrap;
+      padding: 6px 12px; border-radius: 9px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--muted); font-size: 12px; font-weight: 500;
+      cursor: pointer; white-space: nowrap;
     }
-    .tab.active { background: var(--accent); color: #fff; border-color: transparent; }
-    .cats { display: flex; gap: 7px; padding: 8px 12px 2px; overflow-x: auto; }
+    .tab.active { background: var(--accent-soft); color: var(--accent); border-color: rgba(56, 189, 248, 0.4); }
+
+    .cats {
+      display: flex; gap: 6px; padding: 8px 12px 0; overflow-x: auto; scrollbar-width: none;
+    }
+    .cats::-webkit-scrollbar { display: none; }
     .cat {
-      padding: 6px 10px; border-radius: 10px; background: var(--surface);
-      border: 1px solid var(--border); color: var(--muted); font-size: 12px; cursor: pointer; white-space: nowrap;
+      padding: 5px 10px; border-radius: 8px; background: var(--surface);
+      border: 1px solid var(--border); color: var(--muted); font-size: 11.5px; cursor: pointer; white-space: nowrap;
     }
-    .cat.active { color: var(--text); border-color: var(--accent-2); }
+    .cat.active { color: var(--text); border-color: var(--accent); background: var(--surface-2); }
+
     .group-toolbar {
-      display: flex; gap: 6px; flex-wrap: wrap; align-items: center; justify-content: space-between;
-      padding: 8px 12px 0; font-size: 12px; color: var(--muted);
+      display: flex; gap: 8px; align-items: center; justify-content: space-between;
+      padding: 8px 12px 2px; font-size: 11.5px; color: var(--muted); overflow-x: auto;
     }
-    .groups-wrap { display: flex; flex-direction: column; gap: 14px; padding: 10px 12px 84px; }
+    .group-actions { display: flex; gap: 5px; align-items: center; flex-shrink: 0; }
+
+    .groups-wrap { display: flex; flex-direction: column; gap: 10px; padding: 8px 12px 72px; }
     .group-section {
-      background: rgba(16, 18, 30, 0.72); border: 1px solid var(--border);
-      border-radius: 18px; padding: 10px;
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 14px; padding: 10px;
     }
     .group-header {
-      display: flex; justify-content: space-between; align-items: center; gap: 10px;
-      padding: 4px 4px 10px; border-bottom: 1px solid rgba(255,255,255,0.06); margin-bottom: 10px;
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid var(--border);
     }
-    .group-title { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; color: var(--text); }
-    .group-actions { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
+    .group-title {
+      display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600;
+      min-width: 0; flex: 1;
+    }
+    .group-title > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .group-count {
-      font-size: 11px; color: var(--accent-2); background: rgba(0, 212, 255, 0.12);
-      border: 1px solid rgba(0, 212, 255, 0.25); padding: 2px 8px; border-radius: 999px;
+      font-size: 10.5px; color: var(--muted); background: var(--surface-2);
+      padding: 2px 7px; border-radius: 999px; flex-shrink: 0;
     }
-    .group-more { display: flex; gap: 8px; margin-top: 10px; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 10px; }
+    .group-more { display: flex; gap: 6px; margin-top: 8px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(146px, 1fr)); gap: 8px; }
     .item {
-      background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+      background: var(--surface-2); border: 1px solid var(--border); border-radius: 11px;
       overflow: hidden; cursor: pointer; display: flex; flex-direction: column;
     }
-    .thumb { width: 100%; aspect-ratio: 16/10; object-fit: cover; background: var(--surface-2); }
-    .meta { padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
-    .title { font-size: 12px; font-weight: 600; line-height: 1.25; }
-    .row { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--muted); }
-    .fav-btn { background: none; border: none; color: #fbbf24; font-size: 15px; cursor: pointer; padding: 0; }
+    .thumb { width: 100%; aspect-ratio: 16/10; object-fit: cover; background: #0d0f17; }
+    .meta { padding: 7px 9px; display: flex; flex-direction: column; gap: 4px; }
+    .title { font-size: 12px; font-weight: 500; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .row { display: flex; justify-content: space-between; align-items: center; font-size: 10.5px; color: var(--muted); }
+    .fav-btn { background: none; border: none; color: #fbbf24; font-size: 14px; cursor: pointer; padding: 0; }
+
     .modal {
-      position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,0.72);
+      position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, 0.72);
       display: grid; place-items: center; padding: 16px;
     }
     .modal-box {
-      width: 100%; max-width: 540px; max-height: 82vh; overflow: auto;
-      background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 16px;
+      width: 100%; max-width: 520px; max-height: 82vh; overflow: auto;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 16px;
     }
     .ep-row, .epg-row {
       display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;
       padding: 9px 10px; border-radius: 10px; background: var(--surface-2); margin-bottom: 7px; font-size: 12px;
     }
     .ep-meta { font-size: 11px; color: var(--ok); margin-top: 3px; }
-    .epg-time { color: var(--accent-2); white-space: nowrap; font-weight: 600; font-size: 11px; }
+    .epg-time { color: var(--accent); white-space: nowrap; font-weight: 600; font-size: 11px; }
     .epg-desc { color: var(--muted); font-size: 11px; margin-top: 3px; }
     .colors { display: flex; gap: 10px; margin-top: 8px; }
-    .swatch { width: 28px; height: 28px; border-radius: 50%; border: 2px solid #fff; cursor: pointer; }
+    .swatch { width: 26px; height: 26px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.6); cursor: pointer; }
+
     .item:focus, .tab:focus, .cat:focus, .btn:focus, .chip:focus, .fav-btn:focus {
-      outline: 2px solid var(--accent-2); outline-offset: 2px;
-      box-shadow: 0 0 0 4px rgba(0, 212, 255, 0.25); transform: scale(1.02); transition: transform 0.12s ease;
+      outline: 2px solid var(--accent); outline-offset: 2px;
     }
     .ch-badge {
-      position: fixed; top: 68px; right: 16px; z-index: 60;
-      background: rgba(11, 11, 20, 0.92); border: 1px solid var(--accent-2);
-      border-radius: 12px; padding: 8px 14px; font-size: 20px; font-weight: 700; color: var(--accent-2);
+      position: fixed; top: 64px; right: 14px; z-index: 60;
+      background: var(--surface); border: 1px solid var(--accent);
+      border-radius: 10px; padding: 7px 12px; font-size: 18px; font-weight: 700; color: var(--accent);
     }
     .toast {
-      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 80;
-      background: rgba(20, 22, 36, 0.96); border: 1px solid var(--accent-2);
-      color: var(--text); padding: 9px 16px; border-radius: 999px; font-size: 12px;
+      position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 80;
+      background: var(--surface-2); border: 1px solid var(--border);
+      color: var(--text); padding: 8px 14px; border-radius: 999px; font-size: 12px;
     }
   </style>
 </head>
 <body>
   <div id="loginView" class="login-wrap">
     <div class="card">
-      <h1>Xtream Pro IPTV Player</h1>
-      <p class="sub">Grup Görünümü • Çoklu M3U • Günlük EPG • Android TV</p>
+      <h1>Xtream Pro</h1>
+      <p class="sub">Grup Görünümü • M3U URL & Dosya • EPG</p>
       <div id="profileList" class="profiles"></div>
       <label>Profil Adı (Opsiyonel)</label>
       <input id="profileName" type="text" placeholder="Ev Hesabı" />
       <label>Sunucu URL (Port dahil)</label>
-      <input id="serverUrl" type="text" placeholder="http://hdl27z.dynuddns.com:80" />
+      <input id="serverUrl" type="text" placeholder="http://sunucu:80" />
       <label>Kullanıcı Adı</label>
       <input id="username" type="text" placeholder="kullanici" />
       <label>Şifre</label>
       <input id="password" type="password" placeholder="••••••••" />
       <label>Canlı Yayın Formatı</label>
       <select id="streamFormat">
-        <option value="m3u8">HLS (.m3u8) - Önerilen</option>
+        <option value="m3u8">HLS (.m3u8)</option>
         <option value="ts">MPEG-TS (.ts)</option>
       </select>
       <div id="loginError" class="err hidden"></div>
-      <button id="loginBtn" class="btn">Kaydet ve Giriş Yap</button>
-      <button id="m3uQuickBtn" class="btn secondary">M3U URL / Dosya ile Yükle</button>
-      <button id="demoBtn" class="btn secondary">Demo Modu ile Dene</button>
+      <button id="loginBtn" class="btn">Kaydet ve Giriş</button>
+      <button id="m3uQuickBtn" class="btn secondary">M3U URL / Dosya</button>
+      <button id="demoBtn" class="btn secondary">Demo Modu</button>
     </div>
   </div>
 
@@ -192,29 +215,32 @@
     <div class="player-box">
       <video id="video" controls playsinline autoplay></video>
     </div>
+
     <div class="now-playing">
       <div class="now-top">
         <span id="nowTitle">Oynatmak için bir içerik seçin</span>
-        <span id="accountBadge" style="color:var(--ok);font-size:11px;"></span>
+        <span id="accountBadge" style="color:var(--ok);font-size:11px;flex-shrink:0;"></span>
       </div>
       <div class="now-actions">
         <button id="prevBtn" class="btn sm secondary">◀ Önceki</button>
         <button id="nextBtn" class="btn sm secondary">Sonraki ▶</button>
         <button id="retryBtn" class="btn sm secondary">Yenile</button>
         <button id="epgBtn" class="btn sm secondary">EPG</button>
+        <button id="fitBtn" class="btn sm secondary">Oran: Sığdır</button>
+        <button id="autoNextBtn" class="btn sm secondary">Oto: Açık</button>
+        <button id="sleepBtn" class="btn sm secondary">Uyku: Kapalı</button>
         <button id="externalBtn" class="btn sm secondary">Dış Oynatıcı</button>
         <button id="copyUrlBtn" class="btn sm secondary">URL Kopyala</button>
-        <button id="fitBtn" class="btn sm secondary">Oran: Sığdır</button>
-        <button id="autoNextBtn" class="btn sm secondary">Oto-Geçiş: Açık</button>
-        <button id="sleepBtn" class="btn sm secondary">Uyku: Kapalı</button>
         <button id="rotateBtn" class="btn sm secondary">Döndür</button>
         <button id="pipBtn" class="btn sm secondary">PiP</button>
       </div>
-      <div id="epgLine" class="epg-line" title="Program akışı için tıklayın">EPG: Yayın bilgisi bekleniyor</div>
-      <div id="streamStats" class="stream-stats">
-        <span id="statRes">Çözünürlük: -</span>
-        <span id="statBuf">Tampon: -</span>
-        <span id="statState">Durum: Bekliyor</span>
+      <div class="now-sub">
+        <span id="epgLine" class="epg-line" title="Program akışı için tıklayın">EPG bekleniyor</span>
+        <div class="stream-stats">
+          <span id="statRes">-</span>
+          <span id="statBuf">0.0s</span>
+          <span id="statState">Hazır</span>
+        </div>
       </div>
     </div>
 
@@ -228,37 +254,39 @@
     </div>
 
     <div id="catBar" class="cats"></div>
+
     <div id="groupToolbar" class="group-toolbar hidden">
       <span id="resultSummary">0 içerik</span>
       <div class="group-actions">
-        <select id="groupSortSelect" style="width:auto;padding:5px 8px;font-size:11px;border-radius:10px;">
-          <option value="api">Sıra: API</option>
-          <option value="az">Sıra: A → Z</option>
-          <option value="count">Sıra: Çoktan Aza</option>
+        <select id="groupSortSelect" style="width:auto;padding:4px 8px;font-size:11px;border-radius:8px;">
+          <option value="api">API</option>
+          <option value="az">A → Z</option>
+          <option value="count">Adet</option>
         </select>
-        <button id="collapseAllBtn" class="btn sm secondary">Tümünü Daralt</button>
-        <button id="expandAllBtn" class="btn sm secondary">Tümünü Aç</button>
-        <button id="showHiddenBtn" class="btn sm secondary">Gizli Gruplar (0)</button>
+        <button id="collapseAllBtn" class="btn sm secondary">Daralt</button>
+        <button id="expandAllBtn" class="btn sm secondary">Aç</button>
+        <button id="showHiddenBtn" class="btn sm secondary">Gizli (0)</button>
       </div>
     </div>
+
     <div id="contentGrid" class="groups-wrap"></div>
 
     <div id="settingsPanel" class="card hidden" style="margin:12px;max-width:none;">
       <h3>Tema Rengi</h3>
       <div class="colors" id="swatches"></div>
-      <label style="margin-top:16px;">Ebeveyn Kilidi (4 Haneli PIN)</label>
+      <label style="margin-top:14px;">Ebeveyn Kilidi (4 Haneli PIN)</label>
       <div style="display:flex;gap:8px;">
-        <input id="pinInput" type="password" maxlength="4" placeholder="Örn: 1234" />
-        <button id="savePinBtn" class="btn secondary" style="margin:0;width:auto;white-space:nowrap;">PIN Kaydet</button>
+        <input id="pinInput" type="password" maxlength="4" placeholder="1234" />
+        <button id="savePinBtn" class="btn secondary" style="margin:0;width:auto;">Kaydet</button>
       </div>
-      <p id="accountInfo" class="sub" style="margin-top:14px;"></p>
+      <p id="accountInfo" class="sub" style="margin-top:12px;"></p>
       <label>Yedek / Geri Yükleme (JSON)</label>
-      <textarea id="backupBox" rows="4" placeholder="Dışa aktarılan JSON burada görünür veya yapıştırıp geri yükleyebilirsin."></textarea>
+      <textarea id="backupBox" rows="4"></textarea>
       <div style="display:flex;gap:8px;margin-top:8px;">
-        <button id="exportBtn" class="btn secondary" style="margin:0;">JSON Dışa Aktar</button>
-        <button id="importBtn" class="btn" style="margin:0;">JSON İçe Aktar</button>
+        <button id="exportBtn" class="btn secondary" style="margin:0;">Dışa Aktar</button>
+        <button id="importBtn" class="btn" style="margin:0;">İçe Aktar</button>
       </div>
-      <button id="clearHistoryBtn" class="btn secondary">İzleme Geçmişini Temizle</button>
+      <button id="clearHistoryBtn" class="btn secondary">Geçmişi Temizle</button>
     </div>
   </div>
 
@@ -285,7 +313,7 @@
 
   <div id="m3uModal" class="modal hidden">
     <div class="modal-box" style="max-width:420px;">
-      <strong style="display:block;margin-bottom:8px;">M3U / M3U8 Playlist URL</strong>
+      <strong style="display:block;margin-bottom:8px;">M3U / M3U8 Yükle</strong>
       <input id="m3uProfileInput" type="text" placeholder="Profil Adı (Opsiyonel)" style="margin-bottom:8px;" />
       <input id="m3uUrlInput" type="url" placeholder="http://ornek.com/playlist.m3u8" />
       <label style="margin-top:8px;">veya Cihazdan .m3u / .m3u8 Dosyası Seç</label>
@@ -441,7 +469,7 @@
         state.mode = 'm3u'; state.liveCats = parsed.cats; state.liveStreams = parsed.items;
         state.vodCats = []; state.vodStreams = []; state.seriesCats = []; state.seriesList = [];
         $('m3uModal').classList.add('hidden');
-        $('accountBadge').textContent = 'M3U'; $('accountInfo').textContent = `M3U yüklendi • ${parsed.items.length} kanal`;
+        $('accountBadge').textContent = 'M3U'; $('accountInfo').textContent = `M3U • ${parsed.items.length} kanal`;
         enterApp();
       } catch (e) { errEl.textContent = e.message || 'M3U yüklenemedi.'; errEl.classList.remove('hidden'); }
     }
@@ -458,17 +486,14 @@
         { stream_id: 'v1', name: 'Demo Film 1', category_id: '10', stream_icon: '', container_extension: 'm3u8', url: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8' },
         { stream_id: 'v2', name: 'Demo Film 2', category_id: '11', stream_icon: '', container_extension: 'm3u8', url: 'https://test-streams.mux.dev/pts_shift/index.m3u8' }
       ];
-      state.seriesCats = [{ category_id: '20', category_name: 'Bilim Kurgu' }, { category_id: '21', category_name: 'Dram' }];
+      state.seriesCats = [{ category_id: '20', category_name: 'Bilim Kurgu' }];
       state.seriesList = [
         { series_id: 's1', name: 'Demo Dizi', category_id: '20', cover: '', demoEpisodes: [
           { id: 'e1', title: 'S01E01 - Başlangıç', url: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8' },
           { id: 'e2', title: 'S01E02 - Devam', url: 'https://test-streams.mux.dev/pts_shift/index.m3u8' }
-        ]},
-        { series_id: 's2', name: 'Demo Dram Dizisi', category_id: '21', cover: '', demoEpisodes: [
-          { id: 'e3', title: 'S01E01 - İlk Gün', url: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8' }
         ]}
       ];
-      $('accountBadge').textContent = 'DEMO'; $('accountInfo').textContent = 'Demo modunda çalışıyor.'; enterApp();
+      $('accountBadge').textContent = 'DEMO'; $('accountInfo').textContent = 'Demo modu'; enterApp();
     }
 
     async function loginXtream() {
@@ -490,7 +515,7 @@
         state.liveCats = lc || []; state.liveStreams = ls || []; state.vodCats = vc || []; state.vodStreams = vs || []; state.seriesCats = sc || []; state.seriesList = ss || [];
         const exp = auth.user_info.exp_date ? new Date(Number(auth.user_info.exp_date) * 1000).toLocaleDateString('tr-TR') : 'Sınırsız';
         $('accountBadge').textContent = auth.user_info.status || 'AKTİF';
-        $('accountInfo').textContent = `Kullanıcı: ${user} • Bitiş: ${exp} • Bağlantı: ${auth.user_info.active_cons || 0}/${auth.user_info.max_connections || '?'}`;
+        $('accountInfo').textContent = `${user} • Bitiş: ${exp} • ${auth.user_info.active_cons || 0}/${auth.user_info.max_connections || '?'}`;
         enterApp();
       } catch (e) { errEl.textContent = e.message || 'Bağlantı hatası'; errEl.classList.remove('hidden'); }
     }
@@ -511,33 +536,32 @@
     }
 
     async function loadEpg(streamId) {
-      if (state.mode !== 'xtream' || !streamId) { $('epgLine').textContent = 'EPG: Canlı / VOD yayını'; return; }
+      if (state.mode !== 'xtream' || !streamId) { $('epgLine').textContent = 'Canlı / VOD'; return; }
       try {
         const listings = await fetchEpgListings(streamId); const first = listings[0];
         if (first) {
-          const next = listings[1] ? ` → Sonraki: ${decodeBase64Utf8(listings[1].title || '')}` : '';
-          $('epgLine').textContent = `EPG: ${decodeBase64Utf8(first.title || '')}${next}`;
-        } else $('epgLine').textContent = 'EPG: Şu an kayıtlı program yok';
-      } catch (_) { $('epgLine').textContent = 'EPG: Alınamadı'; }
+          const next = listings[1] ? ` → ${decodeBase64Utf8(listings[1].title || '')}` : '';
+          $('epgLine').textContent = `${decodeBase64Utf8(first.title || '')}${next}`;
+        } else $('epgLine').textContent = 'EPG yok';
+      } catch (_) { $('epgLine').textContent = 'EPG alınamadı'; }
     }
 
     async function openEpgModal() {
       const cur = state.currentStream; $('epgModalTitle').textContent = cur ? `EPG — ${cur.title}` : 'Yayın Akışı (EPG)';
-      $('epgList').innerHTML = '<p class="sub">Yayın akışı yükleniyor...</p>'; $('epgModal').classList.remove('hidden');
+      $('epgList').innerHTML = '<p class="sub">Yükleniyor...</p>'; $('epgModal').classList.remove('hidden');
       if (state.mode === 'demo') {
         $('epgList').innerHTML = [
-          { start: '20:00', title: 'Ana Haber Bülteni', desc: 'Günün öne çıkan gelişmeleri ve canlı bağlantılar.' },
-          { start: '21:00', title: 'Haftanın Dosyası', desc: 'Özel röportajlar ve analiz.' },
-          { start: '22:30', title: 'Gece Bülteni', desc: 'Spor ve kültür sanat özetleri.' }
+          { start: '20:00', title: 'Ana Haber', desc: 'Günün öne çıkan gelişmeleri.' },
+          { start: '21:00', title: 'Haftanın Dosyası', desc: 'Özel analiz.' }
         ].map((r) => `<div class="epg-row"><div><strong>${r.title}</strong><div class="epg-desc">${r.desc}</div></div><span class="epg-time">${r.start}</span></div>`).join('');
         return;
       }
-      if (state.mode !== 'xtream' || !cur?.id || String(cur.id).startsWith('m3u_')) { $('epgList').innerHTML = '<p class="sub">Bu kaynak için EPG akışı bulunmuyor.</p>'; return; }
+      if (state.mode !== 'xtream' || !cur?.id || String(cur.id).startsWith('m3u_')) { $('epgList').innerHTML = '<p class="sub">EPG bulunmuyor.</p>'; return; }
       try {
         const listings = await fetchEpgListings(cur.id);
-        if (!listings.length) { $('epgList').innerHTML = '<p class="sub">Kayıtlı program akışı yok.</p>'; return; }
+        if (!listings.length) { $('epgList').innerHTML = '<p class="sub">Kayıtlı program yok.</p>'; return; }
         $('epgList').innerHTML = listings.map((ep) => `<div class="epg-row"><div><strong>${decodeBase64Utf8(ep.title || 'Program')}</strong>${decodeBase64Utf8(ep.description || '') ? `<div class="epg-desc">${decodeBase64Utf8(ep.description || '')}</div>` : ''}</div><span class="epg-time">${ep.start || ep.stop || ''}</span></div>`).join('');
-      } catch (e) { $('epgList').innerHTML = `<p class="sub">EPG alınamadı: ${e.message}</p>`; }
+      } catch (e) { $('epgList').innerHTML = `<p class="sub">${e.message}</p>`; }
     }
 
     function playStream(title, url, kind = 'live', id = '', thumb = '', index = -1, isRetry = false) {
@@ -549,7 +573,7 @@
       $('nowTitle').textContent = title;
       pushHistory({ title, url, kind, id, thumb, at: Date.now() });
       if (kind === 'live' && id && !String(id).startsWith('m3u_')) loadEpg(id);
-      else $('epgLine').textContent = kind === 'vod' ? 'Film Oynatılıyor' : 'Dizi / Akış Oynatılıyor';
+      else $('epgLine').textContent = kind === 'vod' ? 'Film' : 'Dizi';
 
       const video = $('video'); if (state.hls) { state.hls.destroy(); state.hls = null; } video.onerror = null;
       const tryFallback = () => { if (url.endsWith('.m3u8')) { video.src = url.replace(/\.m3u8$/, '.ts'); video.play().catch(() => {}); } };
@@ -566,7 +590,7 @@
 
     function scheduleReconnect() {
       const cur = state.currentStream; if (!cur || cur.kind !== 'live' || reconnectAttempts >= 3 || reconnectTimer) return;
-      reconnectAttempts += 1; $('statState').textContent = `Durum: Yeniden bağlanıyor (${reconnectAttempts}/3)...`;
+      reconnectAttempts += 1; $('statState').textContent = `Tekrar (${reconnectAttempts}/3)`;
       reconnectTimer = setTimeout(() => { reconnectTimer = null; playStream(cur.title, cur.url, cur.kind, cur.id, cur.thumb, state.currentIndex, true); }, 3000);
     }
 
@@ -582,14 +606,14 @@
       $('episodeList').innerHTML = eps.map((ep) => {
         const pos = state.resumeMap[ep.url] || 0;
         const badge = pos > 10 ? `<div class="ep-meta">Kaldığı yer: ${formatSec(pos)}</div>` : '';
-        return `<div class="ep-row"><div><span>${ep.title}</span>${badge}</div><button class="btn sm" data-u="${encodeURIComponent(ep.url)}" data-t="${encodeURIComponent(ep.title)}">${pos > 10 ? 'Devam Et' : 'İzle'}</button></div>`;
+        return `<div class="ep-row"><div><span>${ep.title}</span>${badge}</div><button class="btn sm" data-u="${encodeURIComponent(ep.url)}" data-t="${encodeURIComponent(ep.title)}">${pos > 10 ? 'Devam' : 'İzle'}</button></div>`;
       }).join('');
       bindEpisodeClicks(cover);
     }
 
     async function openSeriesModal(item) {
       $('seriesTitle').textContent = item.name || 'Dizi'; $('seasonSelect').innerHTML = '';
-      $('episodeList').innerHTML = '<p class="sub">Bölümler yükleniyor...</p>'; $('seriesModal').classList.remove('hidden');
+      $('episodeList').innerHTML = '<p class="sub">Yükleniyor...</p>'; $('seriesModal').classList.remove('hidden');
       if (item.demoEpisodes) {
         $('seasonSelect').innerHTML = '<option value="1">Sezon 1</option>';
         renderEpisodeRows(item.demoEpisodes, item.cover); return;
@@ -609,7 +633,7 @@
         };
         $('seasonSelect').onchange = (e) => loadSeason(e.target.value);
         loadSeason(seasons[0]);
-      } catch (e) { $('episodeList').innerHTML = `<p class="sub">Bölümler alınamadı: ${e.message}</p>`; }
+      } catch (e) { $('episodeList').innerHTML = `<p class="sub">${e.message}</p>`; }
     }
 
     function bindEpisodeClicks(thumb) {
@@ -626,7 +650,7 @@
 
     function renderCardHtml(it, idx, isFav) {
       const resumeSec = (it.kind !== 'live' && state.resumeMap[it.url] > 10) ? ` • ${formatSec(state.resumeMap[it.url])}` : '';
-      return `<div class="item" tabindex="0" data-idx="${idx}"><img class="thumb" src="${it.thumb || ''}" onerror="this.style.opacity=0.2" /><div class="meta"><div class="title">${idx + 1}. ${it.name || 'İsimsiz'}</div><div class="row"><span>${(it.kind || 'item').toUpperCase()}${resumeSec}</span><button class="fav-btn" data-fav-idx="${idx}">${isFav ? '★' : '☆'}</button></div></div></div>`;
+      return `<div class="item" tabindex="0" data-idx="${idx}"><img class="thumb" src="${it.thumb || ''}" onerror="this.style.opacity=0.15" /><div class="meta"><div class="title">${idx + 1}. ${it.name || 'İsimsiz'}</div><div class="row"><span>${(it.kind || 'item').toUpperCase()}${resumeSec}</span><button class="fav-btn" data-fav-idx="${idx}">${isFav ? '★' : '☆'}</button></div></div></div>`;
     }
 
     function render() {
@@ -675,7 +699,7 @@
         });
 
         const totalHidden = Object.keys(state.hiddenGroups).filter((k) => k.startsWith(`${state.tab}_`) && state.hiddenGroups[k]).length;
-        $('showHiddenBtn').textContent = state.showHiddenGroups ? 'Gizlileri Sakla' : `Gizli Gruplar (${totalHidden})`;
+        $('showHiddenBtn').textContent = state.showHiddenGroups ? 'Gizlileri Sakla' : `Gizli (${totalHidden})`;
         $('resultSummary').textContent = `${enriched.length} içerik • ${grouped.size} grup${hiddenCountInTab ? ` (${hiddenCountInTab} gizli)` : ''}`;
         if (!grouped.size) { $('contentGrid').innerHTML = '<p class="sub" style="padding:12px;">İçerik bulunamadı.</p>'; return; }
 
@@ -690,7 +714,7 @@
           const cards = visibleEntries.map(({ it, idx }) => renderCardHtml(it, idx, state.favs.some((f) => f.key === it.key))).join('');
           const isHiddenGroup = !!state.hiddenGroups[grp.gKey];
 
-          return `<section class="group-section"><div class="group-header"><div class="group-title"><span>${grp.catName}</span><span class="group-count">${grp.entries.length}</span></div><div class="group-actions"><button class="btn sm secondary group-hide" data-gk="${grp.gKey}">${isHiddenGroup ? 'Göster' : 'Gizle'}</button><button class="btn sm secondary group-toggle" data-gk="${grp.gKey}">${isCollapsed ? 'Aç' : 'Daralt'}</button></div></div><div class="grid ${isCollapsed ? 'hidden' : ''}">${cards}</div>${(!isCollapsed && remaining > 0) ? `<div class="group-more"><button class="btn sm secondary group-more-btn" data-gk="${grp.gKey}" data-step="48">+48 Daha Göster (${remaining} kaldı)</button><button class="btn sm secondary group-more-btn" data-gk="${grp.gKey}" data-step="999999">Tümünü Göster</button></div>` : ''}</section>`;
+          return `<section class="group-section"><div class="group-header"><div class="group-title"><span>${grp.catName}</span><span class="group-count">${grp.entries.length}</span></div><div class="group-actions"><button class="btn sm secondary group-hide" data-gk="${grp.gKey}">${isHiddenGroup ? 'Göster' : 'Gizle'}</button><button class="btn sm secondary group-toggle" data-gk="${grp.gKey}">${isCollapsed ? 'Aç' : 'Daralt'}</button></div></div><div class="grid ${isCollapsed ? 'hidden' : ''}">${cards}</div>${(!isCollapsed && remaining > 0) ? `<div class="group-more"><button class="btn sm secondary group-more-btn" data-gk="${grp.gKey}" data-step="48">+48 (${remaining})</button><button class="btn sm secondary group-more-btn" data-gk="${grp.gKey}" data-step="999999">Tümü</button></div>` : ''}</section>`;
         }).join('');
 
         $('contentGrid').querySelectorAll('.group-toggle').forEach((btn) => { btn.onclick = () => { const k = btn.dataset.gk; state.collapsedGroups[k] = !state.collapsedGroups[k]; localStorage.setItem('xtream_collapsed', JSON.stringify(state.collapsedGroups)); render(); }; });
@@ -709,10 +733,10 @@
     function updateStreamStats() {
       const video = $('video'); if (!video) return;
       const w = video.videoWidth || 0, h = video.videoHeight || 0;
-      $('statRes').textContent = (w && h) ? `Çözünürlük: ${w}x${h}` : 'Çözünürlük: -';
+      $('statRes').textContent = (w && h) ? `${w}x${h}` : '-';
       let bufSec = 0; try { if (video.buffered && video.buffered.length > 0) bufSec = Math.max(0, video.buffered.end(video.buffered.length - 1) - video.currentTime); } catch (_) {}
-      $('statBuf').textContent = `Tampon: ${bufSec.toFixed(1)}s`;
-      if (!reconnectTimer) $('statState').textContent = video.paused ? 'Durum: Duraklatıldı' : (video.readyState < 3 ? 'Durum: Yükleniyor...' : 'Durum: Oynatılıyor');
+      $('statBuf').textContent = `${bufSec.toFixed(1)}s`;
+      if (!reconnectTimer) $('statState').textContent = video.paused ? 'Duraklatıldı' : (video.readyState < 3 ? 'Yükleniyor' : 'Canlı');
     }
 
     setInterval(() => {
@@ -722,7 +746,7 @@
     }, 1500);
 
     const videoEl = $('video');
-    videoEl.addEventListener('playing', () => { reconnectAttempts = 0; if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; } $('statState').textContent = 'Durum: Oynatılıyor'; });
+    videoEl.addEventListener('playing', () => { reconnectAttempts = 0; if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; } $('statState').textContent = 'Canlı'; });
     videoEl.addEventListener('ended', () => { if (!state.autoNext || !state.playlist.length) return; const cur = state.currentStream; if (cur && cur.kind === 'live') return; $('nextBtn').click(); });
 
     document.addEventListener('keydown', (e) => {
@@ -742,9 +766,14 @@
       if (e.key === 'ChannelDown' || e.key === 'PageDown') $('prevBtn').click();
     });
 
-    const palette = ['#7c4dff', '#00d4ff', '#22c55e', '#f59e0b', '#ec4899', '#ef4444'];
+    const palette = ['#38bdf8', '#8b5cf6', '#34d399', '#f59e0b', '#fb7185', '#e2e8f0'];
     $('swatches').innerHTML = palette.map((c) => `<button class="swatch" style="background:${c}" data-c="${c}"></button>`).join('');
-    $('swatches').querySelectorAll('.swatch').forEach((s) => { s.onclick = () => document.documentElement.style.setProperty('--accent', s.dataset.c); });
+    $('swatches').querySelectorAll('.swatch').forEach((s) => {
+      s.onclick = () => {
+        document.documentElement.style.setProperty('--accent', s.dataset.c);
+        document.documentElement.style.setProperty('--accent-soft', `${s.dataset.c}24`);
+      };
+    });
 
     renderProfiles();
     if (state.profiles[0] && state.profiles[0].type !== 'm3u') { const p = state.profiles[0]; $('profileName').value = p.name || ''; $('serverUrl').value = p.server || ''; $('username').value = p.user || ''; $('password').value = p.pass || ''; $('streamFormat').value = p.format || 'm3u8'; }
@@ -755,32 +784,17 @@
     $('m3uCancelBtn').onclick = () => $('m3uModal').classList.add('hidden');
     $('m3uConfirmBtn').onclick = () => loadM3UUrl($('m3uUrlInput').value, $('m3uProfileInput').value);
     $('m3uFileInput').onchange = async (e) => {
-      const file = e.target.files && e.target.files[0];
-      if (!file) return;
-      const errEl = $('m3uError');
-      errEl.classList.add('hidden');
+      const file = e.target.files && e.target.files[0]; if (!file) return;
+      const errEl = $('m3uError'); errEl.classList.add('hidden');
       try {
-        const text = await file.text();
-        const parsed = parseM3U(text);
-        if (!parsed.items.length) throw new Error('Dosya içinde oynatılabilir kanal bulunamadı.');
-        state.mode = 'm3u';
-        state.liveCats = parsed.cats;
-        state.liveStreams = parsed.items;
-        state.vodCats = [];
-        state.vodStreams = [];
-        state.seriesCats = [];
-        state.seriesList = [];
-        $('m3uModal').classList.add('hidden');
-        $('accountBadge').textContent = 'M3U';
-        $('accountInfo').textContent = `Yerel M3U yüklendi (${file.name}) • ${parsed.items.length} kanal`;
-        enterApp();
-        showToast(`${parsed.items.length} kanal yüklendi`);
-      } catch (err) {
-        errEl.textContent = err.message || 'Dosya okunamadı.';
-        errEl.classList.remove('hidden');
-      } finally {
-        e.target.value = '';
-      }
+        const parsed = parseM3U(await file.text());
+        if (!parsed.items.length) throw new Error('Kanal bulunamadı.');
+        state.mode = 'm3u'; state.liveCats = parsed.cats; state.liveStreams = parsed.items;
+        state.vodCats = []; state.vodStreams = []; state.seriesCats = []; state.seriesList = [];
+        $('m3uModal').classList.add('hidden'); $('accountBadge').textContent = 'M3U';
+        $('accountInfo').textContent = `${file.name} • ${parsed.items.length} kanal`; enterApp(); showToast(`${parsed.items.length} kanal yüklendi`);
+      } catch (err) { errEl.textContent = err.message || 'Dosya okunamadı.'; errEl.classList.remove('hidden'); }
+      finally { e.target.value = ''; }
     };
     $('demoBtn').onclick = loadDemoData;
     $('closeModalBtn').onclick = () => $('seriesModal').classList.add('hidden');
@@ -788,14 +802,14 @@
     $('pinCancelBtn').onclick = () => finishPin(false);
     $('pinConfirmBtn').onclick = () => { if ($('pinVerifyInput').value.trim() === state.pin) finishPin(true); else { $('pinError').textContent = 'PIN hatalı.'; $('pinError').classList.remove('hidden'); } };
     $('clearHistoryBtn').onclick = () => { state.history = []; localStorage.removeItem('xtream_history'); render(); showToast('Geçmiş temizlendi'); };
-    $('savePinBtn').onclick = () => { const val = $('pinInput').value.trim(); if (val && !/^\d{4}$/.test(val)) { showToast('PIN 4 haneli rakam olmalı'); return; } state.pin = val; localStorage.setItem('xtream_pin', val); showToast(val ? 'PIN kaydedildi' : 'PIN kaldırıldı'); };
+    $('savePinBtn').onclick = () => { const val = $('pinInput').value.trim(); if (val && !/^\d{4}$/.test(val)) { showToast('4 haneli rakam girin'); return; } state.pin = val; localStorage.setItem('xtream_pin', val); showToast(val ? 'PIN kaydedildi' : 'PIN kaldırıldı'); };
     $('groupSortSelect').onchange = (e) => { state.groupSort = e.target.value; render(); };
     $('collapseAllBtn').onclick = () => { state.playlist.forEach((it) => { state.collapsedGroups[`${state.tab}_${it.catId}`] = true; }); localStorage.setItem('xtream_collapsed', JSON.stringify(state.collapsedGroups)); render(); };
     $('expandAllBtn').onclick = () => { state.playlist.forEach((it) => { state.collapsedGroups[`${state.tab}_${it.catId}`] = false; }); localStorage.setItem('xtream_collapsed', JSON.stringify(state.collapsedGroups)); render(); };
     $('showHiddenBtn').onclick = async () => { if (!state.showHiddenGroups && !(await requestPin())) return; state.showHiddenGroups = !state.showHiddenGroups; render(); };
     $('externalBtn').onclick = () => { const cur = state.currentStream || state.lastStream; if (!cur?.url) { showToast('Önce yayın seçin'); return; } if (window.AndroidBridge?.openExternalPlayer) window.AndroidBridge.openExternalPlayer(cur.url, cur.title || 'Xtream Pro'); else window.open(cur.url, '_blank'); };
-    $('copyUrlBtn').onclick = () => { const url = state.currentStream?.url || state.lastStream?.url; if (!url) return; navigator.clipboard?.writeText(url).then(() => showToast('Akış URL kopyalandı')).catch(() => showToast('Kopyalanamadı')); };
-    $('exportBtn').onclick = () => { $('backupBox').value = JSON.stringify({ profiles: state.profiles, favs: state.favs, history: state.history, hiddenGroups: state.hiddenGroups }, null, 2); showToast('JSON hazırlandı'); };
+    $('copyUrlBtn').onclick = () => { const url = state.currentStream?.url || state.lastStream?.url; if (!url) return; navigator.clipboard?.writeText(url).then(() => showToast('URL kopyalandı')).catch(() => showToast('Kopyalanamadı')); };
+    $('exportBtn').onclick = () => { $('backupBox').value = JSON.stringify({ profiles: state.profiles, favs: state.favs, history: state.history, hiddenGroups: state.hiddenGroups }, null, 2); showToast('JSON hazır'); };
     $('importBtn').onclick = () => {
       try {
         const data = JSON.parse($('backupBox').value);
@@ -803,14 +817,14 @@
         if (Array.isArray(data.favs)) { state.favs = data.favs; localStorage.setItem('xtream_favs', JSON.stringify(state.favs)); }
         if (Array.isArray(data.history)) { state.history = data.history; localStorage.setItem('xtream_history', JSON.stringify(state.history)); }
         if (data.hiddenGroups && typeof data.hiddenGroups === 'object') { state.hiddenGroups = data.hiddenGroups; localStorage.setItem('xtream_hidden_groups', JSON.stringify(state.hiddenGroups)); }
-        showToast('Yedek geri yüklendi'); render();
+        showToast('Yedek yüklendi'); render();
       } catch (_) { showToast('Geçersiz JSON'); }
     };
     $('prevBtn').onclick = () => { if (!state.playlist.length) return; const i = (state.currentIndex - 1 + state.playlist.length) % state.playlist.length; const it = state.playlist[i]; playStream(it.name, it.url, it.kind, it.id, it.thumb, i); };
     $('nextBtn').onclick = () => { if (!state.playlist.length) return; const i = (state.currentIndex + 1) % state.playlist.length; const it = state.playlist[i]; playStream(it.name, it.url, it.kind, it.id, it.thumb, i); };
     $('retryBtn').onclick = () => { const c = state.currentStream || state.lastStream; if (!c?.url) return; playStream(c.title, c.url, c.kind, c.id, c.thumb, state.currentIndex); };
     $('fitBtn').onclick = () => { const video = $('video'); state.fitMode = (state.fitMode + 1) % 3; video.classList.remove('fit-cover', 'fit-fill'); if (state.fitMode === 1) { video.classList.add('fit-cover'); $('fitBtn').textContent = 'Oran: Kırp'; } else if (state.fitMode === 2) { video.classList.add('fit-fill'); $('fitBtn').textContent = 'Oran: Doldur'; } else { $('fitBtn').textContent = 'Oran: Sığdır'; } };
-    $('autoNextBtn').onclick = () => { state.autoNext = !state.autoNext; $('autoNextBtn').textContent = state.autoNext ? 'Oto-Geçiş: Açık' : 'Oto-Geçiş: Kapalı'; showToast(state.autoNext ? 'Otomatik geçiş açık' : 'Otomatik geçiş kapalı'); };
+    $('autoNextBtn').onclick = () => { state.autoNext = !state.autoNext; $('autoNextBtn').textContent = state.autoNext ? 'Oto: Açık' : 'Oto: Kapalı'; showToast(state.autoNext ? 'Oto-geçiş açık' : 'Oto-geçiş kapalı'); };
     $('sleepBtn').onclick = () => { const steps = [0, 15, 30, 60]; state.sleepMinutes = steps[(steps.indexOf(state.sleepMinutes) + 1) % steps.length]; if (state.sleepTimer) { clearTimeout(state.sleepTimer); state.sleepTimer = null; } if (state.sleepMinutes > 0) { $('sleepBtn').textContent = `Uyku: ${state.sleepMinutes}dk`; state.sleepTimer = setTimeout(() => { $('video').pause(); $('sleepBtn').textContent = 'Uyku: Kapalı'; state.sleepMinutes = 0; }, state.sleepMinutes * 60000); } else $('sleepBtn').textContent = 'Uyku: Kapalı'; };
     $('rotateBtn').onclick = () => { state.landscape = !state.landscape; if (window.AndroidBridge?.setLandscape) window.AndroidBridge.setLandscape(state.landscape); };
     $('pipBtn').onclick = () => { if (window.AndroidBridge?.enterPip) window.AndroidBridge.enterPip(); };
