@@ -1,27 +1,35 @@
 package com.serhat.xtreamplayer
 
 import android.annotation.SuppressLint
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import android.os.Build
 import android.os.Bundle
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
+    private var customView: View? = null
+    private var customViewCallback: WebChromeClient.CustomViewCallback? = null
 
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
         .build()
@@ -46,12 +54,31 @@ class MainActivity : AppCompatActivity() {
                 mediaPlaybackRequiresUserGesture = false
                 loadWithOverviewMode = true
                 useWideViewPort = true
+                cacheMode = WebSettings.LOAD_DEFAULT
+                userAgentString = "XtreamProAndroid/2.0 (Android ${Build.VERSION.RELEASE})"
             }
             addJavascriptInterface(AndroidBridge(), "AndroidBridge")
             webViewClient = WebViewClient()
             webChromeClient = object : WebChromeClient() {
                 override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
-                    super.onShowCustomView(view, callback)
+                    if (customView != null) {
+                        callback?.onCustomViewHidden()
+                        return
+                    }
+                    customView = view
+                    customViewCallback = callback
+                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    val decor = window.decorView as FrameLayout
+                    decor.addView(view, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                }
+
+                override fun onHideCustomView() {
+                    val decor = window.decorView as FrameLayout
+                    customView?.let { decor.removeView(it) }
+                    customView = null
+                    customViewCallback?.onCustomViewHidden()
+                    customViewCallback = null
+                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                 }
             }
         }
@@ -61,9 +88,17 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (webView.canGoBack()) webView.goBack() else finish()
+                when {
+                    customView != null -> webView.webChromeClient?.onHideCustomView()
+                    webView.canGoBack() -> webView.goBack()
+                    else -> finish()
+                }
             }
         })
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
     }
 
     inner class AndroidBridge {
@@ -72,18 +107,42 @@ class MainActivity : AppCompatActivity() {
             return try {
                 val request = Request.Builder()
                     .url(url)
-                    .header("User-Agent", "XtreamProAndroid/1.0")
+                    .header("User-Agent", "IPTVSmartersPro/1.0")
+                    .header("Accept", "application/json, text/plain, */*")
                     .build()
                 httpClient.newCall(request).execute().use { response ->
                     val body = response.body?.string().orEmpty()
                     if (response.isSuccessful) {
-                        """{"ok":true,"status":${response.code},"body":${org.json.JSONObject.quote(body)}}"""
+                        """{"ok":true,"status":${response.code},"body":${JSONObject.quote(body)}}"""
                     } else {
                         """{"ok":false,"status":${response.code},"error":"HTTP ${response.code}"}"""
                     }
                 }
             } catch (e: Exception) {
-                """{"ok":false,"status":0,"error":${org.json.JSONObject.quote(e.message ?: "Network error")}}"""
+                """{"ok":false,"status":0,"error":${JSONObject.quote(e.message ?: "Network error")}}"""
+            }
+        }
+
+        @JavascriptInterface
+        fun setLandscape(enabled: Boolean) {
+            runOnUiThread {
+                requestedOrientation = if (enabled) {
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                } else {
+                    ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun enterPip() {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                runOnUiThread {
+                    try {
+                        enterPictureInPictureMode(android.app.PictureInPictureParams.Builder().build())
+                    } catch (_: Exception) {
+                    }
+                }
             }
         }
     }
