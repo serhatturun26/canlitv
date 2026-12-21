@@ -21,6 +21,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
@@ -66,7 +67,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -276,7 +276,7 @@ private fun buildSampleEpgForChannel(channelName: String, nowMs: Long): List<Epg
     }
 
     var cursor = nowMs - 20 * 60_000L
-    return titles.mapIndexed { idx, (title, mins) ->
+    return titles.map { (title, mins) ->
         val start = cursor
         val end = start + mins * 60_000L
         cursor = end
@@ -516,12 +516,12 @@ class MainActivity : ComponentActivity() {
             var showCreateListDialog by remember { mutableStateOf(false) }
             var showArchiveTypeDialog by remember { mutableStateOf(false) }
             var isFullscreen by remember { mutableStateOf(false) }
-            var loginTab by remember { mutableStateOf(0) } // 0: Xtream, 1: M3U8, 2: QR
+            var loginTab by remember { mutableStateOf(0) }
             var navSection by remember { mutableStateOf("Kanallar") }
             var showSearchBar by remember { mutableStateOf(false) }
             var showCategoryGrid by remember { mutableStateOf(true) }
             var showChannelDetailEpg by remember { mutableStateOf(false) }
-            var epgTab by remember { mutableStateOf(0) } // 0: Canlı, 1: Arşiv
+            var epgTab by remember { mutableStateOf(0) }
             var isPlaying by remember { mutableStateOf(true) }
             var isMuted by remember { mutableStateOf(false) }
             var archiveNote by remember { mutableStateOf("") }
@@ -967,54 +967,214 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = darkColors) {
                 when {
                     isFullscreen -> {
+                        var showOverlay by remember { mutableStateOf(true) }
+                        var showBottomChannels by remember { mutableStateOf(true) }
+                        var overlayTick by remember { mutableIntStateOf(0) }
+                        val quickChannels = remember(visibleItems, sectionItems) {
+                            if (visibleItems.isNotEmpty()) visibleItems else sectionItems
+                        }
+
+                        LaunchedEffect(showOverlay, overlayTick) {
+                            if (showOverlay) {
+                                delay(5000)
+                                showOverlay = false
+                            }
+                        }
+
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .background(Color.Black)
                                 .focusable()
+                                .clickable {
+                                    showOverlay = !showOverlay
+                                    if (showOverlay) overlayTick++
+                                }
                                 .onPreviewKeyEvent { ev ->
-                                    if (ev.type == KeyEventType.KeyUp &&
-                                        (ev.key == Key.Back || ev.key == Key.Escape)
-                                    ) {
-                                        isFullscreen = false
-                                        true
+                                    if (ev.type == KeyEventType.KeyUp) {
+                                        when (ev.key) {
+                                            Key.Back, Key.Escape -> {
+                                                isFullscreen = false
+                                                true
+                                            }
+                                            Key.DirectionUp, Key.DirectionDown, Key.DirectionCenter, Key.Enter -> {
+                                                showOverlay = true
+                                                showBottomChannels = true
+                                                overlayTick++
+                                                false
+                                            }
+                                            else -> false
+                                        }
                                     } else {
                                         false
                                     }
                                 }
                         ) {
                             AndroidView(
-                                factory = { ctx -> PlayerView(ctx).apply { player = exoPlayer } },
+                                factory = { ctx ->
+                                    PlayerView(ctx).apply {
+                                        player = exoPlayer
+                                        useController = true
+                                    }
+                                },
                                 update = { it.player = exoPlayer },
                                 modifier = Modifier.fillMaxSize()
                             )
-                            var exitFocused by remember { mutableStateOf(false) }
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(16.dp)
-                                    .onFocusChanged { exitFocused = it.isFocused }
-                                    .focusable()
-                                    .tvFocusHighlight(isFocused = exitFocused, idleBg = cardDark.copy(alpha = 0.85f))
-                                    .clickable { isFullscreen = false }
-                                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                            ) {
-                                Text("Küçült (Geri)", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+
+                            if (showOverlay) {
+                                Row(
+                                    modifier = Modifier
+                                        .align(Alignment.TopStart)
+                                        .fillMaxWidth()
+                                        .background(
+                                            Brush.verticalGradient(
+                                                listOf(Color.Black.copy(alpha = 0.78f), Color.Transparent)
+                                            )
+                                        )
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(Color(0xFFDC2626))
+                                                .padding(horizontal = 7.dp, vertical = 3.dp)
+                                        ) {
+                                            Text(playerBadge, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                        Text(
+                                            text = activeItem?.name ?: "Canlı Yayın",
+                                            color = Color.White,
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        var listBtnFocused by remember { mutableStateOf(false) }
+                                        Box(
+                                            modifier = Modifier
+                                                .onFocusChanged { listBtnFocused = it.isFocused }
+                                                .focusable()
+                                                .tvFocusHighlight(
+                                                    isFocused = listBtnFocused,
+                                                    isActive = showBottomChannels,
+                                                    idleBg = cardDark.copy(alpha = 0.85f)
+                                                )
+                                                .clickable {
+                                                    showBottomChannels = !showBottomChannels
+                                                    overlayTick++
+                                                }
+                                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                        ) {
+                                            Text("Kanallar", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                        }
+
+                                        var exitFocused by remember { mutableStateOf(false) }
+                                        Box(
+                                            modifier = Modifier
+                                                .onFocusChanged { exitFocused = it.isFocused }
+                                                .focusable()
+                                                .tvFocusHighlight(isFocused = exitFocused, idleBg = cardDark.copy(alpha = 0.85f))
+                                                .clickable { isFullscreen = false }
+                                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                        ) {
+                                            Text("Küçült (Geri)", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                        }
+                                    }
+                                }
+
+                                if (showBottomChannels && quickChannels.isNotEmpty()) {
+                                    Column(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .fillMaxWidth()
+                                            .padding(bottom = 68.dp)
+                                            .background(
+                                                Brush.verticalGradient(
+                                                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.88f))
+                                                )
+                                            )
+                                            .padding(top = 10.dp, bottom = 6.dp)
+                                    ) {
+                                        Text(
+                                            text = "$selectedCategory • ${quickChannels.size} kanal",
+                                            color = focusCyan,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+                                        )
+                                        LazyRow(
+                                            contentPadding = PaddingValues(horizontal = 12.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            itemsIndexed(quickChannels) { index, ch ->
+                                                var chFocused by remember { mutableStateOf(false) }
+                                                val isCurrent = ch.url == activeItem?.url
+                                                Row(
+                                                    modifier = Modifier
+                                                        .widthIn(min = 140.dp, max = 220.dp)
+                                                        .onFocusChanged { chFocused = it.isFocused }
+                                                        .focusable()
+                                                        .tvFocusHighlight(
+                                                            isFocused = chFocused,
+                                                            isActive = isCurrent,
+                                                            idleBg = Color(0xFF172554).copy(alpha = 0.92f),
+                                                            idleBorder = Color.White.copy(alpha = 0.2f),
+                                                            cornerRadius = 8
+                                                        )
+                                                        .clickable {
+                                                            overlayTick++
+                                                            playUrl(
+                                                                url = ch.url,
+                                                                title = ch.name,
+                                                                poster = ch.poster,
+                                                                group = ch.group,
+                                                                openEpgScreen = false
+                                                            )
+                                                        }
+                                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "${index + 1}",
+                                                        color = if (isCurrent || chFocused) Color.White else focusCyan,
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.ExtraBold
+                                                    )
+                                                    Text(
+                                                        text = ch.name,
+                                                        color = Color.White,
+                                                        fontSize = 12.sp,
+                                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
 
                     showChannelDetailEpg -> {
-                        // GÖRSELDEKİ TELEVİZO KANAL DETAY + CANLI/ARŞİV EPG EKRANI
                         val activeUrl = activeItem?.url.orEmpty()
                         val isFav = activeUrl.isNotBlank() && favoriteUrls.contains(activeUrl)
 
                         @Composable
                         fun PlayerAndBarSection(modifier: Modifier = Modifier) {
-                            Column(
-                                modifier = modifier
-                                    .background(Color(0xFF0A0D16))
-                            ) {
+                            Column(modifier = modifier.background(Color(0xFF0A0D16))) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1389,7 +1549,12 @@ class MainActivity : ComponentActivity() {
                                                 .clickable { showCreateListDialog = true },
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            Text("Yeni liste oluştur", color = Color(0xFF090D16), fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                            Text(
+                                                text = "Yeni liste oluştur",
+                                                color = Color(0xFF090D16),
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 15.sp
+                                            )
                                         }
 
                                         var settingsFocused by remember { mutableStateOf(false) }
@@ -1409,7 +1574,12 @@ class MainActivity : ComponentActivity() {
                                                 .clickable { currentScreen = AppScreen.SETTINGS },
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            Text("Ayarlar", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                            Text(
+                                                text = "Ayarlar",
+                                                color = Color.White,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 15.sp
+                                            )
                                         }
                                     }
                                 }
