@@ -666,23 +666,6 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            BackHandler(
-                enabled = isFullscreen || showChannelDetailEpg || showEpisodesDialog ||
-                    showArchiveTypeDialog || showCreateListDialog ||
-                    (currentScreen == AppScreen.PLAYER && !showCategoryGrid) || currentScreen != AppScreen.WELCOME
-            ) {
-                when {
-                    isFullscreen -> isFullscreen = false
-                    showChannelDetailEpg -> showChannelDetailEpg = false
-                    showEpisodesDialog -> showEpisodesDialog = false
-                    showArchiveTypeDialog -> showArchiveTypeDialog = false
-                    showCreateListDialog -> showCreateListDialog = false
-                    currentScreen == AppScreen.PLAYER && !showCategoryGrid -> showCategoryGrid = true
-                    currentScreen == AppScreen.PLAYER -> currentScreen = AppScreen.WELCOME
-                    else -> currentScreen = AppScreen.WELCOME
-                }
-            }
-
             val trackSelector = remember(mode) {
                 DefaultTrackSelector(this).apply {
                     parameters = if (mode == PlayerQualityMode.LITE) {
@@ -716,6 +699,40 @@ class MainActivity : ComponentActivity() {
                     .setTrackSelector(trackSelector)
                     .setLoadControl(loadControl)
                     .build()
+            }
+
+            fun stopPlayback() {
+                exoPlayer.playWhenReady = false
+                exoPlayer.stop()
+                exoPlayer.clearMediaItems()
+                isPlaying = false
+                playerBadge = "DURDURULDU"
+            }
+
+            BackHandler(
+                enabled = isFullscreen || showChannelDetailEpg || showEpisodesDialog ||
+                    showArchiveTypeDialog || showCreateListDialog ||
+                    (currentScreen == AppScreen.PLAYER && !showCategoryGrid) || currentScreen != AppScreen.WELCOME
+            ) {
+                when {
+                    isFullscreen -> isFullscreen = false
+                    showChannelDetailEpg -> {
+                        stopPlayback()
+                        showChannelDetailEpg = false
+                    }
+                    showEpisodesDialog -> showEpisodesDialog = false
+                    showArchiveTypeDialog -> showArchiveTypeDialog = false
+                    showCreateListDialog -> showCreateListDialog = false
+                    currentScreen == AppScreen.PLAYER && !showCategoryGrid -> {
+                        stopPlayback()
+                        showCategoryGrid = true
+                    }
+                    currentScreen == AppScreen.PLAYER -> {
+                        stopPlayback()
+                        currentScreen = AppScreen.WELCOME
+                    }
+                    else -> currentScreen = AppScreen.WELCOME
+                }
             }
 
             DisposableEffect(exoPlayer) {
@@ -1028,7 +1045,6 @@ class MainActivity : ComponentActivity() {
                                 modifier = Modifier.fillMaxSize()
                             )
 
-                            // Sadece üst-orta boş alana dokununca overlay aç/kapa (kanal şeridine dokunmayı yutmaz)
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.Center)
@@ -1223,7 +1239,10 @@ class MainActivity : ComponentActivity() {
                                             .padding(12.dp)
                                             .clip(RoundedCornerShape(4.dp))
                                             .background(Color(0xFF1E3A8A).copy(alpha = 0.85f))
-                                            .clickable { showChannelDetailEpg = false }
+                                            .clickable {
+                                                stopPlayback()
+                                                showChannelDetailEpg = false
+                                            }
                                             .padding(horizontal = 10.dp, vertical = 4.dp)
                                     ) {
                                         Text("Liste", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -1319,7 +1338,10 @@ class MainActivity : ComponentActivity() {
                                                     isPlaying = true
                                                 }
                                             },
-                                            "☰" to { showChannelDetailEpg = false },
+                                            "☰" to {
+                                                stopPlayback()
+                                                showChannelDetailEpg = false
+                                            },
                                             "↺" to {
                                                 archiveNote = ""
                                                 playUrl(activeUrl, activeItem?.name.orEmpty(), activeItem?.poster.orEmpty(), activeItem?.group.orEmpty(), offsetMinutes = 0, openEpgScreen = true)
@@ -1932,7 +1954,10 @@ class MainActivity : ComponentActivity() {
                                         color = Color.White,
                                         fontWeight = FontWeight.ExtraBold,
                                         fontSize = if (isCompactPhone) 15.sp else 18.sp,
-                                        modifier = Modifier.clickable { currentScreen = AppScreen.WELCOME }
+                                        modifier = Modifier.clickable {
+                                            stopPlayback()
+                                            currentScreen = AppScreen.WELCOME
+                                        }
                                     )
                                     listOf("Kanallar", "Filmler", "Diziler").forEach { tab ->
                                         val isSel = navSection == tab
@@ -2017,7 +2042,10 @@ class MainActivity : ComponentActivity() {
                                             color = focusCyan,
                                             fontSize = 13.sp,
                                             fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.clickable { showCategoryGrid = true }
+                                            modifier = Modifier.clickable {
+                                                stopPlayback()
+                                                showCategoryGrid = true
+                                            }
                                         )
                                         if (activeItem != null) {
                                             Text(
