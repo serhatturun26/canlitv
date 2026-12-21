@@ -91,9 +91,33 @@
       border: 1px solid var(--border); color: var(--muted); font-size: 12px; cursor: pointer; white-space: nowrap;
     }
     .cat.active { color: var(--text); border-color: var(--accent-2); }
+
+    /* Grup grup listeleme */
+    .groups-wrap { display: flex; flex-direction: column; gap: 14px; padding: 10px 12px 84px; }
+    .group-section {
+      background: rgba(16, 18, 30, 0.72);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 10px;
+    }
+    .group-header {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      padding: 4px 4px 10px; border-bottom: 1px solid rgba(255,255,255,0.06);
+      margin-bottom: 10px;
+    }
+    .group-title {
+      display: flex; align-items: center; gap: 8px;
+      font-size: 14px; font-weight: 700; color: var(--text);
+    }
+    .group-count {
+      font-size: 11px; color: var(--accent-2);
+      background: rgba(0, 212, 255, 0.12);
+      border: 1px solid rgba(0, 212, 255, 0.25);
+      padding: 2px 8px; border-radius: 999px;
+    }
     .grid {
       display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
-      gap: 10px; padding: 10px 12px 84px;
+      gap: 10px;
     }
     .item {
       background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
@@ -138,7 +162,7 @@
   <div id="loginView" class="login-wrap">
     <div class="card">
       <h1>Xtream Pro IPTV Player</h1>
-      <p class="sub">Asenkron Köprü • M3U • EPG • D-Pad • Kaldığı Yerden Devam</p>
+      <p class="sub">Grup Görünümü • Asenkron Köprü • M3U • EPG • D-Pad</p>
       <div id="profileList" class="profiles"></div>
       <label>Profil Adı (Opsiyonel)</label>
       <input id="profileName" type="text" placeholder="Ev Hesabı" />
@@ -202,7 +226,7 @@
     </div>
 
     <div id="catBar" class="cats"></div>
-    <div id="contentGrid" class="grid"></div>
+    <div id="contentGrid" class="groups-wrap"></div>
 
     <div id="settingsPanel" class="card hidden" style="margin:12px;max-width:none;">
       <h3>Tema Rengi</h3>
@@ -237,6 +261,7 @@
       fitMode: 0, sleepTimer: null, sleepMinutes: 0,
       tab: 'live', category: 'ALL', search: '',
       liveCats: [], liveStreams: [], vodCats: [], vodStreams: [], seriesCats: [], seriesList: [],
+      collapsedGroups: JSON.parse(localStorage.getItem('xtream_collapsed') || '{}'),
       playlist: [], currentIndex: -1, currentStream: null,
       profiles: JSON.parse(localStorage.getItem('xtream_profiles') || '[]'),
       favs: JSON.parse(localStorage.getItem('xtream_favs') || '[]'),
@@ -376,15 +401,19 @@
         { stream_id: 'l1', name: 'Demo Haber HD', category_id: '1', stream_icon: '', url: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8' },
         { stream_id: 'l2', name: 'Demo Doğa 4K', category_id: '2', stream_icon: '', url: 'https://test-streams.mux.dev/pts_shift/index.m3u8' }
       ];
-      state.vodCats = [{ category_id: '10', category_name: 'Aksiyon' }];
+      state.vodCats = [{ category_id: '10', category_name: 'Aksiyon' }, { category_id: '11', category_name: 'Komedi' }];
       state.vodStreams = [
-        { stream_id: 'v1', name: 'Demo Film', category_id: '10', stream_icon: '', container_extension: 'm3u8', url: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8' }
+        { stream_id: 'v1', name: 'Demo Film 1', category_id: '10', stream_icon: '', container_extension: 'm3u8', url: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8' },
+        { stream_id: 'v2', name: 'Demo Film 2', category_id: '11', stream_icon: '', container_extension: 'm3u8', url: 'https://test-streams.mux.dev/pts_shift/index.m3u8' }
       ];
-      state.seriesCats = [{ category_id: '20', category_name: 'Bilim Kurgu' }];
+      state.seriesCats = [{ category_id: '20', category_name: 'Bilim Kurgu' }, { category_id: '21', category_name: 'Dram' }];
       state.seriesList = [
         { series_id: 's1', name: 'Demo Dizi', category_id: '20', cover: '', demoEpisodes: [
           { id: 'e1', title: 'S01E01 - Başlangıç', url: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8' },
           { id: 'e2', title: 'S01E02 - Devam', url: 'https://test-streams.mux.dev/pts_shift/index.m3u8' }
+        ]},
+        { series_id: 's2', name: 'Demo Dram Dizisi', category_id: '21', cover: '', demoEpisodes: [
+          { id: 'e3', title: 'S01E01 - İlk Gün', url: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8' }
         ]}
       ];
       $('accountBadge').textContent = 'DEMO';
@@ -586,10 +615,31 @@
       render();
     }
 
+    function toggleGroupCollapse(groupKey) {
+      state.collapsedGroups[groupKey] = !state.collapsedGroups[groupKey];
+      localStorage.setItem('xtream_collapsed', JSON.stringify(state.collapsedGroups));
+      render();
+    }
+
+    function renderCardHtml(it, idx, isFav) {
+      return `
+        <div class="item" tabindex="0" data-idx="${idx}">
+          <img class="thumb" src="${it.thumb || ''}" onerror="this.style.opacity=0.2" />
+          <div class="meta">
+            <div class="title">${idx + 1}. ${it.name || 'İsimsiz'}</div>
+            <div class="row">
+              <span>${(it.kind || 'item').toUpperCase()}</span>
+              <button class="fav-btn" data-fav-idx="${idx}">${isFav ? '★' : '☆'}</button>
+            </div>
+          </div>
+        </div>`;
+    }
+
     function render() {
       const isSettings = state.tab === 'settings';
       $('settingsPanel').classList.toggle('hidden', !isSettings);
-      $('catBar').classList.toggle('hidden', isSettings || state.tab === 'favs' || state.tab === 'history');
+      const isGroupTab = state.tab === 'live' || state.tab === 'vod' || state.tab === 'series';
+      $('catBar').classList.toggle('hidden', !isGroupTab);
       $('contentGrid').classList.toggle('hidden', isSettings);
       if (isSettings) return;
 
@@ -600,35 +650,66 @@
       else if (state.tab === 'favs') { items = state.favs.map((f) => ({ key: f.key, name: f.title, url: f.url, thumb: f.thumb, kind: f.kind || 'live', id: f.id || '' })); }
       else if (state.tab === 'history') { items = state.history.map((h, i) => ({ key: `h_${i}`, name: h.title, url: h.url, thumb: h.thumb, kind: h.kind || 'live', id: h.id || '' })); }
 
-      if (state.tab === 'live' || state.tab === 'vod' || state.tab === 'series') {
+      if (isGroupTab) {
         const allCats = [{ category_id: 'ALL', category_name: 'Tümü' }, ...cats];
         $('catBar').innerHTML = allCats.map((c) => `<button class="cat ${state.category === String(c.category_id) ? 'active' : ''}" data-cat="${c.category_id}">${c.category_name}</button>`).join('');
         $('catBar').querySelectorAll('.cat').forEach((btn) => { btn.onclick = () => { state.category = btn.dataset.cat; render(); }; });
       }
 
+      const catNameMap = new Map(cats.map((c) => [String(c.category_id), c.category_name || 'Genel']));
       const filtered = items.filter((it) => {
-        const catOk = (state.tab !== 'live' && state.tab !== 'vod' && state.tab !== 'series') ? true : (state.category === 'ALL' || String(it.category_id) === state.category);
+        const catOk = !isGroupTab ? true : (state.category === 'ALL' || String(it.category_id) === state.category);
         const qOk = !state.search || (it.name || '').toLowerCase().includes(state.search);
         return catOk && qOk;
       });
 
-      const enriched = filtered.slice(0, 200).map((it) => ({ ...it, key: it.key || `${it.kind}_${it.id}`, url: buildStreamUrl(it.kind, it) }));
+      const enriched = filtered.map((it) => ({
+        ...it,
+        catId: String(it.category_id || 'OTHER'),
+        catName: catNameMap.get(String(it.category_id)) || String(it.category_id || 'Diğer'),
+        key: it.key || `${it.kind}_${it.id}`,
+        url: buildStreamUrl(it.kind, it)
+      }));
       state.playlist = enriched;
 
-      $('contentGrid').innerHTML = enriched.map((it, idx) => {
-        const isFav = state.favs.some((f) => f.key === it.key);
-        return `
-          <div class="item" tabindex="0" data-idx="${idx}">
-            <img class="thumb" src="${it.thumb || ''}" onerror="this.style.opacity=0.2" />
-            <div class="meta">
-              <div class="title">${idx + 1}. ${it.name || 'İsimsiz'}</div>
-              <div class="row">
-                <span>${(it.kind || 'item').toUpperCase()}</span>
-                <button class="fav-btn" data-fav-idx="${idx}">${isFav ? '★' : '☆'}</button>
+      if (!enriched.length) {
+        $('contentGrid').innerHTML = '<p class="sub" style="padding:12px;">İçerik bulunamadı.</p>';
+        return;
+      }
+
+      if (!isGroupTab) {
+        const cards = enriched.slice(0, 200).map((it, idx) => renderCardHtml(it, idx, state.favs.some((f) => f.key === it.key))).join('');
+        $('contentGrid').innerHTML = `<div class="grid">${cards}</div>`;
+      } else {
+        const grouped = new Map();
+        enriched.forEach((it, idx) => {
+          if (!grouped.has(it.catId)) grouped.set(it.catId, { catId: it.catId, catName: it.catName, entries: [] });
+          grouped.get(it.catId).entries.push({ it, idx });
+        });
+
+        const sections = Array.from(grouped.values()).map((grp) => {
+          const collapseKey = `${state.tab}_${grp.catId}`;
+          const isCollapsed = !!state.collapsedGroups[collapseKey] && state.category === 'ALL' && !state.search;
+          const visibleEntries = grp.entries.slice(0, 120);
+          const cards = visibleEntries.map(({ it, idx }) => renderCardHtml(it, idx, state.favs.some((f) => f.key === it.key))).join('');
+          return `
+            <section class="group-section">
+              <div class="group-header">
+                <div class="group-title">
+                  <span>${grp.catName}</span>
+                  <span class="group-count">${grp.entries.length}</span>
+                </div>
+                <button class="btn sm secondary group-toggle" data-gk="${collapseKey}">${isCollapsed ? 'Aç' : 'Daralt'}</button>
               </div>
-            </div>
-          </div>`;
-      }).join('') || '<p class="sub" style="padding:12px;">İçerik bulunamadı.</p>';
+              <div class="grid ${isCollapsed ? 'hidden' : ''}">${cards}</div>
+            </section>`;
+        }).join('');
+        $('contentGrid').innerHTML = sections;
+      }
+
+      $('contentGrid').querySelectorAll('.group-toggle').forEach((btn) => {
+        btn.onclick = () => toggleGroupCollapse(btn.dataset.gk);
+      });
 
       $('contentGrid').querySelectorAll('.item').forEach((el) => {
         const idx = Number(el.dataset.idx);
