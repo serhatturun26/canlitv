@@ -1,8 +1,10 @@
 package com.serhat.xtreamplayer
 
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.View
@@ -14,6 +16,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import okhttp3.OkHttpClient
@@ -57,7 +60,7 @@ class MainActivity : AppCompatActivity() {
                 loadWithOverviewMode = true
                 useWideViewPort = true
                 cacheMode = WebSettings.LOAD_DEFAULT
-                userAgentString = "XtreamProAndroid/2.1 (Android ${Build.VERSION.RELEASE})"
+                userAgentString = "XtreamProAndroid/2.3 (Android ${Build.VERSION.RELEASE})"
             }
             addJavascriptInterface(AndroidBridge(), "AndroidBridge")
             webViewClient = WebViewClient()
@@ -139,6 +142,22 @@ class MainActivity : AppCompatActivity() {
                             null
                         )
                     }
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun openExternalPlayer(url: String, title: String) {
+            runOnUiThread {
+                try {
+                    val intent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(Uri.parse(url), "video/*")
+                        putExtra("title", title)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(Intent.createChooser(intent, "Oynatıcı Seç"))
+                } catch (_: Exception) {
+                    Toast.makeText(this@MainActivity, "Harici oynatıcı bulunamadı.", Toast.LENGTH_SHORT).show()
                 }
             }
         }
