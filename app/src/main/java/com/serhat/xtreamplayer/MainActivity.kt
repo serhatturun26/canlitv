@@ -19,6 +19,7 @@ import androidx.appcompat.app.AppCompatActivity
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 class MainActivity : AppCompatActivity() {
@@ -26,6 +27,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
+    private val ioExecutor = Executors.newFixedThreadPool(4)
 
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -55,7 +57,7 @@ class MainActivity : AppCompatActivity() {
                 loadWithOverviewMode = true
                 useWideViewPort = true
                 cacheMode = WebSettings.LOAD_DEFAULT
-                userAgentString = "XtreamProAndroid/2.0 (Android ${Build.VERSION.RELEASE})"
+                userAgentString = "XtreamProAndroid/2.1 (Android ${Build.VERSION.RELEASE})"
             }
             addJavascriptInterface(AndroidBridge(), "AndroidBridge")
             webViewClient = WebViewClient()
@@ -101,25 +103,43 @@ class MainActivity : AppCompatActivity() {
         super.onConfigurationChanged(newConfig)
     }
 
+    private fun executeGet(url: String): String {
+        return try {
+            val request = Request.Builder()
+                .url(url)
+                .header("User-Agent", "IPTVSmartersPro/1.0")
+                .header("Accept", "application/json, text/plain, */*")
+                .build()
+            httpClient.newCall(request).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (response.isSuccessful) {
+                    """{"ok":true,"status":${response.code},"body":${JSONObject.quote(body)}}"""
+                } else {
+                    """{"ok":false,"status":${response.code},"error":"HTTP ${response.code}"}"""
+                }
+            }
+        } catch (e: Exception) {
+            """{"ok":false,"status":0,"error":${JSONObject.quote(e.message ?: "Network error")}}"""
+        }
+    }
+
     inner class AndroidBridge {
         @JavascriptInterface
-        fun fetchUrl(url: String): String {
-            return try {
-                val request = Request.Builder()
-                    .url(url)
-                    .header("User-Agent", "IPTVSmartersPro/1.0")
-                    .header("Accept", "application/json, text/plain, */*")
-                    .build()
-                httpClient.newCall(request).execute().use { response ->
-                    val body = response.body?.string().orEmpty()
-                    if (response.isSuccessful) {
-                        """{"ok":true,"status":${response.code},"body":${JSONObject.quote(body)}}"""
-                    } else {
-                        """{"ok":false,"status":${response.code},"error":"HTTP ${response.code}"}"""
+        fun fetchUrl(url: String): String = executeGet(url)
+
+        @JavascriptInterface
+        fun fetchUrlAsync(requestId: String, url: String, callbackJs: String) {
+            ioExecutor.execute {
+                val payload = executeGet(url)
+                val safeCallback = callbackJs.replace(Regex("[^a-zA-Z0-9_.]"), "")
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed && safeCallback.isNotEmpty()) {
+                        webView.evaluateJavascript(
+                            "$safeCallback(${JSONObject.quote(requestId)}, ${JSONObject.quote(payload)})",
+                            null
+                        )
                     }
                 }
-            } catch (e: Exception) {
-                """{"ok":false,"status":0,"error":${JSONObject.quote(e.message ?: "Network error")}}"""
             }
         }
 
@@ -158,6 +178,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        ioExecutor.shutdownNow()
         webView.destroy()
         super.onDestroy()
     }
