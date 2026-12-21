@@ -83,6 +83,58 @@ private enum class AppScreen {
 
 private const val DEFAULT_USER_AGENT = "IPTVPlayerTV/1.0 (Android TV; ExoPlayer)"
 
+private fun archiveDurationHours(duration: String): Int = when (duration) {
+    "1 gün" -> 24
+    "3 gün" -> 72
+    "7 gün" -> 168
+    else -> 48
+}
+
+private fun buildArchivePlayUrl(
+    url: String,
+    archiveType: String,
+    archiveDuration: String
+): String {
+    if (url.isBlank() || url.startsWith("series://")) return url
+    val hours = archiveDurationHours(archiveDuration)
+    val effectiveType = if (archiveType == "Oto") {
+        when {
+            url.contains("timeshift", ignoreCase = true) -> "Xtream Codes"
+            url.contains("archive", ignoreCase = true) -> "Flussonic"
+            url.contains("utc=", ignoreCase = true) -> "Append"
+            else -> "Default"
+        }
+    } else {
+        archiveType
+    }
+
+    return when (effectiveType) {
+        "Xtream Codes" -> {
+            if (url.contains("timeshift", ignoreCase = true)) url
+            else {
+                val sep = if (url.contains("?")) "&" else "?"
+                "${url}${sep}timeshift=${hours}"
+            }
+        }
+        "Flussonic" -> {
+            if (url.contains("/archive-", ignoreCase = true)) url
+            else {
+                val sep = if (url.contains("?")) "&" else "?"
+                "${url}${sep}archive_duration=${hours * 3600}"
+            }
+        }
+        "Append" -> {
+            if (url.contains("utc=", ignoreCase = true)) url
+            else {
+                val sep = if (url.contains("?")) "&" else "?"
+                val nowSec = System.currentTimeMillis() / 1000L
+                "${url}${sep}utc=${nowSec - hours * 3600}"
+            }
+        }
+        else -> url
+    }
+}
+
 private fun Modifier.tvFocusHighlight(
     isFocused: Boolean,
     isActive: Boolean = false,
@@ -292,6 +344,7 @@ class MainActivity : ComponentActivity() {
 
             var currentScreen by remember { mutableStateOf(AppScreen.WELCOME) }
             var showCreateListDialog by remember { mutableStateOf(false) }
+            var showArchiveTypeDialog by remember { mutableStateOf(false) }
             var isFullscreen by remember { mutableStateOf(false) }
             var loginTab by remember { mutableStateOf(0) } // 0: Xtream, 1: M3U8, 2: QR
             var navSection by remember { mutableStateOf("Canlı TV") }
@@ -316,7 +369,7 @@ class MainActivity : ComponentActivity() {
             var useAllEpgs by remember { mutableStateOf(prefs.getBoolean("m3u_use_all_epgs", true)) }
 
             val updateIntervals = listOf("Asla", "Her saat", "Her gün", "Her hafta")
-            val archiveTypes = listOf("Oto", "Yok", "Shift", "Catchup")
+            val archiveTypes = listOf("Oto", "Xtream Codes", "Flussonic", "Append", "Default")
             val archiveDurations = listOf("Oto", "1 gün", "3 gün", "7 gün")
 
             val httpClient = remember(useDefaultUserAgent) {
@@ -400,10 +453,13 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            BackHandler(enabled = isFullscreen || showEpisodesDialog || showCreateListDialog || currentScreen != AppScreen.WELCOME) {
+            BackHandler(
+                enabled = isFullscreen || showEpisodesDialog || showArchiveTypeDialog || showCreateListDialog || currentScreen != AppScreen.WELCOME
+            ) {
                 when {
                     isFullscreen -> isFullscreen = false
                     showEpisodesDialog -> showEpisodesDialog = false
+                    showArchiveTypeDialog -> showArchiveTypeDialog = false
                     showCreateListDialog -> showCreateListDialog = false
                     currentScreen == AppScreen.PLAYER -> currentScreen = AppScreen.WELCOME
                     else -> currentScreen = AppScreen.WELCOME
@@ -483,8 +539,9 @@ class MainActivity : ComponentActivity() {
             }
 
             fun playUrl(url: String, title: String, poster: String = "", group: String = "", expandOnSame: Boolean = false) {
-                val isSameUrl = activePlayUrl == url && url.isNotBlank()
-                activePlayUrl = url
+                val resolvedUrl = buildArchivePlayUrl(url, archiveType, archiveDuration)
+                val isSameUrl = activePlayUrl == resolvedUrl && resolvedUrl.isNotBlank()
+                activePlayUrl = resolvedUrl
                 activeItem = StreamItem(
                     id = title,
                     name = title,
@@ -503,7 +560,7 @@ class MainActivity : ComponentActivity() {
                 val updatedRecent = (listOf(url) + recentUrls.filterNot { it == url }).take(40)
                 recentUrls = updatedRecent
                 prefs.edit().putString("recent_urls", updatedRecent.joinToString("\n")).apply()
-                exoPlayer.setMediaItem(MediaItem.fromUri(url))
+                exoPlayer.setMediaItem(MediaItem.fromUri(resolvedUrl))
                 exoPlayer.prepare()
                 exoPlayer.playWhenReady = true
             }
@@ -582,7 +639,7 @@ class MainActivity : ComponentActivity() {
                             itemsAll = list
                             selectedCategory = "Tümü"
                             val label = playlistName.ifBlank { "M3U8" }
-                            status = "$label: ${list.size} içerik ($updateInterval)"
+                            status = "$label: ${list.size} içerik ($archiveType)"
                             if (forceOpenPlayer && list.isNotEmpty()) currentScreen = AppScreen.PLAYER
                             list.firstOrNull()?.let { handleItemSelect(it) }
                         }.onFailure { status = "M3U8 URL hatası: ${it.message}" }
@@ -595,7 +652,7 @@ class MainActivity : ComponentActivity() {
                     itemsAll = list
                     selectedCategory = "Tümü"
                     val label = playlistName.ifBlank { "M3U8" }
-                    status = "$label: ${list.size} içerik ($updateInterval)"
+                    status = "$label: ${list.size} içerik ($archiveType)"
                     if (forceOpenPlayer && list.isNotEmpty()) currentScreen = AppScreen.PLAYER
                     list.firstOrNull()?.let { handleItemSelect(it) }
                     isLoading = false
@@ -945,223 +1002,276 @@ class MainActivity : ComponentActivity() {
                     currentScreen == AppScreen.NEW_LIST && loginTab == 1 -> {
                         // YENİ M3U LİSTE EKRANI
                         val scrollState = rememberScrollState()
-                        Column(
+                        Box(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .background(Brush.verticalGradient(listOf(Color(0xFF0A1438), bgDark)))
                         ) {
-                            // Üst Bar
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(Color(0xFF13295B))
-                                    .padding(horizontal = 18.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    var backFocused by remember { mutableStateOf(false) }
-                                    Box(
-                                        modifier = Modifier
-                                            .onFocusChanged { backFocused = it.isFocused }
-                                            .focusable()
-                                            .tvFocusHighlight(isFocused = backFocused, cornerRadius = 6)
-                                            .clickable { currentScreen = AppScreen.WELCOME }
-                                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                                    ) {
-                                        Text("←", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                    Text("Yeni M3U liste", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                                }
-
-                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    TextButton(onClick = { loginTab = 0 }) {
-                                        Text("Xtream", color = focusCyan, fontSize = 12.sp)
-                                    }
-                                    TextButton(onClick = { loginTab = 2 }) {
-                                        Text("QR", color = focusCyan, fontSize = 12.sp)
-                                    }
-                                    var saveFocused by remember { mutableStateOf(false) }
-                                    Box(
-                                        modifier = Modifier
-                                            .onFocusChanged { saveFocused = it.isFocused }
-                                            .focusable()
-                                            .tvFocusHighlight(isFocused = saveFocused, idleBg = Color(0xFF1D4ED8), cornerRadius = 6)
-                                            .clickable {
-                                                persistM3uSettings()
-                                                if (m3uInput.isNotBlank()) {
-                                                    applyPayload(m3uInput, forceOpenPlayer = openListAfterSave)
-                                                } else {
-                                                    status = "Kaydedildi"
-                                                    currentScreen = AppScreen.WELCOME
-                                                }
-                                            }
-                                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                                    ) {
-                                        Text(if (isLoading) "..." else "✓", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
-                                    }
-                                }
-                            }
-
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .verticalScroll(scrollState)
-                                    .padding(horizontal = 24.dp, vertical = 14.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                TextField(
-                                    value = playlistName,
-                                    onValueChange = { playlistName = it },
-                                    placeholder = { Text("Liste adı", color = Color(0xFFCBD5E1)) },
-                                    singleLine = true,
-                                    colors = TextFieldDefaults.colors(
-                                        focusedContainerColor = Color.Transparent,
-                                        unfocusedContainerColor = Color.Transparent,
-                                        focusedIndicatorColor = focusCyan,
-                                        unfocusedIndicatorColor = Color(0xFF94A3B8),
-                                        focusedTextColor = Color.White,
-                                        unfocusedTextColor = Color.White
-                                    ),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-
-                                TextField(
-                                    value = m3uInput,
-                                    onValueChange = { m3uInput = it },
-                                    placeholder = { Text("Çalma listesi bağlantısı", color = Color(0xFFCBD5E1)) },
-                                    singleLine = true,
-                                    colors = TextFieldDefaults.colors(
-                                        focusedContainerColor = Color.Transparent,
-                                        unfocusedContainerColor = Color.Transparent,
-                                        focusedIndicatorColor = focusCyan,
-                                        unfocusedIndicatorColor = Color(0xFF94A3B8),
-                                        focusedTextColor = Color.White,
-                                        unfocusedTextColor = Color.White
-                                    ),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-
-                                var fileFocused by remember { mutableStateOf(false) }
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(48.dp)
-                                        .onFocusChanged { fileFocused = it.isFocused }
-                                        .focusable()
-                                        .clip(CircleShape)
-                                        .background(if (fileFocused) accentBlue else Color.Transparent)
-                                        .border(
-                                            width = if (fileFocused) 2.5.dp else 1.5.dp,
-                                            color = if (fileFocused) Color.White else Color(0xFFCBD5E1),
-                                            shape = CircleShape
-                                        )
-                                        .clickable { m3uFilePicker.launch("*/*") },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text("Ya da dosya ekleyin", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                                }
-
-                                Text(
-                                    text = "Çalma listesi bağlantısını girin (\"http://\", \"https://\" ya da \"ftp://\" ile başlamalı), ya da çalma listesi dosyasını seçin.",
-                                    color = Color(0xFFE2E8F0),
-                                    fontSize = 12.sp
-                                )
-
-                                // Varsayılan User-Agent'ı kullan
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                // Üst Bar
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clickable {
-                                            useDefaultUserAgent = !useDefaultUserAgent
-                                            persistM3uSettings()
-                                        }
-                                        .padding(vertical = 4.dp),
+                                        .background(Color(0xFF13295B))
+                                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Checkbox(
-                                        checked = useDefaultUserAgent,
-                                        onCheckedChange = {
-                                            useDefaultUserAgent = it
-                                            persistM3uSettings()
-                                        },
-                                        colors = CheckboxDefaults.colors(
-                                            checkedColor = Color(0xFF86B067),
-                                            checkmarkColor = Color(0xFF090D16)
-                                        )
-                                    )
-                                    Text("Varsayılan User-Agent'ı kullan", color = Color.White, fontSize = 14.sp)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        var backFocused by remember { mutableStateOf(false) }
+                                        Box(
+                                            modifier = Modifier
+                                                .onFocusChanged { backFocused = it.isFocused }
+                                                .focusable()
+                                                .tvFocusHighlight(isFocused = backFocused, cornerRadius = 6)
+                                                .clickable { currentScreen = AppScreen.WELCOME }
+                                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                        ) {
+                                            Text("←", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                        Text("Yeni M3U liste", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                    }
+
+                                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        TextButton(onClick = { loginTab = 0 }) {
+                                            Text("Xtream", color = focusCyan, fontSize = 12.sp)
+                                        }
+                                        TextButton(onClick = { loginTab = 2 }) {
+                                            Text("QR", color = focusCyan, fontSize = 12.sp)
+                                        }
+                                        var saveFocused by remember { mutableStateOf(false) }
+                                        Box(
+                                            modifier = Modifier
+                                                .onFocusChanged { saveFocused = it.isFocused }
+                                                .focusable()
+                                                .tvFocusHighlight(isFocused = saveFocused, idleBg = Color(0xFF1D4ED8), cornerRadius = 6)
+                                                .clickable {
+                                                    persistM3uSettings()
+                                                    if (m3uInput.isNotBlank()) {
+                                                        applyPayload(m3uInput, forceOpenPlayer = openListAfterSave)
+                                                    } else {
+                                                        status = "Kaydedildi"
+                                                        currentScreen = AppScreen.WELCOME
+                                                    }
+                                                }
+                                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                        ) {
+                                            Text(if (isLoading) "..." else "✓", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                                        }
+                                    }
                                 }
 
                                 Column(
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .border(1.dp, Color(0xFF3B82F6).copy(alpha = 0.4f), RoundedCornerShape(6.dp))
+                                        .fillMaxSize()
+                                        .verticalScroll(scrollState)
+                                        .padding(horizontal = 24.dp, vertical = 14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    M3uSwitchRow(
-                                        title = "Listeyi aç",
-                                        checked = openListAfterSave,
-                                        onCheckedChange = {
-                                            openListAfterSave = it
-                                            persistM3uSettings()
-                                        }
+                                    TextField(
+                                        value = playlistName,
+                                        onValueChange = { playlistName = it },
+                                        placeholder = { Text("Liste adı", color = Color(0xFFCBD5E1)) },
+                                        singleLine = true,
+                                        colors = TextFieldDefaults.colors(
+                                            focusedContainerColor = Color.Transparent,
+                                            unfocusedContainerColor = Color.Transparent,
+                                            focusedIndicatorColor = focusCyan,
+                                            unfocusedIndicatorColor = Color(0xFF94A3B8),
+                                            focusedTextColor = Color.White,
+                                            unfocusedTextColor = Color.White
+                                        ),
+                                        modifier = Modifier.fillMaxWidth()
                                     )
-                                    HorizontalDivider(color = Color.White.copy(alpha = 0.15f))
-                                    M3uSettingRow(
-                                        title = "Hangi sıklıkta güncellensin?",
-                                        valueText = updateInterval,
-                                        onClick = {
-                                            val idx = updateIntervals.indexOf(updateInterval)
-                                            updateInterval = updateIntervals[(idx + 1) % updateIntervals.size]
-                                            persistM3uSettings()
-                                        }
-                                    )
-                                    HorizontalDivider(color = Color.White.copy(alpha = 0.15f))
-                                    M3uSettingRow(
-                                        title = "Arşiv Tipi",
-                                        valueText = archiveType,
-                                        onClick = {
-                                            val idx = archiveTypes.indexOf(archiveType)
-                                            archiveType = archiveTypes[(idx + 1) % archiveTypes.size]
-                                            persistM3uSettings()
-                                        }
-                                    )
-                                    HorizontalDivider(color = Color.White.copy(alpha = 0.15f))
-                                    M3uSettingRow(
-                                        title = "Arşiv Süresi",
-                                        valueText = archiveDuration,
-                                        onClick = {
-                                            val idx = archiveDurations.indexOf(archiveDuration)
-                                            archiveDuration = archiveDurations[(idx + 1) % archiveDurations.size]
-                                            persistM3uSettings()
-                                        }
-                                    )
-                                    HorizontalDivider(color = Color.White.copy(alpha = 0.15f))
-                                    M3uSwitchRow(
-                                        title = "Çalma listesinden EPG yükle",
-                                        checked = loadEpgFromPlaylist,
-                                        onCheckedChange = {
-                                            loadEpgFromPlaylist = it
-                                            persistM3uSettings()
-                                        }
-                                    )
-                                    HorizontalDivider(color = Color.White.copy(alpha = 0.15f))
-                                    M3uSwitchRow(
-                                        title = "Tüm EPG'leri kullan",
-                                        checked = useAllEpgs,
-                                        onCheckedChange = {
-                                            useAllEpgs = it
-                                            persistM3uSettings()
-                                        }
-                                    )
-                                }
 
-                                if (status.isNotBlank()) {
-                                    Text(status, color = focusCyan, fontSize = 12.sp)
+                                    TextField(
+                                        value = m3uInput,
+                                        onValueChange = { m3uInput = it },
+                                        placeholder = { Text("Çalma listesi bağlantısı", color = Color(0xFFCBD5E1)) },
+                                        singleLine = true,
+                                        colors = TextFieldDefaults.colors(
+                                            focusedContainerColor = Color.Transparent,
+                                            unfocusedContainerColor = Color.Transparent,
+                                            focusedIndicatorColor = focusCyan,
+                                            unfocusedIndicatorColor = Color(0xFF94A3B8),
+                                            focusedTextColor = Color.White,
+                                            unfocusedTextColor = Color.White
+                                        ),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+
+                                    var fileFocused by remember { mutableStateOf(false) }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .onFocusChanged { fileFocused = it.isFocused }
+                                            .focusable()
+                                            .clip(CircleShape)
+                                            .background(if (fileFocused) accentBlue else Color.Transparent)
+                                            .border(
+                                                width = if (fileFocused) 2.5.dp else 1.5.dp,
+                                                color = if (fileFocused) Color.White else Color(0xFFCBD5E1),
+                                                shape = CircleShape
+                                            )
+                                            .clickable { m3uFilePicker.launch("*/*") },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text("Ya da dosya ekleyin", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+
+                                    Text(
+                                        text = "Çalma listesi bağlantısını girin (\"http://\", \"https://\" ya da \"ftp://\" ile başlamalı), ya da çalma listesi dosyasını seçin.",
+                                        color = Color(0xFFE2E8F0),
+                                        fontSize = 12.sp
+                                    )
+
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                useDefaultUserAgent = !useDefaultUserAgent
+                                                persistM3uSettings()
+                                            }
+                                            .padding(vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Checkbox(
+                                            checked = useDefaultUserAgent,
+                                            onCheckedChange = {
+                                                useDefaultUserAgent = it
+                                                persistM3uSettings()
+                                            },
+                                            colors = CheckboxDefaults.colors(
+                                                checkedColor = Color(0xFF86B067),
+                                                checkmarkColor = Color(0xFF090D16)
+                                            )
+                                        )
+                                        Text("Varsayılan User-Agent'ı kullan", color = Color.White, fontSize = 14.sp)
+                                    }
+
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .border(1.dp, Color(0xFF3B82F6).copy(alpha = 0.4f), RoundedCornerShape(6.dp))
+                                    ) {
+                                        M3uSwitchRow(
+                                            title = "Listeyi aç",
+                                            checked = openListAfterSave,
+                                            onCheckedChange = {
+                                                openListAfterSave = it
+                                                persistM3uSettings()
+                                            }
+                                        )
+                                        HorizontalDivider(color = Color.White.copy(alpha = 0.15f))
+                                        M3uSettingRow(
+                                            title = "Hangi sıklıkta güncellensin?",
+                                            valueText = updateInterval,
+                                            onClick = {
+                                                val idx = updateIntervals.indexOf(updateInterval)
+                                                updateInterval = updateIntervals[(idx + 1) % updateIntervals.size]
+                                                persistM3uSettings()
+                                            }
+                                        )
+                                        HorizontalDivider(color = Color.White.copy(alpha = 0.15f))
+                                        M3uSettingRow(
+                                            title = "Arşiv Tipi",
+                                            valueText = archiveType,
+                                            onClick = { showArchiveTypeDialog = true }
+                                        )
+                                        HorizontalDivider(color = Color.White.copy(alpha = 0.15f))
+                                        M3uSettingRow(
+                                            title = "Arşiv Süresi",
+                                            valueText = archiveDuration,
+                                            onClick = {
+                                                val idx = archiveDurations.indexOf(archiveDuration)
+                                                archiveDuration = archiveDurations[(idx + 1) % archiveDurations.size]
+                                                persistM3uSettings()
+                                            }
+                                        )
+                                        HorizontalDivider(color = Color.White.copy(alpha = 0.15f))
+                                        M3uSwitchRow(
+                                            title = "Çalma listesinden EPG yükle",
+                                            checked = loadEpgFromPlaylist,
+                                            onCheckedChange = {
+                                                loadEpgFromPlaylist = it
+                                                persistM3uSettings()
+                                            }
+                                        )
+                                        HorizontalDivider(color = Color.White.copy(alpha = 0.15f))
+                                        M3uSwitchRow(
+                                            title = "Tüm EPG'leri kullan",
+                                            checked = useAllEpgs,
+                                            onCheckedChange = {
+                                                useAllEpgs = it
+                                                persistM3uSettings()
+                                            }
+                                        )
+                                    }
+
+                                    if (status.isNotBlank()) {
+                                        Text(status, color = focusCyan, fontSize = 12.sp)
+                                    }
+                                }
+                            }
+
+                            if (showArchiveTypeDialog) {
+                                Dialog(onDismissRequest = { showArchiveTypeDialog = false }) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(Color(0xFF13295B))
+                                            .border(1.dp, Color(0xFF3B82F6), RoundedCornerShape(6.dp))
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .background(Color(0xFF0E1F47))
+                                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Text("←", color = Color.White, fontSize = 18.sp, modifier = Modifier.clickable { showArchiveTypeDialog = false })
+                                            Text("Arşiv Tipi", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                        archiveTypes.forEachIndexed { i, option ->
+                                            var focused by remember { mutableStateOf(false) }
+                                            val selected = archiveType == option
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .onFocusChanged { focused = it.isFocused }
+                                                    .focusable()
+                                                    .tvFocusHighlight(
+                                                        isFocused = focused,
+                                                        isActive = selected,
+                                                        idleBg = Color(0xFF1E3F82),
+                                                        cornerRadius = 0
+                                                    )
+                                                    .clickable {
+                                                        archiveType = option
+                                                        persistM3uSettings()
+                                                        showArchiveTypeDialog = false
+                                                    }
+                                                    .padding(horizontal = 18.dp, vertical = 15.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(option, color = Color.White, fontSize = 16.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
+                                                if (selected) {
+                                                    Text("✓", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                                }
+                                            }
+                                            if (i < archiveTypes.lastIndex) {
+                                                HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
