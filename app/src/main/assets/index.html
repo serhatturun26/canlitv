@@ -8,8 +8,8 @@
   <style>
     :root {
       --bg: #0b0b14;
-      --surface: rgba(20, 22, 36, 0.85);
-      --surface-2: rgba(31, 35, 56, 0.9);
+      --surface: rgba(20, 22, 36, 0.88);
+      --surface-2: rgba(31, 35, 56, 0.94);
       --border: rgba(255, 255, 255, 0.1);
       --text: #f3f4f8;
       --muted: #9aa0b8;
@@ -22,124 +22,99 @@
     body {
       margin: 0;
       font-family: Inter, system-ui, -apple-system, sans-serif;
-      background: radial-gradient(circle at top right, rgba(124,77,255,0.18), transparent 45%), var(--bg);
+      background: radial-gradient(circle at top right, rgba(124,77,255,0.2), transparent 45%), var(--bg);
       color: var(--text);
       min-height: 100vh;
     }
     .hidden { display: none !important; }
-    .login-wrap {
-      min-height: 100vh;
-      display: grid;
-      place-items: center;
-      padding: 20px;
-    }
+    .login-wrap { min-height: 100vh; display: grid; place-items: center; padding: 18px; }
     .card {
-      width: 100%;
-      max-width: 440px;
-      background: var(--surface);
-      backdrop-filter: blur(18px);
-      border: 1px solid var(--border);
-      border-radius: 22px;
-      padding: 24px;
+      width: 100%; max-width: 460px;
+      background: var(--surface); backdrop-filter: blur(18px);
+      border: 1px solid var(--border); border-radius: 22px; padding: 22px;
       box-shadow: 0 20px 60px rgba(0,0,0,0.45);
     }
-    h1 { margin: 0 0 6px; font-size: 22px; }
-    p.sub { margin: 0 0 18px; color: var(--muted); font-size: 13px; }
-    label { display: block; font-size: 12px; color: var(--muted); margin: 12px 0 6px; }
+    h1 { margin: 0 0 4px; font-size: 22px; }
+    p.sub { margin: 0 0 14px; color: var(--muted); font-size: 13px; }
+    label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 5px; }
     input, select {
-      width: 100%;
-      padding: 12px 14px;
-      border-radius: 12px;
-      border: 1px solid var(--border);
-      background: var(--surface-2);
-      color: var(--text);
-      font-size: 14px;
-      outline: none;
+      width: 100%; padding: 11px 13px; border-radius: 12px;
+      border: 1px solid var(--border); background: var(--surface-2);
+      color: var(--text); font-size: 14px; outline: none;
     }
     input:focus, select:focus { border-color: var(--accent); }
     .btn {
-      width: 100%;
-      margin-top: 14px;
-      padding: 13px 16px;
-      border: none;
-      border-radius: 12px;
-      font-weight: 600;
-      font-size: 14px;
-      cursor: pointer;
-      color: #fff;
+      width: 100%; margin-top: 12px; padding: 12px 15px; border: none; border-radius: 12px;
+      font-weight: 600; font-size: 14px; cursor: pointer; color: #fff;
       background: linear-gradient(135deg, var(--accent), var(--accent-2));
     }
-    .btn.secondary {
-      background: var(--surface-2);
-      border: 1px solid var(--border);
-      color: var(--text);
-    }
+    .btn.secondary { background: var(--surface-2); border: 1px solid var(--border); color: var(--text); }
+    .btn.sm { width: auto; margin: 0; padding: 7px 11px; font-size: 12px; border-radius: 10px; }
     .err {
-      margin-top: 12px;
-      padding: 11px 12px;
-      border-radius: 12px;
-      background: rgba(255, 77, 109, 0.14);
-      border: 1px solid rgba(255, 77, 109, 0.35);
-      color: #ff9cb0;
-      font-size: 13px;
+      margin-top: 10px; padding: 10px 12px; border-radius: 12px;
+      background: rgba(255,77,109,0.15); border: 1px solid rgba(255,77,109,0.35);
+      color: #ff9cb0; font-size: 13px;
+    }
+    .profiles { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+    .chip {
+      padding: 6px 10px; border-radius: 999px; font-size: 12px; cursor: pointer;
+      background: var(--surface-2); border: 1px solid var(--border); color: var(--text);
     }
     .app { display: flex; flex-direction: column; min-height: 100vh; }
     header.topbar {
-      position: sticky; top: 0; z-index: 20;
-      display: flex; gap: 10px; align-items: center;
-      padding: 12px 14px;
-      background: rgba(11, 11, 20, 0.88);
-      backdrop-filter: blur(14px);
+      position: sticky; top: 0; z-index: 20; display: flex; gap: 8px; align-items: center;
+      padding: 10px 12px; background: rgba(11,11,20,0.9); backdrop-filter: blur(14px);
       border-bottom: 1px solid var(--border);
     }
-    .brand { font-weight: 700; font-size: 15px; white-space: nowrap; }
-    .search { flex: 1; margin: 0; padding: 9px 12px; font-size: 13px; }
-    .player-box {
-      position: relative;
-      background: #000;
-      aspect-ratio: 16 / 9;
-      max-height: 46vh;
-      width: 100%;
-    }
+    .brand { font-weight: 700; font-size: 14px; white-space: nowrap; }
+    .search { flex: 1; margin: 0; padding: 8px 11px; font-size: 13px; }
+    .player-box { position: relative; background: #000; aspect-ratio: 16/9; max-height: 44vh; width: 100%; }
     video { width: 100%; height: 100%; object-fit: contain; background: #000; }
     .now-playing {
-      padding: 10px 14px;
-      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      padding: 9px 12px; display: flex; flex-direction: column; gap: 4px;
       background: var(--surface); border-bottom: 1px solid var(--border); font-size: 13px;
     }
-    .tabs {
-      display: flex; gap: 6px; padding: 10px 14px; overflow-x: auto;
-      border-bottom: 1px solid var(--border);
-    }
+    .now-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .now-actions { display: flex; gap: 6px; }
+    .epg-line { font-size: 11px; color: var(--accent-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tabs { display: flex; gap: 6px; padding: 9px 12px; overflow-x: auto; border-bottom: 1px solid var(--border); }
     .tab {
-      padding: 8px 13px; border-radius: 999px; border: 1px solid var(--border);
-      background: var(--surface-2); color: var(--muted); font-size: 13px; cursor: pointer; white-space: nowrap;
+      padding: 7px 12px; border-radius: 999px; border: 1px solid var(--border);
+      background: var(--surface-2); color: var(--muted); font-size: 12px; cursor: pointer; white-space: nowrap;
     }
     .tab.active { background: var(--accent); color: #fff; border-color: transparent; }
-    .cats { display: flex; gap: 8px; padding: 8px 14px; overflow-x: auto; }
+    .cats { display: flex; gap: 7px; padding: 8px 12px; overflow-x: auto; }
     .cat {
-      padding: 6px 11px; border-radius: 10px; background: var(--surface);
+      padding: 6px 10px; border-radius: 10px; background: var(--surface);
       border: 1px solid var(--border); color: var(--muted); font-size: 12px; cursor: pointer; white-space: nowrap;
     }
     .cat.active { color: var(--text); border-color: var(--accent-2); }
     .grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-      gap: 12px;
-      padding: 12px 14px 84px;
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+      gap: 10px; padding: 10px 12px 84px;
     }
     .item {
       background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
       overflow: hidden; cursor: pointer; display: flex; flex-direction: column;
     }
-    .thumb {
-      width: 100%; aspect-ratio: 16 / 10; object-fit: cover; background: var(--surface-2);
-    }
-    .meta { padding: 9px 10px; display: flex; flex-direction: column; gap: 4px; }
-    .title { font-size: 13px; font-weight: 600; line-height: 1.25; }
+    .thumb { width: 100%; aspect-ratio: 16/10; object-fit: cover; background: var(--surface-2); }
+    .meta { padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+    .title { font-size: 12px; font-weight: 600; line-height: 1.25; }
     .row { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--muted); }
     .fav-btn { background: none; border: none; color: #fbbf24; font-size: 15px; cursor: pointer; padding: 0; }
-    .colors { display: flex; gap: 10px; margin-top: 10px; }
+    .modal {
+      position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,0.72);
+      display: grid; place-items: center; padding: 16px;
+    }
+    .modal-box {
+      width: 100%; max-width: 520px; max-height: 80vh; overflow: auto;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 16px;
+    }
+    .ep-row {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      padding: 9px 10px; border-radius: 10px; background: var(--surface-2); margin-bottom: 7px; font-size: 12px;
+    }
+    .colors { display: flex; gap: 10px; margin-top: 8px; }
     .swatch { width: 28px; height: 28px; border-radius: 50%; border: 2px solid #fff; cursor: pointer; }
   </style>
 </head>
@@ -147,15 +122,23 @@
   <div id="loginView" class="login-wrap">
     <div class="card">
       <h1>Xtream Pro IPTV Player</h1>
-      <p class="sub">Modern IPTV &amp; Medya Oynatıcı</p>
+      <p class="sub">Çoklu Profil • EPG • Sezon/Bölüm • PiP</p>
+      <div id="profileList" class="profiles"></div>
+      <label>Profil Adı (Opsiyonel)</label>
+      <input id="profileName" type="text" placeholder="Ev Hesabı" />
       <label>Sunucu URL (Port dahil)</label>
       <input id="serverUrl" type="text" placeholder="http://hdl27z.dynuddns.com:80" />
       <label>Kullanıcı Adı</label>
       <input id="username" type="text" placeholder="kullanici" />
       <label>Şifre</label>
       <input id="password" type="password" placeholder="••••••••" />
+      <label>Canlı Yayın Formatı</label>
+      <select id="streamFormat">
+        <option value="m3u8">HLS (.m3u8) - Önerilen</option>
+        <option value="ts">MPEG-TS (.ts)</option>
+      </select>
       <div id="loginError" class="err hidden"></div>
-      <button id="loginBtn" class="btn">Giriş Yap</button>
+      <button id="loginBtn" class="btn">Kaydet ve Giriş Yap</button>
       <button id="demoBtn" class="btn secondary">Demo Modu ile Dene</button>
     </div>
   </div>
@@ -171,24 +154,45 @@
       <video id="video" controls playsinline autoplay></video>
     </div>
     <div class="now-playing">
-      <span id="nowTitle">Oynatmak için bir içerik seçin</span>
-      <span id="accountBadge" style="color:var(--ok)"></span>
+      <div class="now-top">
+        <span id="nowTitle">Oynatmak için bir içerik seçin</span>
+        <div class="now-actions">
+          <button id="rotateBtn" class="btn sm secondary">Döndür</button>
+          <button id="pipBtn" class="btn sm secondary">PiP</button>
+          <span id="accountBadge" style="color:var(--ok);font-size:11px;align-self:center;"></span>
+        </div>
+      </div>
+      <div id="epgLine" class="epg-line">EPG: Yayın bilgisi bekleniyor</div>
     </div>
 
     <div class="tabs">
       <button class="tab active" data-tab="live">Canlı TV</button>
       <button class="tab" data-tab="vod">Filmler</button>
       <button class="tab" data-tab="series">Diziler</button>
+      <button class="tab" data-tab="history">Geçmiş</button>
       <button class="tab" data-tab="favs">Favoriler</button>
       <button class="tab" data-tab="settings">Ayarlar</button>
     </div>
 
     <div id="catBar" class="cats"></div>
     <div id="contentGrid" class="grid"></div>
-    <div id="settingsPanel" class="card hidden" style="margin:14px;max-width:none;">
+
+    <div id="settingsPanel" class="card hidden" style="margin:12px;max-width:none;">
       <h3>Tema Rengi</h3>
       <div class="colors" id="swatches"></div>
-      <p id="accountInfo" class="sub" style="margin-top:16px;"></p>
+      <p id="accountInfo" class="sub" style="margin-top:14px;"></p>
+      <button id="clearHistoryBtn" class="btn secondary">İzleme Geçmişini Temizle</button>
+    </div>
+  </div>
+
+  <div id="seriesModal" class="modal hidden">
+    <div class="modal-box">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <strong id="seriesTitle">Dizi Bölümleri</strong>
+        <button id="closeModalBtn" class="btn sm secondary">Kapat</button>
+      </div>
+      <select id="seasonSelect" style="margin-bottom:10px;"></select>
+      <div id="episodeList"></div>
     </div>
   </div>
 
@@ -196,17 +200,26 @@
     const state = {
       mode: 'demo',
       creds: null,
+      format: 'm3u8',
+      landscape: false,
       tab: 'live',
       category: 'ALL',
       search: '',
       liveCats: [], liveStreams: [],
       vodCats: [], vodStreams: [],
       seriesCats: [], seriesList: [],
+      profiles: JSON.parse(localStorage.getItem('xtream_profiles') || '[]'),
       favs: JSON.parse(localStorage.getItem('xtream_favs') || '[]'),
+      history: JSON.parse(localStorage.getItem('xtream_history') || '[]'),
+      seriesInfo: null,
       hls: null
     };
 
     const $ = (id) => document.getElementById(id);
+
+    function decodeBase64Utf8(str) {
+      try { return decodeURIComponent(escape(atob(str))); } catch (_) { return str; }
+    }
 
     async function apiGet(url) {
       if (window.AndroidBridge && typeof window.AndroidBridge.fetchUrl === 'function') {
@@ -226,6 +239,33 @@
       return s;
     }
 
+    function renderProfiles() {
+      const box = $('profileList');
+      if (!state.profiles.length) { box.innerHTML = ''; return; }
+      box.innerHTML = state.profiles.map((p, i) =>
+        `<button class="chip" data-i="${i}">${p.name || p.user}</button>`
+      ).join('');
+      box.querySelectorAll('.chip').forEach((el) => {
+        el.onclick = () => {
+          const p = state.profiles[Number(el.dataset.i)];
+          $('profileName').value = p.name || '';
+          $('serverUrl').value = p.server || '';
+          $('username').value = p.user || '';
+          $('password').value = p.pass || '';
+          $('streamFormat').value = p.format || 'm3u8';
+        };
+      });
+    }
+
+    function saveProfile(profile) {
+      const idx = state.profiles.findIndex((p) => p.server === profile.server && p.user === profile.user);
+      if (idx >= 0) state.profiles[idx] = profile;
+      else state.profiles.unshift(profile);
+      state.profiles = state.profiles.slice(0, 8);
+      localStorage.setItem('xtream_profiles', JSON.stringify(state.profiles));
+      renderProfiles();
+    }
+
     function loadDemoData() {
       state.mode = 'demo';
       state.liveCats = [{ category_id: '1', category_name: 'Haber & Spor' }, { category_id: '2', category_name: 'Belgesel' }];
@@ -239,7 +279,10 @@
       ];
       state.seriesCats = [{ category_id: '20', category_name: 'Bilim Kurgu' }];
       state.seriesList = [
-        { series_id: 's1', name: 'Demo Dizi S01E01', category_id: '20', cover: '', url: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8' }
+        { series_id: 's1', name: 'Demo Dizi', category_id: '20', cover: '', demoEpisodes: [
+          { id: 'e1', title: 'S01E01 - Başlangıç', url: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8' },
+          { id: 'e2', title: 'S01E02 - Devam', url: 'https://test-streams.mux.dev/pts_shift/index.m3u8' }
+        ]}
       ];
       $('accountBadge').textContent = 'DEMO';
       $('accountInfo').textContent = 'Demo modunda çalışıyor.';
@@ -247,25 +290,31 @@
     }
 
     async function loginXtream() {
+      const name = $('profileName').value.trim();
       const server = normalizeServer($('serverUrl').value);
       const user = $('username').value.trim();
       const pass = $('password').value.trim();
+      const format = $('streamFormat').value || 'm3u8';
       const errEl = $('loginError');
       errEl.classList.add('hidden');
+
       if (!server || !user || !pass) {
         errEl.textContent = 'Sunucu URL, kullanıcı adı ve şifre zorunludur.';
         errEl.classList.remove('hidden');
         return;
       }
+
       try {
         const base = `${server}/player_api.php?username=${encodeURIComponent(user)}&password=${encodeURIComponent(pass)}`;
         const auth = await apiGet(base);
         if (!auth.user_info || String(auth.user_info.auth) === '0') {
           throw new Error('Kimlik doğrulama başarısız.');
         }
+
         state.mode = 'xtream';
+        state.format = format;
         state.creds = { server, user, pass, auth };
-        localStorage.setItem('xtream_creds', JSON.stringify({ server, user, pass }));
+        saveProfile({ name: name || user, server, user, pass, format });
 
         const [lc, ls, vc, vs, sc, ss] = await Promise.all([
           apiGet(`${base}&action=get_live_categories`).catch(() => []),
@@ -281,7 +330,7 @@
 
         const exp = auth.user_info.exp_date ? new Date(Number(auth.user_info.exp_date) * 1000).toLocaleDateString('tr-TR') : 'Sınırsız';
         $('accountBadge').textContent = auth.user_info.status || 'AKTİF';
-        $('accountInfo').textContent = `Kullanıcı: ${user} • Bitiş: ${exp}`;
+        $('accountInfo').textContent = `Kullanıcı: ${user} • Bitiş: ${exp} • Bağlantı: ${auth.user_info.active_cons || 0}/${auth.user_info.max_connections || '?'}`;
         enterApp();
       } catch (e) {
         errEl.textContent = e.message || 'Bağlantı hatası';
@@ -296,18 +345,62 @@
       render();
     }
 
-    function playStream(title, url) {
+    function pushHistory(item) {
+      state.history = [item, ...state.history.filter((x) => x.url !== item.url)].slice(0, 30);
+      localStorage.setItem('xtream_history', JSON.stringify(state.history));
+    }
+
+    async function loadEpg(streamId) {
+      if (state.mode !== 'xtream' || !streamId) {
+        $('epgLine').textContent = 'EPG: Demo / VOD yayını';
+        return;
+      }
+      try {
+        const { server, user, pass } = state.creds;
+        const url = `${server}/player_api.php?username=${encodeURIComponent(user)}&password=${encodeURIComponent(pass)}&action=get_short_epg&stream_id=${encodeURIComponent(streamId)}`;
+        const data = await apiGet(url);
+        const first = data?.epg_listings?.[0];
+        if (first) {
+          const title = decodeBase64Utf8(first.title || '');
+          const next = data.epg_listings[1] ? ` → Sonraki: ${decodeBase64Utf8(data.epg_listings[1].title || '')}` : '';
+          $('epgLine').textContent = `EPG: ${title}${next}`;
+        } else {
+          $('epgLine').textContent = 'EPG: Şu an kayıtlı program yok';
+        }
+      } catch (_) {
+        $('epgLine').textContent = 'EPG: Alınamadı';
+      }
+    }
+
+    function playStream(title, url, kind = 'live', id = '', thumb = '') {
       $('nowTitle').textContent = title;
+      pushHistory({ title, url, kind, id, thumb, at: Date.now() });
+      if (kind === 'live' && id) loadEpg(id);
+      else $('epgLine').textContent = kind === 'vod' ? 'Film Oynatılıyor' : 'Dizi Bölümü Oynatılıyor';
+
       const video = $('video');
       if (state.hls) { state.hls.destroy(); state.hls = null; }
+
+      const tryFallback = () => {
+        if (url.endsWith('.m3u8') && state.creds) {
+          const tsUrl = url.replace(/\.m3u8$/, '.ts');
+          video.src = tsUrl;
+          video.play().catch(() => {});
+        }
+      };
+
       if (url.includes('.m3u8') && window.Hls && window.Hls.isSupported()) {
-        const hls = new window.Hls({ enableWorker: true });
+        const hls = new window.Hls({ enableWorker: true, lowLatencyMode: true });
         hls.loadSource(url);
         hls.attachMedia(video);
         hls.on(window.Hls.Events.MANIFEST_PARSED, () => video.play().catch(() => {}));
+        hls.on(window.Hls.Events.ERROR, (_, data) => {
+          if (data.fatal) { hls.destroy(); tryFallback(); }
+        });
         state.hls = hls;
       } else {
         video.src = url;
+        video.onerror = tryFallback;
         video.play().catch(() => {});
       }
     }
@@ -315,15 +408,66 @@
     function buildStreamUrl(kind, item) {
       if (item.url) return item.url;
       const { server, user, pass } = state.creds;
-      if (kind === 'live') return `${server}/live/${user}/${pass}/${item.stream_id}.m3u8`;
+      if (kind === 'live') return `${server}/live/${user}/${pass}/${item.stream_id}.${state.format}`;
       if (kind === 'vod') return `${server}/movie/${user}/${pass}/${item.stream_id}.${item.container_extension || 'mp4'}`;
-      return `${server}/series/${user}/${pass}/${item.series_id}.mp4`;
+      return '';
     }
 
-    function toggleFav(key, title, url, thumb) {
+    async function openSeriesModal(item) {
+      $('seriesTitle').textContent = item.name || 'Dizi';
+      $('seasonSelect').innerHTML = '';
+      $('episodeList').innerHTML = '<p class="sub">Bölümler yükleniyor...</p>';
+      $('seriesModal').classList.remove('hidden');
+
+      if (item.demoEpisodes) {
+        $('seasonSelect').innerHTML = '<option value="1">Sezon 1</option>';
+        $('episodeList').innerHTML = item.demoEpisodes.map((ep) =>
+          `<div class="ep-row"><span>${ep.title}</span><button class="btn sm" data-u="${encodeURIComponent(ep.url)}" data-t="${encodeURIComponent(ep.title)}">İzle</button></div>`
+        ).join('');
+        bindEpisodeClicks(item.cover);
+        return;
+      }
+
+      try {
+        const { server, user, pass } = state.creds;
+        const url = `${server}/player_api.php?username=${encodeURIComponent(user)}&password=${encodeURIComponent(pass)}&action=get_series_info&series_id=${encodeURIComponent(item.id)}`;
+        const info = await apiGet(url);
+        state.seriesInfo = info;
+        const seasons = Object.keys(info.episodes || {});
+        if (!seasons.length) {
+          $('episodeList').innerHTML = '<p class="sub">Bölüm bulunamadı.</p>';
+          return;
+        }
+        $('seasonSelect').innerHTML = seasons.map((s) => `<option value="${s}">Sezon ${s}</option>`).join('');
+        const renderEpisodes = (sKey) => {
+          const eps = info.episodes[sKey] || [];
+          $('episodeList').innerHTML = eps.map((ep) => {
+            const epUrl = `${server}/series/${user}/${pass}/${ep.id}.${ep.container_extension || 'mp4'}`;
+            const epTitle = `${item.name} - S${sKey}E${ep.episode_num || ''} ${ep.title || ''}`.trim();
+            return `<div class="ep-row"><span>${epTitle}</span><button class="btn sm" data-u="${encodeURIComponent(epUrl)}" data-t="${encodeURIComponent(epTitle)}">İzle</button></div>`;
+          }).join('');
+          bindEpisodeClicks(item.cover);
+        };
+        $('seasonSelect').onchange = (e) => renderEpisodes(e.target.value);
+        renderEpisodes(seasons[0]);
+      } catch (e) {
+        $('episodeList').innerHTML = `<p class="sub">Bölümler alınamadı: ${e.message}</p>`;
+      }
+    }
+
+    function bindEpisodeClicks(thumb) {
+      $('episodeList').querySelectorAll('button').forEach((btn) => {
+        btn.onclick = () => {
+          $('seriesModal').classList.add('hidden');
+          playStream(decodeURIComponent(btn.dataset.t), decodeURIComponent(btn.dataset.u), 'series', '', thumb);
+        };
+      });
+    }
+
+    function toggleFav(key, title, url, thumb, kind, id) {
       const idx = state.favs.findIndex((f) => f.key === key);
       if (idx >= 0) state.favs.splice(idx, 1);
-      else state.favs.push({ key, title, url, thumb });
+      else state.favs.unshift({ key, title, url, thumb, kind, id });
       localStorage.setItem('xtream_favs', JSON.stringify(state.favs));
       render();
     }
@@ -331,7 +475,7 @@
     function render() {
       const isSettings = state.tab === 'settings';
       $('settingsPanel').classList.toggle('hidden', !isSettings);
-      $('catBar').classList.toggle('hidden', isSettings || state.tab === 'favs');
+      $('catBar').classList.toggle('hidden', isSettings || state.tab === 'favs' || state.tab === 'history');
       $('contentGrid').classList.toggle('hidden', isSettings);
       if (isSettings) return;
 
@@ -340,9 +484,10 @@
       if (state.tab === 'live') { cats = state.liveCats; items = state.liveStreams.map((x) => ({ ...x, kind: 'live', id: x.stream_id, thumb: x.stream_icon })); }
       else if (state.tab === 'vod') { cats = state.vodCats; items = state.vodStreams.map((x) => ({ ...x, kind: 'vod', id: x.stream_id, thumb: x.stream_icon })); }
       else if (state.tab === 'series') { cats = state.seriesCats; items = state.seriesList.map((x) => ({ ...x, kind: 'series', id: x.series_id, thumb: x.cover })); }
-      else if (state.tab === 'favs') { items = state.favs.map((f) => ({ key: f.key, name: f.title, url: f.url, thumb: f.thumb, isFavItem: true })); }
+      else if (state.tab === 'favs') { items = state.favs.map((f) => ({ key: f.key, name: f.title, url: f.url, thumb: f.thumb, kind: f.kind || 'live', id: f.id || '' })); }
+      else if (state.tab === 'history') { items = state.history.map((h, i) => ({ key: `h_${i}`, name: h.title, url: h.url, thumb: h.thumb, kind: h.kind || 'live', id: h.id || '' })); }
 
-      if (state.tab !== 'favs') {
+      if (state.tab === 'live' || state.tab === 'vod' || state.tab === 'series') {
         const allCats = [{ category_id: 'ALL', category_name: 'Tümü' }, ...cats];
         $('catBar').innerHTML = allCats.map((c) =>
           `<button class="cat ${state.category === String(c.category_id) ? 'active' : ''}" data-cat="${c.category_id}">${c.category_name}</button>`
@@ -353,36 +498,46 @@
       }
 
       const filtered = items.filter((it) => {
-        const catOk = state.category === 'ALL' || String(it.category_id) === state.category;
+        const catOk = state.tab !== 'live' && state.tab !== 'vod' && state.tab !== 'series' ? true : (state.category === 'ALL' || String(it.category_id) === state.category);
         const qOk = !state.search || (it.name || '').toLowerCase().includes(state.search);
         return catOk && qOk;
       });
 
-      $('contentGrid').innerHTML = filtered.slice(0, 180).map((it) => {
+      $('contentGrid').innerHTML = filtered.slice(0, 200).map((it, idx) => {
         const key = it.key || `${it.kind}_${it.id}`;
         const url = buildStreamUrl(it.kind, it);
         const isFav = state.favs.some((f) => f.key === key);
         return `
-          <div class="item" data-title="${encodeURIComponent(it.name || '')}" data-url="${encodeURIComponent(url)}">
+          <div class="item" data-idx="${idx}">
             <img class="thumb" src="${it.thumb || ''}" onerror="this.style.opacity=0.2" />
             <div class="meta">
               <div class="title">${it.name || 'İsimsiz'}</div>
               <div class="row">
-                <span>${(it.kind || 'fav').toUpperCase()}</span>
-                <button class="fav-btn" data-fav="${encodeURIComponent(JSON.stringify({ key, title: it.name, url, thumb: it.thumb }))}">${isFav ? '★' : '☆'}</button>
+                <span>${(it.kind || 'item').toUpperCase()}</span>
+                <button class="fav-btn" data-fav-idx="${idx}">${isFav ? '★' : '☆'}</button>
               </div>
             </div>
           </div>`;
-      }).join('') || '<p class="sub" style="padding:14px;">İçerik bulunamadı.</p>';
+      }).join('') || '<p class="sub" style="padding:12px;">İçerik bulunamadı.</p>';
+
+      const enriched = filtered.slice(0, 200).map((it) => ({
+        ...it,
+        key: it.key || `${it.kind}_${it.id}`,
+        url: buildStreamUrl(it.kind, it)
+      }));
 
       $('contentGrid').querySelectorAll('.item').forEach((el) => {
-        el.onclick = () => playStream(decodeURIComponent(el.dataset.title), decodeURIComponent(el.dataset.url));
+        const it = enriched[Number(el.dataset.idx)];
+        el.onclick = () => {
+          if (it.kind === 'series' && !it.url) openSeriesModal(it);
+          else playStream(it.name, it.url, it.kind, it.id, it.thumb);
+        };
       });
       $('contentGrid').querySelectorAll('.fav-btn').forEach((btn) => {
         btn.onclick = (ev) => {
           ev.stopPropagation();
-          const f = JSON.parse(decodeURIComponent(btn.dataset.fav));
-          toggleFav(f.key, f.title, f.url, f.thumb);
+          const it = enriched[Number(btn.dataset.favIdx)];
+          toggleFav(it.key, it.name, it.url, it.thumb, it.kind, it.id);
         };
       });
     }
@@ -393,11 +548,25 @@
       s.onclick = () => document.documentElement.style.setProperty('--accent', s.dataset.c);
     });
 
-    const saved = JSON.parse(localStorage.getItem('xtream_creds') || 'null');
-    if (saved) { $('serverUrl').value = saved.server || ''; $('username').value = saved.user || ''; $('password').value = saved.pass || ''; }
+    renderProfiles();
+    if (state.profiles[0]) {
+      const p = state.profiles[0];
+      $('profileName').value = p.name || ''; $('serverUrl').value = p.server || '';
+      $('username').value = p.user || ''; $('password').value = p.pass || '';
+      $('streamFormat').value = p.format || 'm3u8';
+    }
 
     $('loginBtn').onclick = loginXtream;
     $('demoBtn').onclick = loadDemoData;
+    $('closeModalBtn').onclick = () => $('seriesModal').classList.add('hidden');
+    $('clearHistoryBtn').onclick = () => { state.history = []; localStorage.removeItem('xtream_history'); render(); };
+    $('rotateBtn').onclick = () => {
+      state.landscape = !state.landscape;
+      if (window.AndroidBridge?.setLandscape) window.AndroidBridge.setLandscape(state.landscape);
+    };
+    $('pipBtn').onclick = () => {
+      if (window.AndroidBridge?.enterPip) window.AndroidBridge.enterPip();
+    };
     $('searchInput').oninput = (e) => { state.search = e.target.value.trim().toLowerCase(); render(); };
     $('logoutBtn').onclick = () => { $('appView').classList.add('hidden'); $('loginView').classList.remove('hidden'); };
     document.querySelectorAll('.tab').forEach((t) => {
