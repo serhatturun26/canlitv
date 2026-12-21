@@ -76,6 +76,9 @@
     .now-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
     .now-actions { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
     .epg-line { font-size: 11px; color: var(--accent-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .stream-stats {
+      font-size: 11px; color: var(--muted); display: flex; gap: 10px; flex-wrap: wrap; align-items: center;
+    }
     .tabs { display: flex; gap: 6px; padding: 9px 12px; overflow-x: auto; border-bottom: 1px solid var(--border); }
     .tab {
       padding: 7px 12px; border-radius: 999px; border: 1px solid var(--border);
@@ -115,13 +118,27 @@
     }
     .colors { display: flex; gap: 10px; margin-top: 8px; }
     .swatch { width: 28px; height: 28px; border-radius: 50%; border: 2px solid #fff; cursor: pointer; }
+
+    /* Android TV / D-Pad odaklanma stili & kanal göstergesi */
+    .item:focus, .tab:focus, .cat:focus, .btn:focus, .chip:focus, .fav-btn:focus {
+      outline: 2px solid var(--accent-2);
+      outline-offset: 2px;
+      box-shadow: 0 0 0 4px rgba(0, 212, 255, 0.25);
+      transform: scale(1.02);
+      transition: transform 0.12s ease;
+    }
+    .ch-badge {
+      position: fixed; top: 68px; right: 16px; z-index: 60;
+      background: rgba(11, 11, 20, 0.92); border: 1px solid var(--accent-2);
+      border-radius: 12px; padding: 8px 14px; font-size: 20px; font-weight: 700; color: var(--accent-2);
+    }
   </style>
 </head>
 <body>
   <div id="loginView" class="login-wrap">
     <div class="card">
       <h1>Xtream Pro IPTV Player</h1>
-      <p class="sub">Asenkron Köprü • M3U • EPG • Kaldığı Yerden Devam</p>
+      <p class="sub">Asenkron Köprü • M3U • EPG • D-Pad • Kaldığı Yerden Devam</p>
       <div id="profileList" class="profiles"></div>
       <label>Profil Adı (Opsiyonel)</label>
       <input id="profileName" type="text" placeholder="Ev Hesabı" />
@@ -168,6 +185,11 @@
         <button id="pipBtn" class="btn sm secondary">PiP</button>
       </div>
       <div id="epgLine" class="epg-line">EPG: Yayın bilgisi bekleniyor</div>
+      <div id="streamStats" class="stream-stats">
+        <span id="statRes">Çözünürlük: -</span>
+        <span id="statBuf">Tampon: -</span>
+        <span id="statState">Durum: Bekliyor</span>
+      </div>
     </div>
 
     <div class="tabs">
@@ -207,6 +229,8 @@
     </div>
   </div>
 
+  <div id="chJumpBadge" class="ch-badge hidden"></div>
+
   <script>
     const state = {
       mode: 'demo', creds: null, format: 'm3u8', landscape: false,
@@ -224,6 +248,10 @@
     const $ = (id) => document.getElementById(id);
     const pendingAsync = new Map();
     let asyncSeq = 0;
+    let reconnectAttempts = 0;
+    let reconnectTimer = null;
+    let chBuffer = '';
+    let chTimer = null;
 
     window.__xtreamAsyncCallback = (reqId, raw) => {
       const resolver = pendingAsync.get(reqId);
@@ -431,8 +459,12 @@
       } catch (_) { $('epgLine').textContent = 'EPG: Alınamadı'; }
     }
 
-    function playStream(title, url, kind = 'live', id = '', thumb = '', index = -1) {
+    function playStream(title, url, kind = 'live', id = '', thumb = '', index = -1, isRetry = false) {
       if (!url) return;
+      if (!isRetry) {
+        reconnectAttempts = 0;
+        if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+      }
       state.currentStream = { title, url, kind, id, thumb };
       if (index >= 0) state.currentIndex = index;
       $('nowTitle').textContent = title;
@@ -464,13 +496,33 @@
         hls.loadSource(url);
         hls.attachMedia(video);
         hls.on(window.Hls.Events.MANIFEST_PARSED, startPlayback);
-        hls.on(window.Hls.Events.ERROR, (_, data) => { if (data.fatal) { hls.destroy(); tryFallback(); } });
+        hls.on(window.Hls.Events.ERROR, (_, data) => {
+          if (data.fatal) {
+            hls.destroy();
+            tryFallback();
+            scheduleReconnect();
+          }
+        });
         state.hls = hls;
       } else {
         video.src = url;
-        video.onerror = tryFallback;
+        video.onerror = () => {
+          tryFallback();
+          scheduleReconnect();
+        };
         startPlayback();
       }
+    }
+
+    function scheduleReconnect() {
+      const cur = state.currentStream;
+      if (!cur || cur.kind !== 'live' || reconnectAttempts >= 3 || reconnectTimer) return;
+      reconnectAttempts += 1;
+      $('statState').textContent = `Durum: Yeniden bağlanıyor (${reconnectAttempts}/3)...`;
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        playStream(cur.title, cur.url, cur.kind, cur.id, cur.thumb, state.currentIndex, true);
+      }, 3000);
     }
 
     function buildStreamUrl(kind, item) {
@@ -566,10 +618,10 @@
       $('contentGrid').innerHTML = enriched.map((it, idx) => {
         const isFav = state.favs.some((f) => f.key === it.key);
         return `
-          <div class="item" data-idx="${idx}">
+          <div class="item" tabindex="0" data-idx="${idx}">
             <img class="thumb" src="${it.thumb || ''}" onerror="this.style.opacity=0.2" />
             <div class="meta">
-              <div class="title">${it.name || 'İsimsiz'}</div>
+              <div class="title">${idx + 1}. ${it.name || 'İsimsiz'}</div>
               <div class="row">
                 <span>${(it.kind || 'item').toUpperCase()}</span>
                 <button class="fav-btn" data-fav-idx="${idx}">${isFav ? '★' : '☆'}</button>
@@ -581,9 +633,16 @@
       $('contentGrid').querySelectorAll('.item').forEach((el) => {
         const idx = Number(el.dataset.idx);
         const it = enriched[idx];
-        el.onclick = () => {
+        const activate = () => {
           if (it.kind === 'series' && !it.url) openSeriesModal(it);
           else playStream(it.name, it.url, it.kind, it.id, it.thumb, idx);
+        };
+        el.onclick = activate;
+        el.onkeydown = (ev) => {
+          if (ev.key === 'Enter' || ev.key === ' ') {
+            ev.preventDefault();
+            activate();
+          }
         };
       });
       $('contentGrid').querySelectorAll('.fav-btn').forEach((btn) => {
@@ -595,6 +654,24 @@
       });
     }
 
+    function updateStreamStats() {
+      const video = $('video');
+      if (!video) return;
+      const w = video.videoWidth || 0;
+      const h = video.videoHeight || 0;
+      $('statRes').textContent = (w && h) ? `Çözünürlük: ${w}x${h}` : 'Çözünürlük: -';
+      let bufSec = 0;
+      try {
+        if (video.buffered && video.buffered.length > 0) {
+          bufSec = Math.max(0, video.buffered.end(video.buffered.length - 1) - video.currentTime);
+        }
+      } catch (_) {}
+      $('statBuf').textContent = `Tampon: ${bufSec.toFixed(1)}s`;
+      if (!reconnectTimer) {
+        $('statState').textContent = video.paused ? 'Durum: Duraklatıldı' : (video.readyState < 3 ? 'Durum: Yükleniyor...' : 'Durum: Oynatılıyor');
+      }
+    }
+
     setInterval(() => {
       const video = $('video');
       const cur = state.currentStream;
@@ -602,7 +679,42 @@
         state.resumeMap[cur.url] = Math.floor(video.currentTime);
         localStorage.setItem('xtream_resume', JSON.stringify(state.resumeMap));
       }
-    }, 5000);
+      updateStreamStats();
+    }, 1500);
+
+    const videoEl = $('video');
+    videoEl.addEventListener('playing', () => {
+      reconnectAttempts = 0;
+      if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+      $('statState').textContent = 'Durum: Oynatılıyor';
+    });
+
+    document.addEventListener('keydown', (e) => {
+      const tag = (document.activeElement && document.activeElement.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      if ($('appView').classList.contains('hidden')) return;
+
+      if (/^[0-9]$/.test(e.key) && state.playlist.length > 0) {
+        chBuffer = (chBuffer + e.key).slice(0, 4);
+        const badge = $('chJumpBadge');
+        badge.textContent = `CH ${chBuffer}`;
+        badge.classList.remove('hidden');
+        if (chTimer) clearTimeout(chTimer);
+        chTimer = setTimeout(() => {
+          const targetIdx = Number(chBuffer) - 1;
+          badge.classList.add('hidden');
+          chBuffer = '';
+          if (targetIdx >= 0 && targetIdx < state.playlist.length) {
+            const it = state.playlist[targetIdx];
+            playStream(it.name, it.url, it.kind, it.id, it.thumb, targetIdx);
+          }
+        }, 1200);
+        return;
+      }
+
+      if (e.key === 'ChannelUp' || e.key === 'PageUp') $('nextBtn').click();
+      if (e.key === 'ChannelDown' || e.key === 'PageDown') $('prevBtn').click();
+    });
 
     const palette = ['#7c4dff', '#00d4ff', '#22c55e', '#f59e0b', '#ec4899', '#ef4444'];
     $('swatches').innerHTML = palette.map((c) => `<button class="swatch" style="background:${c}" data-c="${c}"></button>`).join('');
