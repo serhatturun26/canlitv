@@ -627,6 +627,25 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            fun activateLoadedList(list: List<StreamItem>, label: String, forceOpenPlayer: Boolean) {
+                itemsAll = list
+                navSection = when {
+                    list.any { it.mediaType == MediaContentType.LIVE } -> "Canlı TV"
+                    list.any { it.mediaType == MediaContentType.MOVIE } -> "Filmler"
+                    list.any { it.mediaType == MediaContentType.SERIES } -> "Diziler"
+                    else -> "Canlı TV"
+                }
+                selectedCategory = "Tümü"
+                val liveCount = list.count { it.mediaType == MediaContentType.LIVE }
+                val vodCount = list.count { it.mediaType == MediaContentType.MOVIE }
+                val serCount = list.count { it.mediaType == MediaContentType.SERIES }
+                status = "$label • Canlı:$liveCount Film:$vodCount Dizi:$serCount"
+                if (forceOpenPlayer && list.isNotEmpty()) currentScreen = AppScreen.PLAYER
+                val firstPlayable = list.firstOrNull { it.mediaType == MediaContentType.LIVE }
+                    ?: list.firstOrNull { !it.url.startsWith("series://") }
+                firstPlayable?.let { handleItemSelect(it) }
+            }
+
             fun applyPayload(payload: String, forceOpenPlayer: Boolean = openListAfterSave) {
                 val trimmed = payload.trim()
                 if (trimmed.isEmpty()) return
@@ -649,15 +668,8 @@ class MainActivity : ComponentActivity() {
                                         MediaContentType.SERIES -> enableSeries
                                     }
                                 }
-                                itemsAll = list
-                                selectedCategory = "Tümü"
-                                val liveCount = list.count { it.mediaType == MediaContentType.LIVE }
-                                val vodCount = list.count { it.mediaType == MediaContentType.MOVIE }
-                                val serCount = list.count { it.mediaType == MediaContentType.SERIES }
                                 val label = xtreamListName.ifBlank { "Xtream" }
-                                status = "$label • Canlı:$liveCount Film:$vodCount Dizi:$serCount"
-                                if (forceOpenPlayer && list.isNotEmpty()) currentScreen = AppScreen.PLAYER
-                                list.firstOrNull { it.mediaType == MediaContentType.LIVE }?.let { handleItemSelect(it) }
+                                activateLoadedList(list, label, forceOpenPlayer)
                             }.onFailure { status = "Xtream hatası: ${it.message}" }
                             isLoading = false
                         }
@@ -679,12 +691,8 @@ class MainActivity : ComponentActivity() {
                                     .execute().use { it.body?.string().orEmpty() }
                             }
                             val list = loader.parseM3u8Content(content)
-                            itemsAll = list
-                            selectedCategory = "Tümü"
                             val label = playlistName.ifBlank { "M3U8" }
-                            status = "$label: ${list.size} içerik ($archiveType)"
-                            if (forceOpenPlayer && list.isNotEmpty()) currentScreen = AppScreen.PLAYER
-                            list.firstOrNull()?.let { handleItemSelect(it) }
+                            activateLoadedList(list, label, forceOpenPlayer)
                         }.onFailure { status = "M3U8 URL hatası: ${it.message}" }
                         isLoading = false
                     }
@@ -692,12 +700,8 @@ class MainActivity : ComponentActivity() {
                     m3uInput = trimmed
                     persistCommonAndM3uSettings()
                     val list = loader.parseM3u8Content(trimmed)
-                    itemsAll = list
-                    selectedCategory = "Tümü"
                     val label = playlistName.ifBlank { "M3U8" }
-                    status = "$label: ${list.size} içerik ($archiveType)"
-                    if (forceOpenPlayer && list.isNotEmpty()) currentScreen = AppScreen.PLAYER
-                    list.firstOrNull()?.let { handleItemSelect(it) }
+                    activateLoadedList(list, label, forceOpenPlayer)
                     isLoading = false
                 }
             }
@@ -721,9 +725,20 @@ class MainActivity : ComponentActivity() {
                 itemsAll.filter { it.mediaType == targetType }
             }
 
-            val categories = remember(sectionItems) {
-                val groups = sectionItems.map { it.group.ifBlank { "Genel" } }.distinct()
-                listOf("Favoriler", "Son İzlenenler", "Tümü") + groups
+            val categoriesWithCounts = remember(sectionItems, favoriteUrls, recentUrls) {
+                val groupCounts = sectionItems
+                    .groupBy { it.group.trim().ifBlank { "Genel" } }
+                    .toSortedMap(String.CASE_INSENSITIVE_ORDER)
+                    .map { (g, list) -> g to list.size }
+
+                val favCount = sectionItems.count { favoriteUrls.contains(it.url) }
+                val recentCount = sectionItems.count { recentUrls.contains(it.url) }
+
+                listOf(
+                    "Favoriler" to favCount,
+                    "Son İzlenenler" to recentCount,
+                    "Tümü" to sectionItems.size
+                ) + groupCounts
             }
 
             val visibleItems = remember(sectionItems, selectedCategory, searchQuery, favoriteUrls, recentUrls) {
@@ -732,7 +747,7 @@ class MainActivity : ComponentActivity() {
                         "Favoriler" -> favoriteUrls.contains(item.url)
                         "Son İzlenenler" -> recentUrls.contains(item.url)
                         "Tümü" -> true
-                        else -> item.group.ifBlank { "Genel" } == selectedCategory
+                        else -> item.group.trim().ifBlank { "Genel" } == selectedCategory
                     }
                     val searchMatch = searchQuery.isBlank() || item.name.contains(searchQuery, ignoreCase = true)
                     catMatch && searchMatch
@@ -1719,36 +1734,62 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
 
-                                // 2) TÜM KATEGORİLER
-                                LazyColumn(
+                                // 2) ALT ALTA SIRALI KATEGORİLER
+                                Column(
                                     modifier = Modifier
                                         .weight(0.25f)
                                         .fillMaxHeight()
                                         .clip(RoundedCornerShape(10.dp))
                                         .background(cardDark)
                                         .border(1.dp, borderDark, RoundedCornerShape(10.dp))
-                                        .padding(4.dp),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                        .padding(4.dp)
                                 ) {
-                                    itemsIndexed(categories) { _, cat ->
-                                        var focused by remember { mutableStateOf(false) }
-                                        val selected = cat == selectedCategory
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .onFocusChanged { focused = it.isFocused }
-                                                .focusable()
-                                                .tvFocusHighlight(isFocused = focused, isActive = selected, cornerRadius = 7)
-                                                .clickable { selectedCategory = cat }
-                                                .padding(horizontal = 8.dp, vertical = 9.dp)
-                                        ) {
-                                            Text(
-                                                text = cat,
-                                                color = if (focused || selected) Color.White else textMuted,
-                                                fontSize = 11.sp,
-                                                fontWeight = if (focused || selected) FontWeight.Bold else FontWeight.Normal,
-                                                maxLines = 1
-                                            )
+                                    Text(
+                                        text = "Kategoriler (${categoriesWithCounts.size})",
+                                        color = focusCyan,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                    )
+                                    LazyColumn(
+                                        modifier = Modifier.fillMaxSize(),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        itemsIndexed(categoriesWithCounts) { _, (cat, count) ->
+                                            var focused by remember { mutableStateOf(false) }
+                                            val selected = cat == selectedCategory
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .onFocusChanged { focused = it.isFocused }
+                                                    .focusable()
+                                                    .tvFocusHighlight(
+                                                        isFocused = focused,
+                                                        isActive = selected,
+                                                        idleBg = bgDark.copy(alpha = 0.65f),
+                                                        cornerRadius = 7
+                                                    )
+                                                    .clickable { selectedCategory = cat }
+                                                    .padding(horizontal = 8.dp, vertical = 9.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = cat,
+                                                    color = if (focused || selected) Color.White else textMuted,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = if (focused || selected) FontWeight.Bold else FontWeight.Normal,
+                                                    maxLines = 1,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                Text(
+                                                    text = count.toString(),
+                                                    color = if (focused || selected) Color.White else focusCyan.copy(alpha = 0.8f),
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    modifier = Modifier.padding(start = 6.dp)
+                                                )
+                                            }
                                         }
                                     }
                                 }
