@@ -68,6 +68,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -76,6 +77,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.example.iptv.model.EpisodeItem
 import com.example.iptv.model.MediaContentType
@@ -146,6 +148,15 @@ private fun rememberUiProfile(): UiProfile {
 }
 
 private const val DEFAULT_USER_AGENT = "IPTVPlayerTV/1.0 (Android TV; ExoPlayer)"
+
+private fun formatHms(ms: Long): String {
+    if (ms <= 0L) return "00:00:00"
+    val totalSec = ms / 1000L
+    val h = totalSec / 3600L
+    val m = (totalSec % 3600L) / 60L
+    val s = totalSec % 60L
+    return String.format(Locale.getDefault(), "%02d:%02d:%02d", h, m, s)
+}
 
 @Composable
 private fun SystemBarsController(hideBars: Boolean) {
@@ -503,6 +514,9 @@ class MainActivity : ComponentActivity() {
             val textMuted = Color(0xFF94A3B8)
             val televizoBlue = Color(0xFF4C68AE)
             val televizoBlueDark = Color(0xFF2E437D)
+            val seriesBg = Color(0xFF1B1C20)
+            val seriesSurface = Color(0xFF25272C)
+            val seriesYellow = Color(0xFFFACC15)
 
             val darkColors = darkColorScheme(
                 primary = accentBlue,
@@ -522,6 +536,11 @@ class MainActivity : ComponentActivity() {
             var showSearchBar by remember { mutableStateOf(false) }
             var showCategoryGrid by remember { mutableStateOf(true) }
             var showChannelDetailEpg by remember { mutableStateOf(false) }
+            var showSeriesScreen by remember { mutableStateOf(false) }
+            var showSeriesEpisodesDrawer by remember { mutableStateOf(true) }
+            var showSeriesInfoDialog by remember { mutableStateOf(false) }
+            var subtitlesEnabled by remember { mutableStateOf(true) }
+            var resizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
             var epgTab by remember { mutableStateOf(0) }
             var isPlaying by remember { mutableStateOf(true) }
             var isMuted by remember { mutableStateOf(false) }
@@ -584,7 +603,8 @@ class MainActivity : ComponentActivity() {
 
             var itemsAll by remember { mutableStateOf<List<StreamItem>>(emptyList()) }
             var episodes by remember { mutableStateOf<List<EpisodeItem>>(emptyList()) }
-            var showEpisodesDialog by remember { mutableStateOf(false) }
+            var activeEpisodeTitle by remember { mutableStateOf("") }
+            var activeEpisodeSeason by remember { mutableStateOf("Sezon 1") }
             var selectedSeriesName by remember { mutableStateOf("") }
 
             var recentUrls by remember {
@@ -710,17 +730,20 @@ class MainActivity : ComponentActivity() {
             }
 
             BackHandler(
-                enabled = isFullscreen || showChannelDetailEpg || showEpisodesDialog ||
+                enabled = isFullscreen || showSeriesScreen || showChannelDetailEpg ||
                     showArchiveTypeDialog || showCreateListDialog ||
                     (currentScreen == AppScreen.PLAYER && !showCategoryGrid) || currentScreen != AppScreen.WELCOME
             ) {
                 when {
                     isFullscreen -> isFullscreen = false
+                    showSeriesScreen -> {
+                        stopPlayback()
+                        showSeriesScreen = false
+                    }
                     showChannelDetailEpg -> {
                         stopPlayback()
                         showChannelDetailEpg = false
                     }
-                    showEpisodesDialog -> showEpisodesDialog = false
                     showArchiveTypeDialog -> showArchiveTypeDialog = false
                     showCreateListDialog -> showCreateListDialog = false
                     currentScreen == AppScreen.PLAYER && !showCategoryGrid -> {
@@ -812,12 +835,28 @@ class MainActivity : ComponentActivity() {
                 activeItem = item
                 if (item.mediaType == MediaContentType.SERIES && item.url.startsWith("series://")) {
                     selectedSeriesName = item.name
+                    activeEpisodeTitle = "Bölüm 1 (${item.name})"
+                    activeEpisodeSeason = "Sezon 1"
+                    showSeriesEpisodesDrawer = true
+                    showChannelDetailEpg = false
+                    showSeriesScreen = true
                     status = "Bölümler yükleniyor..."
                     scope.launch {
                         val eps = loader.loadSeriesEpisodes(host, user, pass, item.id)
                         episodes = eps
-                        showEpisodesDialog = true
                         status = "${item.name}: ${eps.size} bölüm"
+                        val firstEp = eps.firstOrNull()
+                        if (firstEp != null && firstEp.url.isNotBlank()) {
+                            activeEpisodeTitle = firstEp.title
+                            activeEpisodeSeason = "Sezon ${firstEp.season.coerceAtLeast(1)}"
+                            playUrl(
+                                url = firstEp.url,
+                                title = firstEp.title,
+                                poster = item.poster,
+                                group = item.name,
+                                openEpgScreen = false
+                            )
+                        }
                     }
                 } else {
                     playUrl(
@@ -841,6 +880,7 @@ class MainActivity : ComponentActivity() {
                 selectedCategory = "Tümü"
                 showCategoryGrid = true
                 showChannelDetailEpg = false
+                showSeriesScreen = false
                 val liveCount = list.count { it.mediaType == MediaContentType.LIVE }
                 val vodCount = list.count { it.mediaType == MediaContentType.MOVIE }
                 val serCount = list.count { it.mediaType == MediaContentType.SERIES }
@@ -969,7 +1009,7 @@ class MainActivity : ComponentActivity() {
             val currentSlot = epgSlots.firstOrNull { it.isLiveNow } ?: epgSlots.firstOrNull()
             val nextSlot = epgSlots.firstOrNull { it.offsetMinutes > 0 } ?: epgSlots.getOrNull(1)
 
-            val safeInsetsModifier = if (isFullscreen || showChannelDetailEpg) {
+            val safeInsetsModifier = if (isFullscreen || showChannelDetailEpg || showSeriesScreen) {
                 Modifier.fillMaxSize()
             } else {
                 Modifier
@@ -1034,9 +1074,13 @@ class MainActivity : ComponentActivity() {
                                     PlayerView(ctx).apply {
                                         player = exoPlayer
                                         useController = true
+                                        this.resizeMode = resizeMode
                                     }
                                 },
-                                update = { it.player = exoPlayer },
+                                update = {
+                                    it.player = exoPlayer
+                                    it.resizeMode = resizeMode
+                                },
                                 modifier = Modifier.fillMaxSize()
                             )
 
@@ -1196,6 +1240,325 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             }
+                        }
+                    }
+
+                    showSeriesScreen -> {
+                        var posMs by remember { mutableLongStateOf(0L) }
+                        var durMs by remember { mutableLongStateOf(0L) }
+
+                        LaunchedEffect(exoPlayer) {
+                            while (true) {
+                                posMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+                                durMs = exoPlayer.duration.coerceAtLeast(0L)
+                                delay(500L)
+                            }
+                        }
+
+                        val seriesUrl = activeItem?.url.orEmpty()
+                        val isFav = seriesUrl.isNotBlank() && favoriteUrls.contains(seriesUrl)
+                        val progress = if (durMs > 0L) (posMs.toFloat() / durMs.toFloat()).coerceIn(0f, 1f) else 0f
+                        val remainingMs = (durMs - posMs).coerceAtLeast(0L)
+
+                        val episodeRows = remember(episodes, selectedSeriesName) {
+                            if (episodes.isNotEmpty()) {
+                                episodes.map { ep ->
+                                    Triple(
+                                        ep.title,
+                                        "Sezon ${ep.season.coerceAtLeast(1)}",
+                                        ep.url
+                                    )
+                                }
+                            } else {
+                                (1..5).map { idx ->
+                                    Triple(
+                                        "Bölüm $idx (${selectedSeriesName.ifBlank { "Dizi" }})",
+                                        "Sezon 1",
+                                        ""
+                                    )
+                                }
+                            }
+                        }
+
+                        Column(
+                            modifier = safeInsetsModifier
+                                .background(seriesBg)
+                        ) {
+                            // Üst bar: saat + geri + dizi adı + cast/liste ikonları
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(Color(0xFF141519))
+                                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                            ) {
+                                Text(clockText, color = Color(0xFFE2E8F0), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                Spacer(Modifier.height(6.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Text(
+                                        text = "←",
+                                        color = Color.White,
+                                        fontSize = 22.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier
+                                            .clickable {
+                                                stopPlayback()
+                                                showSeriesScreen = false
+                                            }
+                                            .padding(end = 4.dp)
+                                    )
+                                    Text(
+                                        text = selectedSeriesName.ifBlank { "Dizi" },
+                                        color = Color.White,
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = "⛶",
+                                        color = Color.White,
+                                        fontSize = 18.sp,
+                                        modifier = Modifier.clickable { isFullscreen = true }
+                                    )
+                                    Text(
+                                        text = "☰",
+                                        color = if (showSeriesEpisodesDrawer) seriesYellow else Color.White,
+                                        fontSize = 20.sp,
+                                        modifier = Modifier.clickable {
+                                            showSeriesEpisodesDrawer = !showSeriesEpisodesDrawer
+                                        }
+                                    )
+                                }
+                            }
+
+                            // 16:9 oynatıcı alanı
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(16f / 9f)
+                                    .background(Color.Black)
+                                    .clickable { isFullscreen = true }
+                            ) {
+                                AndroidView(
+                                    factory = { ctx ->
+                                        PlayerView(ctx).apply {
+                                            player = exoPlayer
+                                            useController = false
+                                            this.resizeMode = resizeMode
+                                        }
+                                    },
+                                    update = {
+                                        it.player = exoPlayer
+                                        it.resizeMode = resizeMode
+                                    },
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+
+                            // Bölüm başlığı, süre, sarı ilerleme çubuğu ve ikon şeridi
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(seriesSurface)
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = activeEpisodeTitle.ifBlank { selectedSeriesName },
+                                        color = Color.White,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                    )
+                                    Text(
+                                        text = formatHms(remainingMs),
+                                        color = Color(0xFFCBD5E1),
+                                        fontSize = 13.sp,
+                                        softWrap = false
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(formatHms(posMs), color = seriesYellow, fontSize = 12.sp, softWrap = false)
+                                    Slider(
+                                        value = progress,
+                                        onValueChange = { frac ->
+                                            if (durMs > 0L) {
+                                                val target = (durMs * frac).toLong()
+                                                exoPlayer.seekTo(target)
+                                                posMs = target
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        colors = SliderDefaults.colors(
+                                            thumbColor = seriesYellow,
+                                            activeTrackColor = seriesYellow,
+                                            inactiveTrackColor = Color.White.copy(alpha = 0.25f)
+                                        )
+                                    )
+                                    Text(formatHms(durMs), color = seriesYellow, fontSize = 12.sp, softWrap = false)
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (isPlaying) "⏸" else "▶",
+                                        color = Color.White,
+                                        fontSize = 20.sp,
+                                        modifier = Modifier.clickable {
+                                            if (exoPlayer.isPlaying) {
+                                                exoPlayer.pause()
+                                                isPlaying = false
+                                            } else {
+                                                exoPlayer.playWhenReady = true
+                                                exoPlayer.play()
+                                                isPlaying = true
+                                            }
+                                        }
+                                    )
+
+                                    Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text("ⓘ", color = Color.White, fontSize = 18.sp, modifier = Modifier.clickable { showSeriesInfoDialog = true })
+                                        Text(
+                                            text = if (isFav) "♥" else "♡",
+                                            color = if (isFav) Color(0xFFF87171) else Color.White,
+                                            fontSize = 18.sp,
+                                            modifier = Modifier.clickable {
+                                                if (seriesUrl.isNotBlank()) {
+                                                    val next = if (isFav) favoriteUrls - seriesUrl else favoriteUrls + seriesUrl
+                                                    saveFavorites(next)
+                                                }
+                                            }
+                                        )
+                                        Text(
+                                            text = "▭",
+                                            color = if (subtitlesEnabled) seriesYellow else Color.White,
+                                            fontSize = 18.sp,
+                                            modifier = Modifier.clickable {
+                                                subtitlesEnabled = !subtitlesEnabled
+                                                trackSelector.setParameters(
+                                                    trackSelector.buildUponParameters()
+                                                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subtitlesEnabled)
+                                                )
+                                            }
+                                        )
+                                        Text(
+                                            text = "♪",
+                                            color = if (!isMuted) Color.White else Color(0xFF94A3B8),
+                                            fontSize = 18.sp,
+                                            modifier = Modifier.clickable {
+                                                isMuted = !isMuted
+                                                exoPlayer.volume = if (isMuted) 0f else 1f
+                                            }
+                                        )
+                                        Text(
+                                            text = "✂",
+                                            color = Color.White,
+                                            fontSize = 18.sp,
+                                            modifier = Modifier.clickable {
+                                                resizeMode = if (resizeMode == AspectRatioFrameLayout.RESIZE_MODE_FIT) {
+                                                    AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                                                } else {
+                                                    AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                                }
+                                            }
+                                        )
+                                        Text(
+                                            text = "⛶",
+                                            color = Color.White,
+                                            fontSize = 18.sp,
+                                            modifier = Modifier.clickable { isFullscreen = true }
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Alt bölüm listesi
+                            if (showSeriesEpisodesDrawer) {
+                                LazyColumn(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(seriesBg)
+                                ) {
+                                    itemsIndexed(episodeRows) { idx, (epTitle, seasonText, epUrl) ->
+                                        val isCurrent = epTitle == activeEpisodeTitle || (activeEpisodeTitle.isBlank() && idx == 0)
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .background(if (isCurrent) Color(0xFF23252B) else seriesBg)
+                                                .clickable {
+                                                    activeEpisodeTitle = epTitle
+                                                    activeEpisodeSeason = seasonText
+                                                    if (epUrl.isNotBlank()) {
+                                                        playUrl(
+                                                            url = epUrl,
+                                                            title = epTitle,
+                                                            poster = activeItem?.poster.orEmpty(),
+                                                            group = selectedSeriesName,
+                                                            openEpgScreen = false
+                                                        )
+                                                    }
+                                                }
+                                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                                        ) {
+                                            Text(
+                                                text = epTitle,
+                                                color = Color.White,
+                                                fontSize = 15.sp,
+                                                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Spacer(Modifier.height(3.dp))
+                                            Text(
+                                                text = if (isCurrent) "Şimdi oynatılıyor / $seasonText" else seasonText,
+                                                color = if (isCurrent) seriesYellow else Color(0xFF9CA3AF),
+                                                fontSize = 13.sp
+                                            )
+                                        }
+                                        HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                                    }
+                                }
+                            }
+                        }
+
+                        if (showSeriesInfoDialog) {
+                            AlertDialog(
+                                onDismissRequest = { showSeriesInfoDialog = false },
+                                containerColor = seriesSurface,
+                                title = { Text(selectedSeriesName.ifBlank { "Dizi Bilgisi" }, color = Color.White, fontSize = 16.sp) },
+                                text = {
+                                    Text(
+                                        text = "${activeEpisodeTitle.ifBlank { "Bölüm 1" }}\n$activeEpisodeSeason • ${episodeRows.size} bölüm",
+                                        color = Color(0xFFE2E8F0),
+                                        fontSize = 13.sp
+                                    )
+                                },
+                                confirmButton = {
+                                    TextButton(onClick = { showSeriesInfoDialog = false }) {
+                                        Text("Tamam", color = seriesYellow)
+                                    }
+                                }
+                            )
                         }
                     }
 
@@ -1964,6 +2327,7 @@ class MainActivity : ComponentActivity() {
                                                 selectedCategory = "Tümü"
                                                 showCategoryGrid = true
                                                 showChannelDetailEpg = false
+                                                showSeriesScreen = false
                                             }.padding(horizontal = if (isCompactPhone) 6.dp else 12.dp, vertical = 4.dp)
                                         ) {
                                             Text(text = tab, color = if (isSel) Color.White else Color(0xFFCBD5E1), fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium, fontSize = if (isCompactPhone) 13.sp else 15.sp, softWrap = false)
@@ -2093,29 +2457,6 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             }
-                        }
-
-                        if (showEpisodesDialog) {
-                            AlertDialog(
-                                onDismissRequest = { showEpisodesDialog = false },
-                                containerColor = cardDark,
-                                title = { Text(selectedSeriesName, color = Color.White, fontSize = 15.sp) },
-                                text = {
-                                    LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
-                                        itemsIndexed(episodes) { _, ep ->
-                                            ListItem(
-                                                headlineContent = { Text(ep.title, color = Color.White, fontSize = 13.sp) },
-                                                supportingContent = { if (ep.plot.isNotBlank()) Text(ep.plot, color = textMuted, fontSize = 11.sp, maxLines = 2) },
-                                                modifier = Modifier.clickable {
-                                                    showEpisodesDialog = false
-                                                    playUrl(ep.url, ep.title, activeItem?.poster.orEmpty(), selectedSeriesName, openEpgScreen = true)
-                                                }
-                                            )
-                                        }
-                                    }
-                                },
-                                confirmButton = { TextButton(onClick = { showEpisodesDialog = false }) { Text("Kapat") } }
-                            )
                         }
                     }
                 }
