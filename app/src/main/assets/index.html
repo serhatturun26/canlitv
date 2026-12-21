@@ -459,6 +459,21 @@
     async function apiGet(url) { return JSON.parse(await fetchText(url)); }
     function normalizeServer(raw) { let s = raw.trim().replace(/\/+$/, ''); if (!/^https?:\/\//i.test(s)) s = 'http://' + s; return s; }
 
+    function stopPlayback(keepLast = true) {
+      reconnectAttempts = 0;
+      if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+      if (state.hls) { state.hls.destroy(); state.hls = null; }
+      const video = $('video');
+      video.onerror = null;
+      video.pause();
+      video.removeAttribute('src');
+      video.load();
+      video.controls = false;
+      $('idlePoster').classList.remove('hidden');
+      $('statState').textContent = 'Durduruldu';
+      if (!keepLast) state.currentStream = null;
+    }
+
     function renderProfiles() {
       const box = $('profileList');
       if (!state.profiles.length) { box.innerHTML = ''; return; }
@@ -660,7 +675,7 @@
       $('statRes').textContent = (v.videoWidth && v.videoHeight) ? `${v.videoWidth}x${v.videoHeight}` : '-';
       let b = 0; try { if (v.buffered?.length) b = Math.max(0, v.buffered.end(v.buffered.length - 1) - v.currentTime); } catch (_) {}
       $('statBuf').textContent = `${b.toFixed(1)}s`;
-      if (!reconnectTimer && state.currentStream) $('statState').textContent = v.paused ? 'Duraklatıldı' : (v.readyState < 3 ? 'Yükleniyor' : 'Canlı');
+      if (!reconnectTimer && state.currentStream && v.src) $('statState').textContent = v.paused ? 'Duraklatıldı' : (v.readyState < 3 ? 'Yükleniyor' : 'Canlı');
     }
     setInterval(() => {
       const v = $('video'), cur = state.currentStream;
@@ -727,8 +742,21 @@
     $('rotateBtn').onclick = () => { state.landscape = !state.landscape; if (window.AndroidBridge?.setLandscape) window.AndroidBridge.setLandscape(state.landscape); };
     $('pipBtn').onclick = () => { if (window.AndroidBridge?.enterPip) window.AndroidBridge.enterPip(); };
     $('searchInput').oninput = (e) => { state.search = e.target.value.trim().toLowerCase(); render(); };
-    $('logoutBtn').onclick = () => { $('appView').classList.add('hidden'); $('loginView').classList.remove('hidden'); };
-    document.querySelectorAll('.nav-tab').forEach((t) => { t.onclick = () => { document.querySelectorAll('.nav-tab').forEach((x) => x.classList.remove('active')); t.classList.add('active'); state.tab = t.dataset.tab; state.selectedGroup = 'ALL'; state.category = 'ALL'; render(); }; });
+    $('logoutBtn').onclick = () => { stopPlayback(false); $('appView').classList.add('hidden'); $('loginView').classList.remove('hidden'); };
+    document.querySelectorAll('.nav-tab').forEach((t) => {
+      t.onclick = () => {
+        document.querySelectorAll('.nav-tab').forEach((x) => x.classList.remove('active'));
+        t.classList.add('active');
+        const nextTab = t.dataset.tab;
+        if (nextTab !== 'live' && nextTab !== 'home' && state.currentStream?.kind === 'live') {
+          stopPlayback(true);
+        }
+        state.tab = nextTab;
+        state.selectedGroup = 'ALL';
+        state.category = 'ALL';
+        render();
+      };
+    });
   </script>
 </body>
 </html>
