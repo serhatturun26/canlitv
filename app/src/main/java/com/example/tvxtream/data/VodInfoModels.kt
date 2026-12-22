@@ -11,6 +11,8 @@ data class VodInfoMeta(
     val plot: String? = null,
     val description: String? = null,
     val cast: String? = null,
+    val actors: String? = null,
+    val starring: String? = null,
     val director: String? = null,
     val genre: String? = null,
     @SerializedName("release_date")
