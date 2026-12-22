@@ -4,7 +4,9 @@ import android.app.Activity
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.media.AudioManager
+import android.os.Handler
 import android.util.Base64
 import android.view.KeyEvent
 import android.view.ViewGroup
@@ -12,6 +14,7 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -49,6 +52,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -77,7 +81,9 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.example.tvxtream.data.*
+import com.example.tvxtream.network.LocalPlaylistServer
 import com.example.tvxtream.network.XtreamApi
+import com.example.tvxtream.network.buildQrBitmapAsync
 import com.google.gson.JsonElement
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -517,6 +523,73 @@ private fun TvFocusableBox(
 }
 
 @Composable
+private fun QrUploadDialog(
+    onDismiss: () -> Unit,
+    onProfileUploaded: (XtreamProfile) -> Unit
+) {
+    val context = LocalContext.current
+    var serverUrl by remember { mutableStateOf<String?>(null) }
+    var qrBitmap by remember { mutableStateOf<Bitmap?>(null) }
+
+    val server = remember {
+        LocalPlaylistServer(port = 8080) { profile ->
+            Handler(context.mainLooper).post {
+                onProfileUploaded(profile)
+                onDismiss()
+            }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        serverUrl = server.start()
+        onDispose { server.stop() }
+    }
+
+    LaunchedEffect(serverUrl) {
+        val url = serverUrl ?: return@LaunchedEffect
+        qrBitmap = buildQrBitmapAsync(url)
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF22252A),
+        title = { Text("QR ile Liste Yükle", color = Color.White) },
+        text = {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                val bmp = qrBitmap
+                if (bmp != null) {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = "QR Kod",
+                        modifier = Modifier.size(220.dp).background(Color.White).padding(8.dp)
+                    )
+                } else {
+                    CircularProgressIndicator(color = AccentGold)
+                }
+                Text(
+                    text = serverUrl ?: "Yerel Wi-Fi IP adresi bulunamadı.",
+                    color = AccentGold,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Telefonu aynı Wi-Fi ağına bağla, QR'ı okut veya adresi tarayıcıda aç.",
+                    color = Color(0xFFD1D5DB),
+                    style = MaterialTheme.typography.bodySmall,
+                    textAlign = TextAlign.Center
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Kapat", color = Color.White) }
+        }
+    )
+}
+
+@Composable
 private fun LanguageBadgesRow(audioLanguages: List<String>, subtitleLanguages: List<String>) {
     if (audioLanguages.isEmpty() && subtitleLanguages.isEmpty()) return
     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -622,6 +695,7 @@ fun TvPlayerScreen() {
     var expandedCategoryId by remember { mutableStateOf<String?>(null) }
     var showDrawer by remember { mutableStateOf(false) }
     var showAddMenu by remember { mutableStateOf(false) }
+    var showQrDialog by remember { mutableStateOf(false) }
     var searchOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
 
@@ -929,6 +1003,20 @@ fun TvPlayerScreen() {
         }
     }
 
+    fun applyUploadedProfile(profile: XtreamProfile) {
+        val updated = profiles + profile
+        profiles = updated
+        activeId = profile.id
+        storage.saveProfiles(updated)
+        storage.saveActiveProfileId(profile.id)
+        route = ScreenRoute.CATALOG
+        if (profile.username.isNotBlank() && profile.password.isNotBlank()) {
+            loadCatalog(profile)
+        } else {
+            statusText = "M3U URL kaydedildi"
+        }
+    }
+
     fun openVod(item: VodStreamItem) {
         val prof = activeProfile ?: return
         selectedVod = item
@@ -1140,6 +1228,13 @@ fun TvPlayerScreen() {
     )
 
     MaterialTheme(colorScheme = colorScheme) {
+        if (showQrDialog) {
+            QrUploadDialog(
+                onDismiss = { showQrDialog = false },
+                onProfileUploaded = { uploaded -> applyUploadedProfile(uploaded) }
+            )
+        }
+
         Box(modifier = Modifier.fillMaxSize().background(ScreenBg)) {
             val hideTopBarForDetail = !isLandscape && route == ScreenRoute.CATALOG && (
                 (activeTab == CatalogTab.SERIES && selectedSeries != null) ||
@@ -1195,6 +1290,10 @@ fun TvPlayerScreen() {
                                                 containerColor = Color(0xFF232325)
                                             ) {
                                                 DropdownMenuItem(
+                                                    text = { Text("QR ile Liste Yükle", color = AccentGold) },
+                                                    onClick = { showAddMenu = false; showQrDialog = true }
+                                                )
+                                                DropdownMenuItem(
                                                     text = { Text("URL Ekle", color = Color.White) },
                                                     onClick = { showAddMenu = false; route = ScreenRoute.ADD_URL }
                                                 )
@@ -1218,14 +1317,8 @@ fun TvPlayerScreen() {
                                                     username = u,
                                                     password = p
                                                 )
-                                                val updated = profiles + prof
-                                                profiles = updated
-                                                activeId = prof.id
-                                                storage.saveProfiles(updated)
-                                                storage.saveActiveProfileId(prof.id)
                                                 storage.saveImportOptions(importOptions)
-                                                route = ScreenRoute.CATALOG
-                                                loadCatalog(prof, importOptions)
+                                                applyUploadedProfile(prof)
                                             }
                                         }) {
                                             Icon(Icons.Default.Check, null, tint = Color.White)
@@ -1242,13 +1335,7 @@ fun TvPlayerScreen() {
                                                     username = "",
                                                     password = ""
                                                 )
-                                                val updated = profiles + prof
-                                                profiles = updated
-                                                activeId = prof.id
-                                                storage.saveProfiles(updated)
-                                                storage.saveActiveProfileId(prof.id)
-                                                route = ScreenRoute.CATALOG
-                                                statusText = "M3U URL kaydedildi"
+                                                applyUploadedProfile(prof)
                                             }
                                         }) {
                                             Icon(Icons.Default.Check, null, tint = Color.White)
@@ -1269,6 +1356,10 @@ fun TvPlayerScreen() {
                                             onDismissRequest = { showAddMenu = false },
                                             containerColor = Color(0xFF232325)
                                         ) {
+                                            DropdownMenuItem(
+                                                text = { Text("QR ile Liste Yükle", color = AccentGold) },
+                                                onClick = { showAddMenu = false; showQrDialog = true }
+                                            )
                                             DropdownMenuItem(
                                                 text = { Text("Çalma Listeleri", color = Color.White) },
                                                 onClick = { showAddMenu = false; route = ScreenRoute.PLAYLISTS }
@@ -1304,7 +1395,14 @@ fun TvPlayerScreen() {
                                             textAlign = TextAlign.Center,
                                             modifier = Modifier.padding(horizontal = 24.dp)
                                         )
-                                        Spacer(Modifier.height(22.dp))
+                                        Spacer(Modifier.height(16.dp))
+                                        Button(
+                                            onClick = { showQrDialog = true },
+                                            colors = ButtonDefaults.buttonColors(containerColor = TopBlue)
+                                        ) {
+                                            Text("QR ile Liste Yükle", color = Color.White)
+                                        }
+                                        Spacer(Modifier.height(10.dp))
                                         TextButton(onClick = { showAddMenu = true }) {
                                             Icon(Icons.Default.Add, null, tint = Color.White)
                                             Spacer(Modifier.width(6.dp))
@@ -1332,7 +1430,14 @@ fun TvPlayerScreen() {
                                             }
                                         }
                                     }
-                                    OutlinedButton(onClick = { showAddMenu = true }) { Text("+ Çalma listesi ekle", color = Color.White) }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Button(onClick = { showQrDialog = true }, colors = ButtonDefaults.buttonColors(containerColor = TopBlue)) {
+                                            Text("QR Yükle", color = Color.White)
+                                        }
+                                        OutlinedButton(onClick = { showAddMenu = true }) {
+                                            Text("+ Çalma listesi ekle", color = Color.White)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1738,6 +1843,7 @@ fun TvPlayerScreen() {
                                 HorizontalDivider(color = Color(0xFF444444))
                                 TextButton(onClick = { showDrawer = false; route = ScreenRoute.CATALOG }) { Text("Katalog", color = Color.White) }
                                 TextButton(onClick = { showDrawer = false; route = ScreenRoute.PLAYLISTS }) { Text("Çalma Listeleri", color = Color.White) }
+                                TextButton(onClick = { showDrawer = false; showQrDialog = true }) { Text("QR ile Liste Yükle", color = AccentGold) }
                                 TextButton(onClick = { showDrawer = false; route = ScreenRoute.ADD_XTREAM }) { Text("Xtream kodu giriş", color = Color.White) }
                                 Text("Son İzlenenler", color = AccentGold, style = MaterialTheme.typography.labelLarge)
                                 LazyColumn(modifier = Modifier.weight(1f)) {
