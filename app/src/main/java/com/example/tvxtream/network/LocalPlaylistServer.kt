@@ -2,6 +2,7 @@ package com.example.tvxtream.network
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import com.example.tvxtream.data.XtreamProfile
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
@@ -17,14 +18,6 @@ import java.net.Socket
 import java.net.URLDecoder
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
-import com.example.tvxtream.data.XtreamProfile
-
-data class UploadedPlaylistPayload(
-    val title: String,
-    val host: String,
-    val username: String = "",
-    val password: String = ""
-)
 
 object QrGenerator {
     fun createBitmap(content: String, sizePx: Int = 512): Bitmap {
@@ -49,7 +42,7 @@ object LocalNetworkInfo {
             NetworkInterface.getNetworkInterfaces()?.toList()
                 ?.filter { it.isUp && !it.isLoopback }
                 ?.flatMap { it.inetAddresses.toList() }
-                ?.firstOrNull { addr -> addr is Inet4Address && !addr.isSiteLocalAddress.not() }
+                ?.firstOrNull { addr -> addr is Inet4Address && addr.isSiteLocalAddress }
                 ?.hostAddress
         }.getOrNull()
     }
