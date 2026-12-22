@@ -103,6 +103,7 @@ private data class VodDetailMeta(
     val name: String? = null,
     val plot: String? = null,
     val cast: String? = null,
+    val actors: String? = null,
     val director: String? = null,
     val genre: String? = null,
     val releaseDate: String? = null,
@@ -173,10 +174,17 @@ private suspend fun fetchVodDetailSafe(profile: XtreamProfile, vodId: Int): VodD
         val res = XtreamApi.create(profile.host)
             .getVodInfo(profile.username, profile.password, vodId = vodId)
         val info = res.info ?: return null
+        val mergedActors = listOfNotNull(
+            info.actors?.takeIf { it.isNotBlank() },
+            info.cast?.takeIf { it.isNotBlank() },
+            info.starring?.takeIf { it.isNotBlank() }
+        ).distinct().joinToString(", ")
+
         VodDetailMeta(
             name = info.name,
             plot = info.plot ?: info.description,
             cast = info.cast,
+            actors = mergedActors.ifBlank { null },
             director = info.director,
             genre = info.genre,
             releaseDate = info.releaseDate,
@@ -1401,7 +1409,8 @@ fun TvPlayerScreen() {
                             val backdropUrl = meta?.backdrop ?: meta?.cover ?: activeVod.streamIcon
                             val ratingText = meta?.rating ?: activeVod.rating
                             val plotText = meta?.plot ?: readPropString(activeVod, "plot", "description", "overview") ?: ""
-                            val castText = meta?.cast ?: readPropString(activeVod, "cast", "actors") ?: ""
+                            val castText = meta?.cast ?: readPropString(activeVod, "cast") ?: ""
+                            val actorsText = meta?.actors ?: readPropString(activeVod, "actors", "starring") ?: ""
                             val directorText = meta?.director ?: readPropString(activeVod, "director") ?: ""
                             val genreText = meta?.genre ?: readPropString(activeVod, "genre") ?: ""
 
@@ -1507,6 +1516,9 @@ fun TvPlayerScreen() {
                                         if (castText.isNotBlank()) {
                                             item { Text("Başrolde: $castText", color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall) }
                                         }
+                                        if (actorsText.isNotBlank() && actorsText != castText) {
+                                            item { Text("Oyuncular: $actorsText", color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall) }
+                                        }
                                         if (directorText.isNotBlank()) {
                                             item { Text("Yönetmen: $directorText", color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall) }
                                         }
@@ -1525,7 +1537,8 @@ fun TvPlayerScreen() {
                             val ratingVal = (meta?.rating ?: activeVod.rating)?.replace(",", ".")?.toFloatOrNull() ?: 0f
                             val ratingStars = (if (ratingVal > 5f) ratingVal / 2f else ratingVal).coerceIn(0f, 5f).toInt()
                             val plotText = meta?.plot ?: readPropString(activeVod, "plot", "description", "overview") ?: ""
-                            val castText = meta?.cast ?: readPropString(activeVod, "cast", "actors") ?: ""
+                            val castText = meta?.cast ?: readPropString(activeVod, "cast") ?: ""
+                            val actorsText = meta?.actors ?: readPropString(activeVod, "actors", "starring") ?: ""
                             val directorText = meta?.director ?: readPropString(activeVod, "director") ?: ""
                             val genreText = meta?.genre ?: readPropString(activeVod, "genre") ?: ""
                             val releaseText = meta?.releaseDate ?: readPropString(activeVod, "releaseDate", "release_date", "year") ?: ""
@@ -1616,6 +1629,12 @@ fun TvPlayerScreen() {
                                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                                 Text("Başrolde", color = Color(0xFF9CA3AF), fontWeight = FontWeight.SemiBold)
                                                 Text(castText, color = Color(0xFFD1D5DB))
+                                            }
+                                        }
+                                        if (actorsText.isNotBlank() && actorsText != castText) {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Text("Oyuncular", color = Color(0xFF9CA3AF), fontWeight = FontWeight.SemiBold)
+                                                Text(actorsText, color = Color(0xFFD1D5DB))
                                             }
                                         }
                                         if (directorText.isNotBlank()) {
