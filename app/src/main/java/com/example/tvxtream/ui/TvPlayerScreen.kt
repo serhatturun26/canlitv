@@ -55,12 +55,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.example.tvxtream.data.*
@@ -352,6 +357,20 @@ private suspend fun fetchVodDetailSafe(profile: XtreamProfile, vodId: Int): VodD
     }.getOrNull()
 }
 
+private fun setImmersivePlayerMode(activity: Activity?, enabled: Boolean) {
+    val act = activity ?: return
+    val window = act.window
+    val controller = WindowCompat.getInsetsController(window, window.decorView)
+    if (enabled) {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.hide(WindowInsetsCompat.Type.systemBars())
+    } else {
+        WindowCompat.setDecorFitsSystemWindows(window, true)
+        controller.show(WindowInsetsCompat.Type.systemBars())
+    }
+}
+
 @Composable
 private fun CastStrip(members: List<CastMember>) {
     if (members.isEmpty()) return
@@ -460,6 +479,7 @@ fun TvPlayerScreen() {
 
     var playerMode by remember { mutableStateOf(PlayerMediaMode.LIVE) }
     var playerVisible by remember { mutableStateOf(false) }
+    var fillScreenZoom by remember { mutableStateOf(true) }
     var showDrawerInPlayer by remember { mutableStateOf(false) }
     var showControlsOverlay by remember { mutableStateOf(true) }
     var playerErrorText by remember { mutableStateOf<String?>(null) }
@@ -497,7 +517,10 @@ fun TvPlayerScreen() {
         ExoPlayer.Builder(context, renderersFactory)
             .setTrackSelector(trackSelector)
             .build()
-            .apply { playWhenReady = true }
+            .apply {
+                playWhenReady = true
+                setWakeMode(C.WAKE_MODE_NETWORK)
+            }
     }
 
     val flatSeriesEpisodes by remember {
@@ -511,6 +534,7 @@ fun TvPlayerScreen() {
         showDrawerInPlayer = false
         exoPlayer.stop()
         playerVisible = false
+        setImmersivePlayerMode(activity, false)
     }
 
     fun readVolumePercent(): Int {
@@ -583,15 +607,18 @@ fun TvPlayerScreen() {
         onDispose {
             exoPlayer.removeListener(listener)
             exoPlayer.release()
+            setImmersivePlayerMode(activity, false)
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
 
     LaunchedEffect(playerVisible) {
-        activity?.requestedOrientation = if (playerVisible) {
-            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        if (playerVisible) {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            setImmersivePlayerMode(activity, true)
         } else {
-            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            setImmersivePlayerMode(activity, false)
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
 
@@ -894,10 +921,24 @@ fun TvPlayerScreen() {
                         PlayerView(ctx).apply {
                             player = exoPlayer
                             useController = false
+                            keepScreenOn = true
+                            resizeMode = if (fillScreenZoom) {
+                                AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                            } else {
+                                AspectRatioFrameLayout.RESIZE_MODE_FIT
+                            }
                             layoutParams = FrameLayout.LayoutParams(
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.MATCH_PARENT
                             )
+                        }
+                    },
+                    update = { view ->
+                        view.keepScreenOn = true
+                        view.resizeMode = if (fillScreenZoom) {
+                            AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                        } else {
+                            AspectRatioFrameLayout.RESIZE_MODE_FIT
                         }
                     }
                 )
@@ -911,7 +952,6 @@ fun TvPlayerScreen() {
                                     colors = listOf(Color(0xD9000000), Color.Transparent)
                                 )
                             )
-                            .statusBarsPadding()
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -923,6 +963,9 @@ fun TvPlayerScreen() {
                             if (nowPlayingSubtitle.isNotBlank()) {
                                 Text(nowPlayingSubtitle, color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall, maxLines = 1)
                             }
+                        }
+                        TextButton(onClick = { fillScreenZoom = !fillScreenZoom }) {
+                            Text(if (fillScreenZoom) "TAM" else "SIĞDIR", color = Color.White, style = MaterialTheme.typography.labelSmall)
                         }
                         val favKey = nowPlayingFavKey
                         if (favKey != null) {
