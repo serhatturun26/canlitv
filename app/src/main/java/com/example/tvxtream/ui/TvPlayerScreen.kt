@@ -53,69 +53,133 @@ fun TvPlayerScreen() {
         exoPlayer.play()
     }
 
-    Row(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF0E1117))
-            .padding(16.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(12.dp)
     ) {
-        Column(
-            modifier = Modifier.width(340.dp).fillMaxHeight(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text("Xtream TV Giriş", style = MaterialTheme.typography.titleLarge, color = Color.White)
-            OutlinedTextField(value = host, onValueChange = { host = it }, label = { Text("Host URL") }, singleLine = true)
-            OutlinedTextField(value = username, onValueChange = { username = it }, label = { Text("Kullanıcı") }, singleLine = true)
-            OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text("Şifre") }, singleLine = true)
+        val isCompactPhone = maxWidth < 600.dp
 
-            Button(
-                onClick = {
-                    scope.launch {
-                        runCatching {
-                            status = "Yükleniyor..."
-                            val api = XtreamApi.create(host.trim())
-                            channels = api.getLiveStreams(username.trim(), password.trim())
-                            status = "Kanal sayısı: ${channels.size}"
-                        }.onFailure { e ->
-                            status = "Hata: ${e.localizedMessage ?: "Bağlantı başarısız"}"
-                        }
-                    }
-                }
+        @Composable
+        fun ControlsAndList(modifier: Modifier) {
+            Column(
+                modifier = modifier,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("Bağlan ve Listele")
-            }
+                Text(
+                    "Xtream TV Giriş",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = Color.White
+                )
+                OutlinedTextField(
+                    value = host,
+                    onValueChange = { host = it },
+                    label = { Text("Host URL") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = username,
+                    onValueChange = { username = it },
+                    label = { Text("Kullanıcı") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text("Şifre") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
 
-            Text(status, color = Color(0xFFB8C2CC), style = MaterialTheme.typography.bodySmall)
+                Button(
+                    onClick = {
+                        scope.launch {
+                            runCatching {
+                                status = "Yükleniyor..."
+                                val api = XtreamApi.create(host.trim())
+                                channels = api.getLiveStreams(username.trim(), password.trim())
+                                status = "Kanal sayısı: ${channels.size}"
+                            }.onFailure { e ->
+                                status = "Hata: ${e.localizedMessage ?: "Bağlantı başarısız"}"
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Bağlan ve Listele")
+                }
 
-            LazyColumn(modifier = Modifier.weight(1f)) {
-                items(channels, key = { it.streamId }) { ch ->
-                    val cleanHost = host.trim().removeSuffix("/")
-                    val streamUrl = "$cleanHost/live/${username.trim()}/${password.trim()}/${ch.streamId}.m3u8"
-                    Text(
-                        text = ch.name,
-                        color = Color.White,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { currentUrl = streamUrl }
-                            .padding(vertical = 10.dp, horizontal = 8.dp)
-                    )
+                Text(status, color = Color(0xFFB8C2CC), style = MaterialTheme.typography.bodySmall)
+
+                LazyColumn(modifier = Modifier.weight(1f)) {
+                    items(channels, key = { it.streamId }) { ch ->
+                        val cleanHost = host.trim().removeSuffix("/")
+                        val streamUrl = "$cleanHost/live/${username.trim()}/${password.trim()}/${ch.streamId}.m3u8"
+                        Text(
+                            text = ch.name,
+                            color = Color.White,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { currentUrl = streamUrl }
+                                .padding(vertical = 10.dp, horizontal = 8.dp)
+                        )
+                    }
                 }
             }
         }
 
-        AndroidView(
-            modifier = Modifier.weight(1f).fillMaxHeight(),
-            factory = { ctx ->
-                PlayerView(ctx).apply {
-                    player = exoPlayer
-                    useController = true
-                    layoutParams = FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    )
+        @Composable
+        fun PlayerPane(modifier: Modifier) {
+            AndroidView(
+                modifier = modifier,
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        player = exoPlayer
+                        useController = true
+                        layoutParams = FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                    }
                 }
+            )
+        }
+
+        if (isCompactPhone) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                PlayerPane(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(220.dp)
+                )
+                ControlsAndList(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                )
             }
-        )
+        } else {
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                ControlsAndList(
+                    modifier = Modifier
+                        .width(340.dp)
+                        .fillMaxHeight()
+                )
+                PlayerPane(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                )
+            }
+        }
     }
 }
