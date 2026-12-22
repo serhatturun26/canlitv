@@ -3,6 +3,7 @@ package com.example.tvxtream.ui
 import android.app.Activity
 import android.content.Context
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.media.AudioManager
 import android.util.Base64
 import android.view.KeyEvent
@@ -43,6 +44,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -123,6 +125,9 @@ private fun formatMs(ms: Long): String {
 fun TvPlayerScreen() {
     val context = LocalContext.current
     val activity = context as? Activity
+    val configuration = LocalConfiguration.current
+    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
     val scope = rememberCoroutineScope()
     val storage = remember { ProfileStorage(context) }
     val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
@@ -168,6 +173,7 @@ fun TvPlayerScreen() {
     var expandedSeasonKey by remember { mutableStateOf<String?>(null) }
     var plotExpanded by remember { mutableStateOf(false) }
     var loadingEpisodes by remember { mutableStateOf(false) }
+    var playingEpisodeId by remember { mutableStateOf<String?>(null) }
 
     var vodCategories by remember { mutableStateOf<List<XtreamCategory>>(emptyList()) }
     var vodStreams by remember { mutableStateOf<List<VodStreamItem>>(emptyList()) }
@@ -398,6 +404,7 @@ fun TvPlayerScreen() {
         val ext = ep.containerExtension?.ifBlank { "mp4" } ?: "mp4"
         val epTitle = ep.title.ifBlank { "Bölüm ${ep.episodeNum}" }
         val url = "${prof.host}/series/${prof.username}/${prof.password}/${ep.id}.$ext"
+        playingEpisodeId = ep.id
         nowPlayingTitle = "$serieName · S${season}B${ep.episodeNum}"
         nowPlayingSubtitle = epTitle
         nowPlayingFavKey = null
@@ -643,7 +650,7 @@ fun TvPlayerScreen() {
             return@MaterialTheme
         }
 
-        val hideTopBarForSeriesDetail = route == ScreenRoute.CATALOG && activeTab == CatalogTab.SERIES && selectedSeries != null
+        val hideTopBarForSeriesDetail = !isLandscape && route == ScreenRoute.CATALOG && activeTab == CatalogTab.SERIES && selectedSeries != null
 
         Scaffold(
             containerColor = ScreenBg,
@@ -952,6 +959,158 @@ fun TvPlayerScreen() {
 
                     ScreenRoute.CATALOG -> {
                         val activeSerie = selectedSeries
+                        // YATAY MODDA BÖLÜNMÜŞ DİZİ + BÖLÜMLER EKRANI
+                        if (isLandscape && activeTab == CatalogTab.SERIES && activeSerie != null) {
+                            val filteredSeries = seriesList.filter {
+                                searchQuery.isBlank() || it.name.contains(searchQuery, ignoreCase = true)
+                            }
+                            val catTitle = seriesCategories.firstOrNull { it.categoryId == activeSerie.categoryId }?.categoryName ?: "Diziler"
+                            val backdropUrl = selectedSeriesMeta?.backdropPath?.firstOrNull()?.takeIf { it.isNotBlank() }
+                                ?: selectedSeriesMeta?.cover?.takeIf { it.isNotBlank() }
+                                ?: activeSerie.cover
+
+                            Box(modifier = Modifier.fillMaxSize().background(Color(0xFF232624))) {
+                                if (!backdropUrl.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = backdropUrl,
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(Color(0xBF202422))
+                                    )
+                                }
+
+                                Row(modifier = Modifier.fillMaxSize()) {
+                                    // Sol Panel: Dizi Listesi
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(0.46f)
+                                            .fillMaxHeight()
+                                            .background(Color(0xCC1E2220))
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            IconButton(onClick = {
+                                                expandedSeasonKey = null
+                                                selectedSeries = null
+                                                selectedSeriesMeta = null
+                                            }) {
+                                                Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White)
+                                            }
+                                            Text(
+                                                catTitle,
+                                                color = Color.White,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        LazyColumn(modifier = Modifier.fillMaxSize()) {
+                                            items(filteredSeries, key = { it.seriesId }) { s ->
+                                                val isSelected = s.seriesId == activeSerie.seriesId
+                                                val favKey = "series_${s.seriesId}"
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .background(if (isSelected) ActiveBlue else Color.Transparent)
+                                                        .clickable { openSeries(s) }
+                                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    LogoBox(s.cover, s.name, size = 48.dp)
+                                                    Spacer(Modifier.width(10.dp))
+                                                    Text(
+                                                        s.name,
+                                                        color = Color.White,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                    if (favorites.contains(favKey)) {
+                                                        Icon(Icons.Default.Star, null, tint = AccentGold, modifier = Modifier.size(18.dp))
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Sağ Panel: Bölümler
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(0.54f)
+                                            .fillMaxHeight()
+                                            .background(Color(0xA62A302C))
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            IconButton(onClick = {
+                                                expandedSeasonKey = null
+                                                selectedSeries = null
+                                                selectedSeriesMeta = null
+                                            }) {
+                                                Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White)
+                                            }
+                                            Text("Bölümler", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                                        }
+
+                                        if (loadingEpisodes) {
+                                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                                CircularProgressIndicator(color = Color(0xFF60A5FA))
+                                            }
+                                        } else {
+                                            val allEpisodes = seriesSeasons.value.flatMap { (seasonKey, eps) ->
+                                                eps.map { seasonKey to it }
+                                            }
+                                            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                                                items(allEpisodes, key = { "${it.first}_${it.second.id}" }) { (seasonKey, ep) ->
+                                                    val isEpSelected = ep.id == playingEpisodeId
+                                                    val epTitle = ep.title.ifBlank { "${activeSerie.name} · S${seasonKey}E${ep.episodeNum}" }
+                                                    val epThumb = ep.movieImage?.takeIf { it.isNotBlank() }
+                                                        ?: ep.info?.movieImage?.takeIf { it.isNotBlank() }
+                                                        ?: ep.info?.image?.takeIf { it.isNotBlank() }
+                                                        ?: selectedSeriesMeta?.cover?.takeIf { it.isNotBlank() }
+                                                        ?: activeSerie.cover
+
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .background(if (isEpSelected) ActiveBlue else Color.Transparent)
+                                                            .clickable { playEpisode(activeSerie.name, seasonKey, ep) }
+                                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        LogoBox(epThumb, activeSerie.name, size = 56.dp)
+                                                        Spacer(Modifier.width(12.dp))
+                                                        Text(
+                                                            epTitle,
+                                                            color = Color.White,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            return@Box
+                        }
+
+                        // DİKEY MODDA DİZİ DETAY + SEZON/BÖLÜM EKRANI
                         if (activeTab == CatalogTab.SERIES && activeSerie != null) {
                             val meta = selectedSeriesMeta
                             val favKey = "series_${activeSerie.seriesId}"
