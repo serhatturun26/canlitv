@@ -2,6 +2,7 @@ package com.example.tvxtream.ui
 
 import android.app.Activity
 import android.content.pm.ActivityInfo
+import android.util.Base64
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
@@ -33,6 +34,7 @@ import androidx.media3.ui.PlayerView
 import com.example.tvxtream.data.*
 import com.example.tvxtream.network.XtreamApi
 import kotlinx.coroutines.launch
+import java.nio.charset.StandardCharsets
 import java.util.UUID
 
 private enum class MainTab(val title: String) {
@@ -51,6 +53,15 @@ private fun normalizeHostInput(raw: String): String {
     } else {
         "http://${candidate.removeSuffix("/")}"
     }
+}
+
+private fun decodeEpgTitle(raw: String?): String? {
+    if (raw.isNullOrBlank()) return null
+    return runCatching {
+        val decoded = Base64.decode(raw, Base64.DEFAULT)
+        val text = String(decoded, StandardCharsets.UTF_8).trim()
+        if (text.isNotEmpty() && text.all { it.code >= 32 || it == '\n' }) text else raw
+    }.getOrDefault(raw)
 }
 
 @Composable
@@ -80,6 +91,7 @@ fun TvPlayerScreen() {
     var liveCategories by remember { mutableStateOf<List<XtreamCategory>>(emptyList()) }
     var selectedLiveCat by remember { mutableStateOf<String?>(null) }
     var liveStreams by remember { mutableStateOf<List<LiveStreamItem>>(emptyList()) }
+    var epgText by remember { mutableStateOf<String?>(null) }
 
     var vodCategories by remember { mutableStateOf<List<XtreamCategory>>(emptyList()) }
     var selectedVodCat by remember { mutableStateOf<String?>(null) }
@@ -88,6 +100,11 @@ fun TvPlayerScreen() {
     var seriesCategories by remember { mutableStateOf<List<XtreamCategory>>(emptyList()) }
     var selectedSeriesCat by remember { mutableStateOf<String?>(null) }
     var seriesList by remember { mutableStateOf<List<SeriesItem>>(emptyList()) }
+
+    var selectedSeries by remember { mutableStateOf<SeriesItem?>(null) }
+    var seriesSeasons by remember { mutableStateOf>>(emptyMap()) }
+    var selectedSeason by remember { mutableStateOf<String?>(null) }
+    var loadingEpisodes by remember { mutableStateOf(false) }
 
     var nowPlayingTitle by remember { mutableStateOf("Yayın seçilmedi") }
     var currentUrl by remember { mutableStateOf<String?>(null) }
@@ -133,6 +150,12 @@ fun TvPlayerScreen() {
         isFullscreen = false
     }
 
+    BackHandler(enabled = !isFullscreen && selectedTab == MainTab.SERIES && selectedSeries != null) {
+        selectedSeries = null
+        seriesSeasons = emptyMap()
+        selectedSeason = null
+    }
+
     LaunchedEffect(currentUrl) {
         val url = currentUrl ?: return@LaunchedEffect
         exoPlayer.setMediaItem(MediaItem.fromUri(url))
@@ -153,6 +176,9 @@ fun TvPlayerScreen() {
         vodStreams = emptyList()
         seriesCategories = emptyList()
         seriesList = emptyList()
+        selectedSeries = null
+        seriesSeasons = emptyMap()
+        selectedSeason = null
         selectedLiveCat = null
         selectedVodCat = null
         selectedSeriesCat = null
@@ -178,6 +204,28 @@ fun TvPlayerScreen() {
         }
     }
 
+    fun fetchEpgForLive(streamId: Int) {
+        val cleanHost = normalizeHostInput(host)
+        val u = username.trim()
+        val p = password.trim()
+        if (cleanHost.isBlank() || u.isBlank() || p.isBlank()) return
+        scope.launch {
+            runCatching {
+                val res = XtreamApi.create(cleanHost).getShortEpg(u, p, streamId = streamId, limit = 1)
+                val first = res.listings.firstOrNull()
+                val title = decodeEpgTitle(first?.title)
+                epgText = if (!title.isNullOrBlank()) {
+                    val range = listOfNotNull(first?.start, first?.end).joinToString(" - ")
+                    if (range.isNotBlank()) "Şimdi: $title ($range)" else "Şimdi: $title"
+                } else {
+                    null
+                }
+            }.onFailure {
+                epgText = null
+            }
+        }
+    }
+
     fun playLive(item: LiveStreamItem) {
         val cleanHost = normalizeHostInput(host)
         val u = username.trim()
@@ -185,9 +233,11 @@ fun TvPlayerScreen() {
         val primaryExt = if (preferTs) "ts" else "m3u8"
         val secondaryExt = if (preferTs) "m3u8" else "ts"
         nowPlayingTitle = item.name
+        epgText = null
         fallbackUrl = "$cleanHost/live/$u/$p/${item.streamId}.$secondaryExt"
         currentUrl = "$cleanHost/live/$u/$p/${item.streamId}.$primaryExt"
         status = "Açılıyor: ${item.name}"
+        fetchEpgForLive(item.streamId)
     }
 
     fun playVod(item: VodStreamItem) {
@@ -196,9 +246,45 @@ fun TvPlayerScreen() {
         val p = password.trim()
         val ext = item.containerExtension?.ifBlank { "mp4" } ?: "mp4"
         nowPlayingTitle = item.name
+        epgText = null
         fallbackUrl = null
         currentUrl = "$cleanHost/movie/$u/$p/${item.streamId}.$ext"
         status = "Film açılıyor: ${item.name}"
+    }
+
+    fun openSeriesEpisodes(serie: SeriesItem) {
+        val cleanHost = normalizeHostInput(host)
+        val u = username.trim()
+        val p = password.trim()
+        selectedSeries = serie
+        seriesSeasons = emptyMap()
+        selectedSeason = null
+        loadingEpisodes = true
+        scope.launch {
+            runCatching {
+                val info = XtreamApi.create(cleanHost).getSeriesInfo(u, p, seriesId = serie.seriesId)
+                val sorted = info.episodes.toSortedMap(compareBy { it.toIntOrNull() ?: Int.MAX_VALUE })
+                seriesSeasons = sorted
+                selectedSeason = sorted.keys.firstOrNull()
+                status = "${serie.name}: ${sorted.size} sezon yüklendi"
+            }.onFailure { e ->
+                status = "Bölümler alınamadı: ${e.localizedMessage ?: "Hata"}"
+            }
+            loadingEpisodes = false
+        }
+    }
+
+    fun playEpisode(serieName: String, season: String, ep: SeriesEpisode) {
+        val cleanHost = normalizeHostInput(host)
+        val u = username.trim()
+        val p = password.trim()
+        val ext = ep.containerExtension?.ifBlank { "mp4" } ?: "mp4"
+        val epLabel = if (ep.title.isNotBlank()) ep.title else "Bölüm ${ep.episodeNum}"
+        nowPlayingTitle = "$serieName · S${season}B${ep.episodeNum} - $epLabel"
+        epgText = null
+        fallbackUrl = null
+        currentUrl = "$cleanHost/series/$u/$p/${ep.id}.$ext"
+        status = "Açılıyor: $nowPlayingTitle"
     }
 
     val darkScheme = darkColorScheme(
@@ -230,10 +316,7 @@ fun TvPlayerScreen() {
 
             @Composable
             fun PlayerBox(modifier: Modifier) {
-                Box(
-                    modifier = modifier
-                        .background(Color.Black)
-                ) {
+                Box(modifier = modifier.background(Color.Black)) {
                     AndroidView(
                         modifier = Modifier.fillMaxSize(),
                         factory = { ctx ->
@@ -248,30 +331,43 @@ fun TvPlayerScreen() {
                         }
                     )
 
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color(0x99000000))
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                            .background(Color(0xB8000000))
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
-                        Text(
-                            text = nowPlayingTitle,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        TextButton(
-                            onClick = { isFullscreen = !isFullscreen },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                if (isFullscreen) "Küçült" else "Tam Ekran",
-                                color = Color(0xFF8AB4F8)
+                                text = nowPlayingTitle,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            TextButton(
+                                onClick = { isFullscreen = !isFullscreen },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    if (isFullscreen) "Küçült" else "Tam Ekran",
+                                    color = Color(0xFF8AB4F8)
+                                )
+                            }
+                        }
+                        if (!epgText.isNullOrBlank()) {
+                            Text(
+                                text = epgText!!,
+                                color = Color(0xFFCBD5E1),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodySmall
                             )
                         }
                     }
@@ -378,13 +474,16 @@ fun TvPlayerScreen() {
                         items(MainTab.entries) { tab ->
                             FilterChip(
                                 selected = selectedTab == tab,
-                                onClick = { selectedTab = tab },
+                                onClick = {
+                                    selectedTab = tab
+                                    if (tab != MainTab.SERIES) selectedSeries = null
+                                },
                                 label = { Text(tab.title) }
                             )
                         }
                     }
 
-                    if (isLoading) {
+                    if (isLoading || loadingEpisodes) {
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     }
                     Text(status, color = Color(0xFFCBD5E1), style = MaterialTheme.typography.bodySmall)
@@ -473,38 +572,95 @@ fun TvPlayerScreen() {
                         }
 
                         MainTab.SERIES -> {
-                            OutlinedTextField(
-                                value = searchQuery,
-                                onValueChange = { searchQuery = it },
-                                label = { Text("Dizi ara") },
-                                singleLine = true,
-                                colors = fieldColors,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            CategoryChips(seriesCategories, selectedSeriesCat) { selectedSeriesCat = it }
-
-                            val filtered = seriesList.filter { item ->
-                                val catOk = when (selectedSeriesCat) {
-                                    null -> true
-                                    "FAV" -> false
-                                    else -> item.categoryId == selectedSeriesCat
-                                }
-                                val qOk = searchQuery.isBlank() || item.name.contains(searchQuery, ignoreCase = true)
-                                catOk && qOk
-                            }
-
-                            LazyColumn(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                items(filtered, key = { it.seriesId }) { serie ->
-                                    TvRowCard(
-                                        title = serie.name,
-                                        subtitle = serie.rating?.takeIf { it.isNotBlank() }?.let { "★ $it" },
+                            val activeSerie = selectedSeries
+                            if (activeSerie != null) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
                                         onClick = {
-                                            status = "Dizi seçildi: ${serie.name} (bölüm seçici sonraki adımda)"
+                                            selectedSeries = null
+                                            seriesSeasons = emptyMap()
+                                            selectedSeason = null
                                         }
+                                    ) {
+                                        Text("← Diziler")
+                                    }
+                                    Text(
+                                        text = activeSerie.name,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
+                                }
+
+                                val seasonKeys = seriesSeasons.keys.toList()
+                                if (seasonKeys.isNotEmpty()) {
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        items(seasonKeys) { sKey ->
+                                            FilterChip(
+                                                selected = selectedSeason == sKey,
+                                                onClick = { selectedSeason = sKey },
+                                                label = { Text("Sezon $sKey") }
+                                            )
+                                        }
+                                    }
+                                }
+
+                                val episodes = selectedSeason?.let { seriesSeasons[it] }.orEmpty()
+                                LazyColumn(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    items(episodes, key = { it.id }) { ep ->
+                                        val label = if (ep.title.isNotBlank()) {
+                                            "${ep.episodeNum}. ${ep.title}"
+                                        } else {
+                                            "Bölüm ${ep.episodeNum}"
+                                        }
+                                        TvRowCard(
+                                            title = label,
+                                            subtitle = ep.containerExtension?.uppercase(),
+                                            onClick = {
+                                                playEpisode(activeSerie.name, selectedSeason ?: "1", ep)
+                                            }
+                                        )
+                                    }
+                                }
+                            } else {
+                                OutlinedTextField(
+                                    value = searchQuery,
+                                    onValueChange = { searchQuery = it },
+                                    label = { Text("Dizi ara") },
+                                    singleLine = true,
+                                    colors = fieldColors,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                CategoryChips(seriesCategories, selectedSeriesCat) { selectedSeriesCat = it }
+
+                                val filtered = seriesList.filter { item ->
+                                    val catOk = when (selectedSeriesCat) {
+                                        null -> true
+                                        "FAV" -> false
+                                        else -> item.categoryId == selectedSeriesCat
+                                    }
+                                    val qOk = searchQuery.isBlank() || item.name.contains(searchQuery, ignoreCase = true)
+                                    catOk && qOk
+                                }
+
+                                LazyColumn(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    items(filtered, key = { it.seriesId }) { serie ->
+                                        TvRowCard(
+                                            title = serie.name,
+                                            subtitle = serie.rating?.takeIf { it.isNotBlank() }?.let { "★ $it" },
+                                            onClick = { openSeriesEpisodes(serie) }
+                                        )
+                                    }
                                 }
                             }
                         }
