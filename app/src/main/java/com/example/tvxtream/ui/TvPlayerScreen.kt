@@ -59,9 +59,12 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
@@ -74,6 +77,7 @@ import com.google.gson.JsonElement
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.nio.charset.StandardCharsets
+import java.util.Locale
 import java.util.UUID
 
 private val TopBlue = Color(0xFF2B5B9A)
@@ -112,6 +116,13 @@ private data class CastMember(
     val imageUrl: String? = null
 )
 
+private data class MediaTrackOption(
+    val groupIndex: Int,
+    val trackIndex: Int,
+    val label: String,
+    val isSelected: Boolean
+)
+
 private data class VodDetailMeta(
     val name: String? = null,
     val plot: String? = null,
@@ -124,7 +135,9 @@ private data class VodDetailMeta(
     val duration: String? = null,
     val rating: String? = null,
     val cover: String? = null,
-    val backdrop: String? = null
+    val backdrop: String? = null,
+    val audioLanguages: List<String> = emptyList(),
+    val subtitleLanguages: List<String> = emptyList()
 )
 
 private fun normalizeHostInput(raw: String): String {
@@ -165,6 +178,59 @@ private fun formatMs(ms: Long): String {
     val m = (totalSec % 3600) / 60
     val s = totalSec % 60
     return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%02d:%02d".format(m, s)
+}
+
+private fun languageCodeToLabel(codeOrName: String?): String? {
+    val raw = codeOrName?.trim().orEmpty()
+    if (raw.isEmpty()) return null
+    val lower = raw.lowercase(Locale.ROOT)
+    if (lower == "und" || lower == "zxx" || lower == "mis") return null
+    val locale = Locale.forLanguageTag(raw.replace("_", "-"))
+    val display = locale.getDisplayLanguage(Locale("tr")).takeIf {
+        it.isNotBlank() && !it.equals(raw, ignoreCase = true) && it.length > 1
+    }
+    return (display ?: raw).uppercase(Locale.ROOT)
+}
+
+private fun extractTitleLanguageTags(title: String?): List<String> {
+    val t = title.orEmpty()
+    val candidates = listOf(
+        "TR" to listOf("[TR]", "(TR)", "TR:", "TURKCE", "TÜRKÇE", "DUBLAJ"),
+        "EN" to listOf("[EN]", "(EN)", "ENG", "ENGLISH"),
+        "DE" to listOf("[DE]", "(DE)", "GER", "ALMANCA"),
+        "FR" to listOf("[FR]", "(FR)", "FRA"),
+        "AR" to listOf("[AR]", "(AR)", "ARABIC"),
+        "MULTI" to listOf("MULTI", "DUAL", " DUAL ")
+    )
+    return candidates.filter { (_, keys) ->
+        keys.any { k -> t.contains(k, ignoreCase = true) }
+    }.map { it.first }
+}
+
+private fun jsonToLanguageList(el: JsonElement?): List<String> {
+    if (el == null || el.isJsonNull) return emptyList()
+    return when {
+        el.isJsonPrimitive -> el.asString
+            .split(",", "/", ";", "|", " ")
+            .mapNotNull { languageCodeToLabel(it) }
+            .distinct()
+        el.isJsonArray -> el.asJsonArray.mapNotNull { item ->
+            when {
+                item == null || item.isJsonNull -> null
+                item.isJsonPrimitive -> languageCodeToLabel(item.asString)
+                item.isJsonObject -> {
+                    val obj = item.asJsonObject
+                    val code = listOf("lang", "language", "code", "iso_639_1", "name")
+                        .firstNotNullOfOrNull { k ->
+                            obj.get(k)?.takeIf { !it.isJsonNull && it.isJsonPrimitive }?.asString
+                        }
+                    languageCodeToLabel(code)
+                }
+                else -> null
+            }
+        }.distinct()
+        else -> emptyList()
+    }
 }
 
 private fun jsonToDisplayText(el: JsonElement?): String? {
@@ -305,7 +371,7 @@ private fun readPropString(obj: Any?, vararg names: String): String? {
     return null
 }
 
-private suspend fun fetchVodDetailSafe(profile: XtreamProfile, vodId: Int): VodDetailMeta? {
+private suspend fun fetchVodDetailSafe(profile: XtreamProfile, vodId: Int, fallbackName: String = ""): VodDetailMeta? {
     return runCatching {
         val res = XtreamApi.create(profile.host)
             .getVodInfo(profile.username, profile.password, vodId = vodId)
@@ -340,8 +406,21 @@ private suspend fun fetchVodDetailSafe(profile: XtreamProfile, vodId: Int): VodD
             vodMovieData?.get("starring")
         )
 
+        val resolvedName = info?.name ?: jsonToDisplayText(vodMovieData?.get("name")) ?: fallbackName
+        val audioFromApi = listOfNotNull(
+            vodMovieData?.get("audio"),
+            vodMovieData?.get("languages"),
+            vodMovieData?.get("language")
+        ).flatMap { jsonToLanguageList(it) }
+        val audioLangs = (audioFromApi + extractTitleLanguageTags(resolvedName)).distinct()
+
+        val subtitleLangs = listOfNotNull(
+            vodMovieData?.get("subtitles"),
+            vodMovieData?.get("subtitle")
+        ).flatMap { jsonToLanguageList(it) }.distinct()
+
         VodDetailMeta(
-            name = info?.name ?: jsonToDisplayText(vodMovieData?.get("name")),
+            name = resolvedName.ifBlank { null },
             plot = info?.plot ?: info?.description ?: jsonToDisplayText(vodMovieData?.get("plot")),
             cast = castStr,
             actors = mergedActors,
@@ -352,9 +431,39 @@ private suspend fun fetchVodDetailSafe(profile: XtreamProfile, vodId: Int): VodD
             duration = info?.duration ?: jsonToDisplayText(vodMovieData?.get("duration")),
             rating = jsonToDisplayText(info?.rating) ?: jsonToDisplayText(vodMovieData?.get("rating")),
             cover = normalizeImageUrl(info?.movieImage ?: info?.cover ?: jsonToDisplayText(vodMovieData?.get("stream_icon"))),
-            backdrop = normalizeImageUrl(info?.backdropPath?.firstOrNull())
+            backdrop = normalizeImageUrl(info?.backdropPath?.firstOrNull()),
+            audioLanguages = audioLangs,
+            subtitleLanguages = subtitleLangs
         )
     }.getOrNull()
+}
+
+private fun extractTrackOptions(tracks: Tracks, trackType: @C.TrackType Int): List<MediaTrackOption> {
+    val list = mutableListOf<MediaTrackOption>()
+    tracks.groups.forEachIndexed { groupIdx, group ->
+        if (group.type != trackType) return@forEachIndexed
+        val mediaGroup = group.mediaTrackGroup
+        for (trackIdx in 0 until group.length) {
+            val fmt = group.getTrackFormat(trackIdx)
+            val lang = languageCodeToLabel(fmt.language) ?: "Varsayılan"
+            val labelText = fmt.label?.takeIf { it.isNotBlank() }
+            val chInfo = if (trackType == C.TRACK_TYPE_AUDIO && fmt.channelCount > 0) " (${fmt.channelCount}ch)" else ""
+            val finalLabel = if (labelText != null && !labelText.equals(lang, ignoreCase = true)) {
+                "$lang · $labelText$chInfo"
+            } else {
+                "$lang$chInfo"
+            }
+            list.add(
+                MediaTrackOption(
+                    groupIndex = groupIdx,
+                    trackIndex = trackIdx,
+                    label = finalLabel,
+                    isSelected = group.isTrackSelected(trackIdx)
+                )
+            )
+        }
+    }
+    return list
 }
 
 private fun applyPlayerWindowFlags(activity: Activity?, enabled: Boolean) {
@@ -372,6 +481,41 @@ private fun applyPlayerWindowFlags(activity: Activity?, enabled: Boolean) {
             controller.hide(WindowInsetsCompat.Type.systemBars())
         } else {
             controller.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+}
+
+@Composable
+private fun LanguageBadgesRow(audioLanguages: List<String>, subtitleLanguages: List<String>) {
+    if (audioLanguages.isEmpty() && subtitleLanguages.isEmpty()) return
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        items(audioLanguages) { lang ->
+            Surface(
+                color = Color(0xFF1E3A5F),
+                shape = RoundedCornerShape(4.dp),
+                border = BorderStroke(1.dp, Color(0xFF60A5FA))
+            ) {
+                Text(
+                    "Ses: $lang",
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
+        }
+        items(subtitleLanguages) { lang ->
+            Surface(
+                color = Color(0xFF2D2A1E),
+                shape = RoundedCornerShape(4.dp),
+                border = BorderStroke(1.dp, AccentGold)
+            ) {
+                Text(
+                    "Altyazı: $lang",
+                    color = AccentGold,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
         }
     }
 }
@@ -487,6 +631,10 @@ fun TvPlayerScreen() {
     var fillScreenZoom by remember { mutableStateOf(true) }
     var showDrawerInPlayer by remember { mutableStateOf(false) }
     var showControlsOverlay by remember { mutableStateOf(true) }
+    var showTrackDialog by remember { mutableStateOf(false) }
+    var audioTrackOptions by remember { mutableStateOf<List<MediaTrackOption>>(emptyList()) }
+    var subtitleTrackOptions by remember { mutableStateOf<List<MediaTrackOption>>(emptyList()) }
+
     var playerErrorText by remember { mutableStateOf<String?>(null) }
     var nowPlayingTitle by remember { mutableStateOf("") }
     var nowPlayingSubtitle by remember { mutableStateOf("") }
@@ -505,10 +653,12 @@ fun TvPlayerScreen() {
     val drawerSeriesListState = rememberLazyListState()
     val drawerVodListState = rememberLazyListState()
 
-    val exoPlayer = remember {
-        val trackSelector = DefaultTrackSelector(context).apply {
+    val trackSelector = remember {
+        DefaultTrackSelector(context).apply {
             setParameters(
                 buildUponParameters()
+                    .setPreferredAudioLanguage("tr")
+                    .setPreferredTextLanguage("tr")
                     .setExceedRendererCapabilitiesIfNecessary(true)
                     .setExceedAudioConstraintsIfNecessary(true)
                     .setExceedVideoConstraintsIfNecessary(true)
@@ -516,6 +666,9 @@ fun TvPlayerScreen() {
                     .setAllowVideoMixedMimeTypeAdaptiveness(true)
             )
         }
+    }
+
+    val exoPlayer = remember {
         val renderersFactory = DefaultRenderersFactory(context)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             .setEnableDecoderFallback(true)
@@ -531,9 +684,32 @@ fun TvPlayerScreen() {
         }
     }
 
+    fun refreshTracks(tracks: Tracks) {
+        audioTrackOptions = extractTrackOptions(tracks, C.TRACK_TYPE_AUDIO)
+        subtitleTrackOptions = extractTrackOptions(tracks, C.TRACK_TYPE_TEXT)
+    }
+
+    fun selectTrack(trackType: @C.TrackType Int, option: MediaTrackOption?) {
+        val tracks = exoPlayer.currentTracks
+        val builder = trackSelector.parameters.buildUpon()
+        if (option == null) {
+            builder.setTrackTypeDisabled(trackType, true)
+        } else {
+            builder.setTrackTypeDisabled(trackType, false)
+            val group = tracks.groups.getOrNull(option.groupIndex)
+            if (group != null) {
+                builder.clearOverridesOfType(trackType)
+                builder.addOverride(TrackSelectionOverride(group.mediaTrackGroup, listOf(option.trackIndex)))
+            }
+        }
+        trackSelector.parameters = builder.build()
+        refreshTracks(exoPlayer.currentTracks)
+    }
+
     fun closePlayer() {
         playerErrorText = null
         showDrawerInPlayer = false
+        showTrackDialog = false
         runCatching { exoPlayer.stop() }
         playerVisible = false
     }
@@ -583,6 +759,10 @@ fun TvPlayerScreen() {
 
     DisposableEffect(Unit) {
         val listener = object : Player.Listener {
+            override fun onTracksChanged(tracks: Tracks) {
+                refreshTracks(tracks)
+            }
+
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
                 if (playing) playerErrorText = null
@@ -638,6 +818,8 @@ fun TvPlayerScreen() {
 
     LaunchedEffect(currentUrl) {
         val url = currentUrl ?: return@LaunchedEffect
+        audioTrackOptions = emptyList()
+        subtitleTrackOptions = emptyList()
         runCatching {
             exoPlayer.setMediaItem(MediaItem.fromUri(url))
             exoPlayer.prepare()
@@ -706,7 +888,7 @@ fun TvPlayerScreen() {
         vodPlotExpanded = false
         loadingVodMeta = true
         scope.launch {
-            selectedVodMeta = fetchVodDetailSafe(prof, item.streamId)
+            selectedVodMeta = fetchVodDetailSafe(prof, item.streamId, item.name)
             loadingVodMeta = false
         }
     }
@@ -872,10 +1054,10 @@ fun TvPlayerScreen() {
     }
 
     BackHandler(enabled = playerVisible) {
-        if (showDrawerInPlayer) {
-            showDrawerInPlayer = false
-        } else {
-            closePlayer()
+        when {
+            showTrackDialog -> showTrackDialog = false
+            showDrawerInPlayer -> showDrawerInPlayer = false
+            else -> closePlayer()
         }
     }
 
@@ -974,6 +1156,9 @@ fun TvPlayerScreen() {
                                 Text(nowPlayingSubtitle, color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall, maxLines = 1)
                             }
                         }
+                        TextButton(onClick = { showTrackDialog = true }) {
+                            Text("DİL", color = AccentGold, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                        }
                         TextButton(onClick = { fillScreenZoom = !fillScreenZoom }) {
                             Text(if (fillScreenZoom) "TAM" else "SIĞDIR", color = Color.White, style = MaterialTheme.typography.labelSmall)
                         }
@@ -1067,6 +1252,94 @@ fun TvPlayerScreen() {
                             Text(if (durationMs > 0L) formatMs(durationMs) else "CANLI", color = Color.White, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
+                }
+
+                if (showTrackDialog) {
+                    AlertDialog(
+                        onDismissRequest = { showTrackDialog = false },
+                        containerColor = Color(0xFF22252A),
+                        title = { Text("Ses ve Altyazı Dilleri", color = Color.White) },
+                        text = {
+                            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                item {
+                                    Text("Ses Paketleri", color = AccentGold, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
+                                }
+                                if (audioTrackOptions.isEmpty()) {
+                                    item {
+                                        Text("Akışta ek ses paketi bulunamadı (varsayılan ses aktif).", color = Color(0xFFCBD5E1), style = MaterialTheme.typography.bodySmall)
+                                    }
+                                } else {
+                                    items(audioTrackOptions) { opt ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(if (opt.isSelected) ActiveBlue else Color(0xFF32363E))
+                                                .clickable {
+                                                    selectTrack(C.TRACK_TYPE_AUDIO, opt)
+                                                    showTrackDialog = false
+                                                }
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(opt.label, color = Color.White, modifier = Modifier.weight(1f))
+                                            if (opt.isSelected) {
+                                                Icon(Icons.Default.Check, null, tint = Color.White)
+                                            }
+                                        }
+                                    }
+                                }
+                                item {
+                                    Spacer(Modifier.height(6.dp))
+                                    Text("Altyazı Paketleri", color = AccentGold, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
+                                }
+                                item {
+                                    val noneSelected = subtitleTrackOptions.none { it.isSelected }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(if (noneSelected) ActiveBlue else Color(0xFF32363E))
+                                            .clickable {
+                                                selectTrack(C.TRACK_TYPE_TEXT, null)
+                                                showTrackDialog = false
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("Kapalı", color = Color.White, modifier = Modifier.weight(1f))
+                                        if (noneSelected) {
+                                            Icon(Icons.Default.Check, null, tint = Color.White)
+                                        }
+                                    }
+                                }
+                                items(subtitleTrackOptions) { opt ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(if (opt.isSelected) ActiveBlue else Color(0xFF32363E))
+                                            .clickable {
+                                                selectTrack(C.TRACK_TYPE_TEXT, opt)
+                                                showTrackDialog = false
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(opt.label, color = Color.White, modifier = Modifier.weight(1f))
+                                        if (opt.isSelected) {
+                                            Icon(Icons.Default.Check, null, tint = Color.White)
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(onClick = { showTrackDialog = false }) {
+                                Text("Kapat", color = Color.White)
+                            }
+                        }
+                    )
                 }
 
                 playerErrorText?.let { err ->
@@ -1590,6 +1863,7 @@ fun TvPlayerScreen() {
                             val backdropUrl = selectedSeriesMeta?.backdropPath?.firstOrNull()?.takeIf { it.isNotBlank() }
                                 ?: selectedSeriesMeta?.cover?.takeIf { it.isNotBlank() }
                                 ?: activeSerie.cover
+                            val seriesLangTags = extractTitleLanguageTags(selectedSeriesMeta?.name ?: activeSerie.name)
 
                             Box(modifier = Modifier.fillMaxSize().background(Color(0xFF232624))) {
                                 if (!backdropUrl.isNullOrBlank()) {
@@ -1663,6 +1937,11 @@ fun TvPlayerScreen() {
                                                 Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White)
                                             }
                                             Text("Bölümler", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                                        }
+                                        if (seriesLangTags.isNotEmpty()) {
+                                            Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                                                LanguageBadgesRow(seriesLangTags, emptyList())
+                                            }
                                         }
 
                                         if (loadingEpisodes) {
@@ -1789,6 +2068,10 @@ fun TvPlayerScreen() {
                                                     if (!meta?.duration.isNullOrBlank()) {
                                                         Text("Süre: ${meta?.duration}", color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall)
                                                     }
+                                                    LanguageBadgesRow(
+                                                        audioLanguages = meta?.audioLanguages ?: extractTitleLanguageTags(activeVod.name),
+                                                        subtitleLanguages = meta?.subtitleLanguages.orEmpty()
+                                                    )
                                                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                                         Button(
                                                             onClick = { playVod(activeVod) },
@@ -1916,6 +2199,10 @@ fun TvPlayerScreen() {
 
                                 item {
                                     Column(modifier = Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        LanguageBadgesRow(
+                                            audioLanguages = meta?.audioLanguages ?: extractTitleLanguageTags(activeVod.name),
+                                            subtitleLanguages = meta?.subtitleLanguages.orEmpty()
+                                        )
                                         if (loadingVodMeta) {
                                             LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = Color.White)
                                         }
@@ -2000,6 +2287,7 @@ fun TvPlayerScreen() {
                             val backdropUrl = meta?.backdropPath?.firstOrNull()?.takeIf { it.isNotBlank() }
                                 ?: meta?.cover?.takeIf { it.isNotBlank() }
                                 ?: activeSerie.cover
+                            val seriesLangTags = extractTitleLanguageTags(meta?.name ?: activeSerie.name)
 
                             LazyColumn(
                                 modifier = Modifier.fillMaxSize().background(Color(0xFF2B2B2B)),
@@ -2063,6 +2351,7 @@ fun TvPlayerScreen() {
 
                                 item {
                                     Column(modifier = Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        LanguageBadgesRow(seriesLangTags, emptyList())
                                         if (plotText.isNotBlank()) {
                                             Text(
                                                 plotText,
