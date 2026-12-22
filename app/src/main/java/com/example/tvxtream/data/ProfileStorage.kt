@@ -14,8 +14,15 @@ data class WatchHistoryItem(
     val streamId: Int? = null
 )
 
+data class ImportOptions(
+    val streamFormat: String = "TS",
+    val importLive: Boolean = true,
+    val importSeries: Boolean = true,
+    val importVod: Boolean = true
+)
+
 class ProfileStorage(context: Context) {
-    private val prefs = context.getSharedPreferences("xtream_v2_prefs", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences("xtream_v3_prefs", Context.MODE_PRIVATE)
     private val gson = Gson()
 
     fun loadProfiles(): List<XtreamProfile> {
@@ -36,9 +43,8 @@ class ProfileStorage(context: Context) {
         prefs.edit().putString("active_profile_id", id).apply()
     }
 
-    fun loadFavorites(): Set<String> {
-        return prefs.getStringSet("favorites", emptySet())?.toSet() ?: emptySet()
-    }
+    fun loadFavorites(): Set<String> =
+        prefs.getStringSet("favorites", emptySet())?.toSet() ?: emptySet()
 
     fun toggleFavorite(key: String): Set<String> {
         val current = loadFavorites().toMutableSet()
@@ -47,10 +53,15 @@ class ProfileStorage(context: Context) {
         return current
     }
 
-    fun loadPreferTs(): Boolean = prefs.getBoolean("prefer_ts", false)
+    fun loadImportOptions(): ImportOptions {
+        val raw = prefs.getString("import_options_json", null) ?: return ImportOptions()
+        return runCatching {
+            gson.fromJson(raw, ImportOptions::class.java) ?: ImportOptions()
+        }.getOrDefault(ImportOptions())
+    }
 
-    fun savePreferTs(preferTs: Boolean) {
-        prefs.edit().putBoolean("prefer_ts", preferTs).apply()
+    fun saveImportOptions(options: ImportOptions) {
+        prefs.edit().putString("import_options_json", gson.toJson(options)).apply()
     }
 
     fun loadHistory(): List<WatchHistoryItem> {
@@ -62,7 +73,7 @@ class ProfileStorage(context: Context) {
     }
 
     fun pushHistory(item: WatchHistoryItem): List<WatchHistoryItem> {
-        val updated = (listOf(item) + loadHistory().filterNot { it.id == item.id }).take(25)
+        val updated = (listOf(item) + loadHistory().filterNot { it.id == item.id }).take(30)
         prefs.edit().putString("history_json", gson.toJson(updated)).apply()
         return updated
     }
