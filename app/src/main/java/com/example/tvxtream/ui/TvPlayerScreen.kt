@@ -100,11 +100,18 @@ private data class CategorySection(
     val title: String
 )
 
+private data class CastMember(
+    val name: String,
+    val role: String? = null,
+    val imageUrl: String? = null
+)
+
 private data class VodDetailMeta(
     val name: String? = null,
     val plot: String? = null,
     val cast: String? = null,
     val actors: String? = null,
+    val castMembers: List<CastMember> = emptyList(),
     val director: String? = null,
     val genre: String? = null,
     val releaseDate: String? = null,
@@ -122,6 +129,17 @@ private fun normalizeHostInput(raw: String): String {
         candidate.removeSuffix("/")
     } else {
         "http://${candidate.removeSuffix("/")}"
+    }
+}
+
+private fun normalizeImageUrl(raw: String?): String? {
+    val trimmed = raw?.trim().orEmpty()
+    if (trimmed.isEmpty()) return null
+    return when {
+        trimmed.startsWith("http://") || trimmed.startsWith("https://") -> trimmed
+        trimmed.startsWith("//") -> "https:$trimmed"
+        trimmed.startsWith("/") -> "https://image.tmdb.org/t/p/w185$trimmed"
+        else -> trimmed
     }
 }
 
@@ -177,6 +195,79 @@ private fun jsonToDisplayText(el: JsonElement?): String? {
     }
 }
 
+private fun extractCastMembers(vararg sources: JsonElement?): List<CastMember> {
+    val result = linkedMapOf<String, CastMember>()
+
+    fun addMember(name: String?, role: String?, rawImage: String?) {
+        val cleanName = name?.trim().orEmpty()
+        if (cleanName.isEmpty()) return
+        val key = cleanName.lowercase()
+        val img = normalizeImageUrl(rawImage)
+        val existing = result[key]
+        if (existing == null) {
+            result[key] = CastMember(
+                name = cleanName,
+                role = role?.trim()?.takeIf { it.isNotEmpty() },
+                imageUrl = img
+            )
+        } else {
+            result[key] = existing.copy(
+                role = existing.role ?: role?.trim()?.takeIf { it.isNotEmpty() },
+                imageUrl = existing.imageUrl ?: img
+            )
+        }
+    }
+
+    fun parseElement(el: JsonElement?) {
+        if (el == null || el.isJsonNull) return
+        when {
+            el.isJsonPrimitive -> {
+                el.asString
+                    .split(",", "/", ";")
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .forEach { addMember(it, null, null) }
+            }
+            el.isJsonArray -> {
+                el.asJsonArray.forEach { item -> parseElement(item) }
+            }
+            el.isJsonObject -> {
+                val obj = el.asJsonObject
+                val name = listOf("name", "actor", "original_name", "title")
+                    .firstNotNullOfOrNull { k ->
+                        obj.get(k)?.takeIf { !it.isJsonNull && it.isJsonPrimitive }?.asString?.trim()
+                    }
+                val role = listOf("character", "role", "job")
+                    .firstNotNullOfOrNull { k ->
+                        obj.get(k)?.takeIf { !it.isJsonNull && it.isJsonPrimitive }?.asString?.trim()
+                    }
+                val img = listOf(
+                    "profile_path",
+                    "profilePath",
+                    "image",
+                    "avatar",
+                    "photo",
+                    "thumb",
+                    "picture",
+                    "url"
+                ).firstNotNullOfOrNull { k ->
+                    obj.get(k)?.takeIf { !it.isJsonNull && it.isJsonPrimitive }?.asString?.trim()
+                }
+
+                if (!name.isNullOrBlank()) {
+                    addMember(name, role, img)
+                } else {
+                    listOf("cast", "actors", "starring", "credits")
+                        .forEach { k -> parseElement(obj.get(k)) }
+                }
+            }
+        }
+    }
+
+    sources.forEach { parseElement(it) }
+    return result.values.toList()
+}
+
 private fun readPropString(obj: Any?, vararg names: String): String? {
     if (obj == null) return null
     val cls = obj.javaClass
@@ -230,20 +321,78 @@ private suspend fun fetchVodDetailSafe(profile: XtreamProfile, vodId: Int): VodD
             .joinToString(", ")
             .ifBlank { null }
 
+        val castMembers = extractCastMembers(
+            info?.castImages,
+            info?.actorsImages,
+            info?.tmdbCast,
+            info?.credits,
+            info?.cast,
+            info?.actors,
+            info?.starring,
+            vodMovieData?.get("cast"),
+            vodMovieData?.get("actors"),
+            vodMovieData?.get("starring")
+        )
+
         VodDetailMeta(
             name = info?.name ?: jsonToDisplayText(vodMovieData?.get("name")),
             plot = info?.plot ?: info?.description ?: jsonToDisplayText(vodMovieData?.get("plot")),
             cast = castStr,
             actors = mergedActors,
+            castMembers = castMembers,
             director = jsonToDisplayText(info?.director) ?: jsonToDisplayText(vodMovieData?.get("director")),
             genre = jsonToDisplayText(info?.genre) ?: jsonToDisplayText(vodMovieData?.get("genre")),
             releaseDate = info?.releaseDate ?: jsonToDisplayText(vodMovieData?.get("release_date")),
             duration = info?.duration ?: jsonToDisplayText(vodMovieData?.get("duration")),
             rating = jsonToDisplayText(info?.rating) ?: jsonToDisplayText(vodMovieData?.get("rating")),
-            cover = info?.movieImage ?: info?.cover ?: jsonToDisplayText(vodMovieData?.get("stream_icon")),
-            backdrop = info?.backdropPath?.firstOrNull()
+            cover = normalizeImageUrl(info?.movieImage ?: info?.cover ?: jsonToDisplayText(vodMovieData?.get("stream_icon"))),
+            backdrop = normalizeImageUrl(info?.backdropPath?.firstOrNull())
         )
     }.getOrNull()
+}
+
+@Composable
+private fun CastStrip(members: List<CastMember>) {
+    if (members.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Oyuncular", color = Color(0xFF9CA3AF), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(members, key = { it.name }) { member ->
+                Column(
+                    modifier = Modifier.width(78.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = Color(0xFF3F3F46),
+                        border = BorderStroke(1.dp, Color(0xFF6B7280)),
+                        modifier = Modifier.size(64.dp)
+                    ) {
+                        LogoBox(url = member.imageUrl, title = member.name, size = 64.dp, fillWidth = true)
+                    }
+                    Text(
+                        member.name,
+                        color = Color(0xFFE5E7EB),
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center
+                    )
+                    if (!member.role.isNullOrBlank()) {
+                        Text(
+                            member.role,
+                            color = Color(0xFF9CA3AF),
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1563,11 +1712,15 @@ fun TvPlayerScreen() {
                                         if (plotText.isNotBlank()) {
                                             item { Text(plotText, color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodyMedium) }
                                         }
-                                        if (castText.isNotBlank()) {
-                                            item { Text("Başrolde: $castText", color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall) }
-                                        }
-                                        if (actorsText.isNotBlank()) {
-                                            item { Text("Oyuncular: $actorsText", color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall) }
+                                        if (meta != null && meta.castMembers.isNotEmpty()) {
+                                            item { CastStrip(meta.castMembers) }
+                                        } else {
+                                            if (castText.isNotBlank()) {
+                                                item { Text("Başrolde: $castText", color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall) }
+                                            }
+                                            if (actorsText.isNotBlank()) {
+                                                item { Text("Oyuncular: $actorsText", color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall) }
+                                            }
                                         }
                                         if (directorText.isNotBlank()) {
                                             item { Text("Yönetmen: $directorText", color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall) }
@@ -1675,16 +1828,20 @@ fun TvPlayerScreen() {
                                                 Text("Detaylar...", color = Color.White, modifier = Modifier.clickable { vodPlotExpanded = true })
                                             }
                                         }
-                                        if (castText.isNotBlank()) {
-                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                Text("Başrolde", color = Color(0xFF9CA3AF), fontWeight = FontWeight.SemiBold)
-                                                Text(castText, color = Color(0xFFD1D5DB))
+                                        if (meta != null && meta.castMembers.isNotEmpty()) {
+                                            CastStrip(meta.castMembers)
+                                        } else {
+                                            if (castText.isNotBlank()) {
+                                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    Text("Başrolde", color = Color(0xFF9CA3AF), fontWeight = FontWeight.SemiBold)
+                                                    Text(castText, color = Color(0xFFD1D5DB))
+                                                }
                                             }
-                                        }
-                                        if (actorsText.isNotBlank()) {
-                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                Text("Oyuncular", color = Color(0xFF9CA3AF), fontWeight = FontWeight.SemiBold)
-                                                Text(actorsText, color = Color(0xFFD1D5DB))
+                                            if (actorsText.isNotBlank()) {
+                                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    Text("Oyuncular", color = Color(0xFF9CA3AF), fontWeight = FontWeight.SemiBold)
+                                                    Text(actorsText, color = Color(0xFFD1D5DB))
+                                                }
                                             }
                                         }
                                         if (directorText.isNotBlank()) {
