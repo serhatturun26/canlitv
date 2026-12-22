@@ -16,6 +16,13 @@ data class VodInfoMeta(
     val cast: JsonElement? = null,
     val actors: JsonElement? = null,
     val starring: JsonElement? = null,
+    @SerializedName("cast_images")
+    val castImages: JsonElement? = null,
+    @SerializedName("actors_images")
+    val actorsImages: JsonElement? = null,
+    @SerializedName("tmdb_cast")
+    val tmdbCast: JsonElement? = null,
+    val credits: JsonElement? = null,
     val director: JsonElement? = null,
     val genre: JsonElement? = null,
     @SerializedName("release_date")
