@@ -1,9 +1,6 @@
 package com.example.tvxtream.network
 
-import com.example.tvxtream.data.LiveStreamItem
-import com.example.tvxtream.data.SeriesItem
-import com.example.tvxtream.data.VodStreamItem
-import com.example.tvxtream.data.XtreamCategory
+import com.example.tvxtream.data.*
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
@@ -56,6 +53,23 @@ interface XtreamApi {
         @Query("action") action: String = "get_series",
         @Query("category_id") categoryId: String? = null
     ): List<SeriesItem>
+
+    @GET("player_api.php")
+    suspend fun getSeriesInfo(
+        @Query("username") user: String,
+        @Query("password") pass: String,
+        @Query("action") action: String = "get_series_info",
+        @Query("series_id") seriesId: Int
+    ): SeriesInfoResponse
+
+    @GET("player_api.php")
+    suspend fun getShortEpg(
+        @Query("username") user: String,
+        @Query("password") pass: String,
+        @Query("action") action: String = "get_short_epg",
+        @Query("stream_id") streamId: Int,
+        @Query("limit") limit: Int = 2
+    ): ShortEpgResponse
 
     companion object {
         fun create(baseUrl: String): XtreamApi {
