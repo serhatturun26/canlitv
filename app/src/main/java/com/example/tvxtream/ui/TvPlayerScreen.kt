@@ -57,6 +57,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
@@ -189,6 +190,7 @@ fun TvPlayerScreen() {
     var playerVisible by remember { mutableStateOf(false) }
     var showDrawerInPlayer by remember { mutableStateOf(false) }
     var showControlsOverlay by remember { mutableStateOf(true) }
+    var playerErrorText by remember { mutableStateOf<String?>(null) }
     var nowPlayingTitle by remember { mutableStateOf("") }
     var nowPlayingSubtitle by remember { mutableStateOf("") }
     var nowPlayingFavKey by remember { mutableStateOf<String?>(null) }
@@ -203,13 +205,25 @@ fun TvPlayerScreen() {
     var volumePercent by remember { mutableStateOf<Int?>(null) }
 
     val exoPlayer = remember {
-        ExoPlayer.Builder(context).build().apply { playWhenReady = true }
+        val renderersFactory = DefaultRenderersFactory(context)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+            .setEnableDecoderFallback(true)
+        ExoPlayer.Builder(context, renderersFactory)
+            .build()
+            .apply { playWhenReady = true }
     }
 
     val flatSeriesEpisodes by remember {
         derivedStateOf {
             seriesSeasons.value.flatMap { (seasonKey, eps) -> eps.map { seasonKey to it } }
         }
+    }
+
+    fun closePlayer() {
+        playerErrorText = null
+        showDrawerInPlayer = false
+        exoPlayer.stop()
+        playerVisible = false
     }
 
     fun readVolumePercent(): Int {
@@ -238,16 +252,22 @@ fun TvPlayerScreen() {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
+                if (playing) playerErrorText = null
             }
 
             override fun onPlayerError(error: PlaybackException) {
                 val alt = fallbackUrl
                 if (alt != null && alt != currentUrl) {
                     fallbackUrl = null
+                    playerErrorText = "Alternatif akış deneniyor..."
                     currentUrl = alt
-                    statusText = "Alternatif akış deneniyor..."
                 } else {
-                    statusText = "Oynatma hatası: ${error.errorCodeName}"
+                    playerErrorText = when (error.errorCode) {
+                        PlaybackException.ERROR_CODE_DECODING_FAILED,
+                        PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ->
+                            "Codec/Decoder hatası (${error.errorCodeName}). Bu yayında ses veya görüntü çözülemedi."
+                        else -> "Oynatma hatası: ${error.errorCodeName}"
+                    }
                 }
             }
         }
@@ -341,6 +361,7 @@ fun TvPlayerScreen() {
         val url1 = "${prof.host}/live/${prof.username}/${prof.password}/${item.streamId}.$ext1"
         val url2 = "${prof.host}/live/${prof.username}/${prof.password}/${item.streamId}.$ext2"
 
+        playerErrorText = null
         playerMode = PlayerMediaMode.LIVE
         currentLiveIndex = index ?: liveStreams.indexOfFirst { it.streamId == item.streamId }
         nowPlayingTitle = item.name
@@ -370,6 +391,7 @@ fun TvPlayerScreen() {
         val prof = activeProfile ?: return
         val ext = item.containerExtension?.ifBlank { "mp4" } ?: "mp4"
         val url = "${prof.host}/movie/${prof.username}/${prof.password}/${item.streamId}.$ext"
+        playerErrorText = null
         playerMode = PlayerMediaMode.VOD
         selectedVod = item
         currentVodIndex = index ?: vodStreams.indexOfFirst { it.streamId == item.streamId }
@@ -418,6 +440,7 @@ fun TvPlayerScreen() {
         val ext = ep.containerExtension?.ifBlank { "mp4" } ?: "mp4"
         val epTitle = ep.title.ifBlank { "Bölüm ${ep.episodeNum}" }
         val url = "${prof.host}/series/${prof.username}/${prof.password}/${ep.id}.$ext"
+        playerErrorText = null
         playerMode = PlayerMediaMode.SERIES
         playingEpisodeId = ep.id
         currentEpisodeFlatIndex = flatIndex ?: flatSeriesEpisodes.indexOfFirst { it.second.id == ep.id }
@@ -475,8 +498,7 @@ fun TvPlayerScreen() {
         if (showDrawerInPlayer) {
             showDrawerInPlayer = false
         } else {
-            exoPlayer.stop()
-            playerVisible = false
+            closePlayer()
         }
     }
 
@@ -551,7 +573,7 @@ fun TvPlayerScreen() {
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(onClick = { exoPlayer.stop(); playerVisible = false }) {
+                        IconButton(onClick = { closePlayer() }) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White)
                         }
                         Column(modifier = Modifier.weight(1f)) {
@@ -644,6 +666,40 @@ fun TvPlayerScreen() {
                                 }
                             }
                             Text(if (durationMs > 0L) formatMs(durationMs) else "CANLI", color = Color.White, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+
+                playerErrorText?.let { err ->
+                    Surface(
+                        color = Color(0xE6181A1C),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, Color(0xFFEF4444)),
+                        modifier = Modifier.align(Alignment.Center).padding(24.dp).widthIn(max = 420.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text(err, color = Color(0xFFFCA5A5), textAlign = TextAlign.Center)
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                OutlinedButton(onClick = { closePlayer() }) {
+                                    Text("Kapat", color = Color.White)
+                                }
+                                Button(
+                                    onClick = {
+                                        val url = currentUrl ?: return@Button
+                                        playerErrorText = null
+                                        exoPlayer.setMediaItem(MediaItem.fromUri(url))
+                                        exoPlayer.prepare()
+                                        exoPlayer.play()
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = TopBlue)
+                                ) {
+                                    Text("Tekrar Dene", color = Color.White)
+                                }
+                            }
                         }
                     }
                 }
@@ -1118,7 +1174,6 @@ fun TvPlayerScreen() {
                         val activeSerie = selectedSeries
                         val activeVod = selectedVod
 
-                        // YATAY MODDA BÖLÜNMÜŞ DİZİ + BÖLÜMLER EKRANI
                         if (isLandscape && activeTab == CatalogTab.SERIES && activeSerie != null) {
                             val filteredSeries = seriesList.filter {
                                 searchQuery.isBlank() || it.name.contains(searchQuery, ignoreCase = true)
@@ -1239,7 +1294,6 @@ fun TvPlayerScreen() {
                             return@Box
                         }
 
-                        // YATAY MODDA BÖLÜNMÜŞ FİLM (VOD) EKRANI
                         if (isLandscape && activeTab == CatalogTab.VOD && activeVod != null) {
                             val filteredVod = vodStreams.filter {
                                 searchQuery.isBlank() || it.name.contains(searchQuery, ignoreCase = true)
@@ -1341,7 +1395,6 @@ fun TvPlayerScreen() {
                             return@Box
                         }
 
-                        // DİKEY MODDA DİZİ DETAY + SEZON/BÖLÜM EKRANI
                         if (activeTab == CatalogTab.SERIES && activeSerie != null) {
                             val meta = selectedSeriesMeta
                             val favKey = "series_${activeSerie.seriesId}"
@@ -1705,6 +1758,7 @@ fun TvPlayerScreen() {
                                             .fillMaxWidth()
                                             .clickable {
                                                 showDrawer = false
+                                                playerErrorText = null
                                                 nowPlayingTitle = h.title
                                                 nowPlayingSubtitle = h.subtitle
                                                 fallbackUrl = h.fallbackUrl
