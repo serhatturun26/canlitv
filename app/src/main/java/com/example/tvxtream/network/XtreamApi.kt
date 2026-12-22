@@ -40,6 +40,14 @@ interface XtreamApi {
     ): List<VodStreamItem>
 
     @GET("player_api.php")
+    suspend fun getVodInfo(
+        @Query("username") user: String,
+        @Query("password") pass: String,
+        @Query("action") action: String = "get_vod_info",
+        @Query("vod_id") vodId: Int
+    ): VodInfoResponse
+
+    @GET("player_api.php")
     suspend fun getSeriesCategories(
         @Query("username") user: String,
         @Query("password") pass: String,
