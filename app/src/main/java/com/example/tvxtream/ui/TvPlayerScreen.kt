@@ -8,6 +8,7 @@ import android.media.AudioManager
 import android.util.Base64
 import android.view.KeyEvent
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
@@ -58,7 +59,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -357,17 +357,22 @@ private suspend fun fetchVodDetailSafe(profile: XtreamProfile, vodId: Int): VodD
     }.getOrNull()
 }
 
-private fun setImmersivePlayerMode(activity: Activity?, enabled: Boolean) {
+private fun applyPlayerWindowFlags(activity: Activity?, enabled: Boolean) {
     val act = activity ?: return
-    val window = act.window
-    val controller = WindowCompat.getInsetsController(window, window.decorView)
-    if (enabled) {
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        controller.hide(WindowInsetsCompat.Type.systemBars())
-    } else {
-        WindowCompat.setDecorFitsSystemWindows(window, true)
-        controller.show(WindowInsetsCompat.Type.systemBars())
+    runCatching {
+        val window = act.window
+        if (enabled) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        if (enabled) {
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        }
     }
 }
 
@@ -517,10 +522,7 @@ fun TvPlayerScreen() {
         ExoPlayer.Builder(context, renderersFactory)
             .setTrackSelector(trackSelector)
             .build()
-            .apply {
-                playWhenReady = true
-                setWakeMode(C.WAKE_MODE_NETWORK)
-            }
+            .apply { playWhenReady = true }
     }
 
     val flatSeriesEpisodes by remember {
@@ -532,9 +534,8 @@ fun TvPlayerScreen() {
     fun closePlayer() {
         playerErrorText = null
         showDrawerInPlayer = false
-        exoPlayer.stop()
+        runCatching { exoPlayer.stop() }
         playerVisible = false
-        setImmersivePlayerMode(activity, false)
     }
 
     fun readVolumePercent(): Int {
@@ -606,35 +607,44 @@ fun TvPlayerScreen() {
         exoPlayer.addListener(listener)
         onDispose {
             exoPlayer.removeListener(listener)
-            exoPlayer.release()
-            setImmersivePlayerMode(activity, false)
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            runCatching { exoPlayer.release() }
+            applyPlayerWindowFlags(activity, false)
+            runCatching { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
         }
     }
 
-    LaunchedEffect(playerVisible) {
+    DisposableEffect(playerVisible) {
         if (playerVisible) {
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            setImmersivePlayerMode(activity, true)
+            runCatching { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE }
+            applyPlayerWindowFlags(activity, true)
         } else {
-            setImmersivePlayerMode(activity, false)
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            applyPlayerWindowFlags(activity, false)
+            runCatching { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+        }
+        onDispose {
+            if (playerVisible) {
+                applyPlayerWindowFlags(activity, false)
+            }
         }
     }
 
     LaunchedEffect(playerVisible) {
         while (playerVisible) {
-            positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
-            durationMs = exoPlayer.duration.coerceAtLeast(0L)
+            positionMs = runCatching { exoPlayer.currentPosition.coerceAtLeast(0L) }.getOrDefault(0L)
+            durationMs = runCatching { exoPlayer.duration.coerceAtLeast(0L) }.getOrDefault(0L)
             delay(500)
         }
     }
 
     LaunchedEffect(currentUrl) {
         val url = currentUrl ?: return@LaunchedEffect
-        exoPlayer.setMediaItem(MediaItem.fromUri(url))
-        exoPlayer.prepare()
-        exoPlayer.play()
+        runCatching {
+            exoPlayer.setMediaItem(MediaItem.fromUri(url))
+            exoPlayer.prepare()
+            exoPlayer.play()
+        }.onFailure {
+            playerErrorText = "Akış başlatılamadı"
+        }
     }
 
     fun fetchEpg(profile: XtreamProfile, streamId: Int) {
@@ -1007,10 +1017,12 @@ fun TvPlayerScreen() {
                                 }
                             }
                             TextButton(onClick = {
-                                activity?.requestedOrientation =
-                                    if (activity.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE)
-                                        ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                                    else ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+                                runCatching {
+                                    activity?.requestedOrientation =
+                                        if (activity.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE)
+                                            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                        else ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+                                }
                             }) {
                                 Text("↻", color = Color.White, style = MaterialTheme.typography.titleLarge)
                             }
@@ -1078,9 +1090,11 @@ fun TvPlayerScreen() {
                                     onClick = {
                                         val url = currentUrl ?: return@Button
                                         playerErrorText = null
-                                        exoPlayer.setMediaItem(MediaItem.fromUri(url))
-                                        exoPlayer.prepare()
-                                        exoPlayer.play()
+                                        runCatching {
+                                            exoPlayer.setMediaItem(MediaItem.fromUri(url))
+                                            exoPlayer.prepare()
+                                            exoPlayer.play()
+                                        }
                                     },
                                     colors = ButtonDefaults.buttonColors(containerColor = TopBlue)
                                 ) {
