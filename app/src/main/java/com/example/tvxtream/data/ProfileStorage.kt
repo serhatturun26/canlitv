@@ -4,6 +4,16 @@ import android.content.Context
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 
+data class WatchHistoryItem(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val url: String,
+    val fallbackUrl: String? = null,
+    val isLive: Boolean = false,
+    val streamId: Int? = null
+)
+
 class ProfileStorage(context: Context) {
     private val prefs = context.getSharedPreferences("xtream_v2_prefs", Context.MODE_PRIVATE)
     private val gson = Gson()
@@ -41,5 +51,19 @@ class ProfileStorage(context: Context) {
 
     fun savePreferTs(preferTs: Boolean) {
         prefs.edit().putBoolean("prefer_ts", preferTs).apply()
+    }
+
+    fun loadHistory(): List<WatchHistoryItem> {
+        val raw = prefs.getString("history_json", null) ?: return emptyList()
+        return runCatching {
+            val type = object : TypeToken<List<WatchHistoryItem>>() {}.type
+            gson.fromJson<List<WatchHistoryItem>>(raw, type) ?: emptyList()
+        }.getOrDefault(emptyList())
+    }
+
+    fun pushHistory(item: WatchHistoryItem): List<WatchHistoryItem> {
+        val updated = (listOf(item) + loadHistory().filterNot { it.id == item.id }).take(25)
+        prefs.edit().putString("history_json", gson.toJson(updated)).apply()
+        return updated
     }
 }
