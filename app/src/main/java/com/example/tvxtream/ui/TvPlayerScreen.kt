@@ -687,13 +687,17 @@ fun TvPlayerScreen() {
                                         IconButton(onClick = { showAddMenu = true }) {
                                             Icon(Icons.Default.MoreVert, null, tint = Color.White)
                                         }
-                                        DropdownMenu(expanded = showAddMenu, onDismissRequest = { showAddMenu = false }) {
+                                        DropdownMenu(
+                                            expanded = showAddMenu,
+                                            onDismissRequest = { showAddMenu = false },
+                                            containerColor = Color(0xFF232325)
+                                        ) {
                                             DropdownMenuItem(
-                                                text = { Text("URL Ekle") },
+                                                text = { Text("URL Ekle", color = Color.White) },
                                                 onClick = { showAddMenu = false; route = ScreenRoute.ADD_URL }
                                             )
                                             DropdownMenuItem(
-                                                text = { Text("Xtream kodu giriş") },
+                                                text = { Text("Xtream kodu giriş", color = Color.White) },
                                                 onClick = { showAddMenu = false; route = ScreenRoute.ADD_XTREAM }
                                             )
                                         }
@@ -758,13 +762,17 @@ fun TvPlayerScreen() {
                                     IconButton(onClick = { showAddMenu = true }) {
                                         Icon(Icons.Default.MoreVert, null, tint = Color.White)
                                     }
-                                    DropdownMenu(expanded = showAddMenu, onDismissRequest = { showAddMenu = false }) {
+                                    DropdownMenu(
+                                        expanded = showAddMenu,
+                                        onDismissRequest = { showAddMenu = false },
+                                        containerColor = Color(0xFF232325)
+                                    ) {
                                         DropdownMenuItem(
-                                            text = { Text("Çalma Listeleri") },
+                                            text = { Text("Çalma Listeleri", color = Color.White) },
                                             onClick = { showAddMenu = false; route = ScreenRoute.PLAYLISTS }
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("Xtream kodu giriş") },
+                                            text = { Text("Xtream kodu giriş", color = Color.White) },
                                             onClick = { showAddMenu = false; route = ScreenRoute.ADD_XTREAM }
                                         )
                                     }
@@ -795,7 +803,7 @@ fun TvPlayerScreen() {
                                         modifier = Modifier.padding(horizontal = 24.dp)
                                     )
                                     Spacer(Modifier.height(22.dp))
-                                    TextButton(onClick = { route = ScreenRoute.ADD_XTREAM }) {
+                                    TextButton(onClick = { showAddMenu = true }) {
                                         Icon(Icons.Default.Add, null, tint = Color.White)
                                         Spacer(Modifier.width(6.dp))
                                         Text("Çalma listesi ekle", color = Color.White, style = MaterialTheme.typography.titleMedium)
@@ -824,8 +832,8 @@ fun TvPlayerScreen() {
                                         }
                                     }
                                 }
-                                OutlinedButton(onClick = { route = ScreenRoute.ADD_XTREAM }) {
-                                    Text("+ Xtream kodu giriş", color = Color.White)
+                                OutlinedButton(onClick = { showAddMenu = true }) {
+                                    Text("+ Çalma listesi ekle", color = Color.White)
                                 }
                             }
                         }
@@ -944,7 +952,6 @@ fun TvPlayerScreen() {
                     ScreenRoute.CATALOG -> {
                         val activeSerie = selectedSeries
                         if (activeTab == CatalogTab.SERIES && activeSerie != null) {
-                            // DİZİ DETAY + SEZON/BÖLÜM EKRANI
                             val meta = selectedSeriesMeta
                             val favKey = "series_${activeSerie.seriesId}"
                             val ratingStars = ((meta?.rating5Based ?: activeSerie.rating5Based ?: 0f).coerceIn(0f, 5f)).toInt()
