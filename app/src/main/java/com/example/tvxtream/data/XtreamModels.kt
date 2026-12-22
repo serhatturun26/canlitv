@@ -36,7 +36,22 @@ data class SeriesItem(
     @SerializedName("name") val name: String,
     @SerializedName("cover") val cover: String? = null,
     @SerializedName("rating") val rating: String? = null,
+    @SerializedName("rating_5based") val rating5Based: Float? = null,
+    @SerializedName("plot") val plot: String? = null,
+    @SerializedName("cast") val cast: String? = null,
+    @SerializedName("director") val director: String? = null,
+    @SerializedName("genre") val genre: String? = null,
     @SerializedName("category_id") val categoryId: String? = null
+)
+
+data class SeriesInfoMeta(
+    @SerializedName("name") val name: String? = null,
+    @SerializedName("cover") val cover: String? = null,
+    @SerializedName("plot") val plot: String? = null,
+    @SerializedName("cast") val cast: String? = null,
+    @SerializedName("director") val director: String? = null,
+    @SerializedName("genre") val genre: String? = null,
+    @SerializedName("rating_5based") val rating5Based: Float? = null
 )
 
 data class SeriesEpisode(
@@ -47,6 +62,7 @@ data class SeriesEpisode(
 )
 
 data class SeriesInfoResponse(
+    @SerializedName("info") val info: SeriesInfoMeta? = null,
     @SerializedName("episodes") val episodes: Map<String, List<SeriesEpisode>> = emptyMap()
 )
 
