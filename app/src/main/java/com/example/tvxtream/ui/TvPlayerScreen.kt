@@ -605,7 +605,7 @@ fun TvPlayerScreen() {
                         Column(
                             modifier = Modifier
                                 .fillMaxHeight()
-                                .width(320.dp)
+                                .width(340.dp)
                                 .background(Color(0xD91E1E1E))
                         ) {
                             Row(
@@ -621,24 +621,40 @@ fun TvPlayerScreen() {
                                 items(liveStreams.size) { idx ->
                                     val ch = liveStreams[idx]
                                     val selected = idx == currentLiveIndex
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .background(if (selected) ActiveBlue else Color.Transparent)
-                                            .clickable { playLive(ch, idx) }
-                                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        LogoBox(ch.streamIcon, ch.name, size = 44.dp)
-                                        Spacer(Modifier.width(10.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(ch.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            val epg = epgByStreamId[ch.streamId]
-                                            if (!epg.isNullOrBlank()) {
-                                                Text(epg, color = Color(0xFFE5E7EB), style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .background(if (selected) ActiveBlue else Color.Transparent)
+                                                .clickable { playLive(ch, idx) }
+                                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Surface(
+                                                shape = RoundedCornerShape(3.dp),
+                                                color = Color(0xFF2B2B2B),
+                                                modifier = Modifier.width(64.dp).height(40.dp)
+                                            ) {
+                                                LogoBox(ch.streamIcon, ch.name, size = 40.dp, fillWidth = true)
                                             }
+                                            Spacer(Modifier.width(10.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(ch.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                val epg = epgByStreamId[ch.streamId]
+                                                if (!epg.isNullOrBlank()) {
+                                                    Text(epg, color = Color(0xFFE5E7EB), style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                                                }
+                                            }
+                                            Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = Color(0xFFCBD5E1))
                                         }
-                                        Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = Color(0xFFCBD5E1))
+                                        if (selected) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(2.dp)
+                                                    .background(Color(0xFF60A5FA))
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -959,7 +975,6 @@ fun TvPlayerScreen() {
 
                     ScreenRoute.CATALOG -> {
                         val activeSerie = selectedSeries
-                        // YATAY MODDA BÖLÜNMÜŞ DİZİ + BÖLÜMLER EKRANI
                         if (isLandscape && activeTab == CatalogTab.SERIES && activeSerie != null) {
                             val filteredSeries = seriesList.filter {
                                 searchQuery.isBlank() || it.name.contains(searchQuery, ignoreCase = true)
@@ -985,7 +1000,6 @@ fun TvPlayerScreen() {
                                 }
 
                                 Row(modifier = Modifier.fillMaxSize()) {
-                                    // Sol Panel: Dizi Listesi
                                     Column(
                                         modifier = Modifier
                                             .weight(0.46f)
@@ -1042,7 +1056,6 @@ fun TvPlayerScreen() {
                                         }
                                     }
 
-                                    // Sağ Panel: Bölümler
                                     Column(
                                         modifier = Modifier
                                             .weight(0.54f)
@@ -1110,7 +1123,6 @@ fun TvPlayerScreen() {
                             return@Box
                         }
 
-                        // DİKEY MODDA DİZİ DETAY + SEZON/BÖLÜM EKRANI
                         if (activeTab == CatalogTab.SERIES && activeSerie != null) {
                             val meta = selectedSeriesMeta
                             val favKey = "series_${activeSerie.seriesId}"
