@@ -58,6 +58,8 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -484,11 +486,14 @@ private fun applyPlayerWindowFlags(activity: Activity?, enabled: Boolean) {
         val window = act.window
         if (enabled) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED)
         }
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         if (enabled) {
+            controller.hide(WindowInsetsCompat.Type.ime())
             controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             controller.hide(WindowInsetsCompat.Type.systemBars())
         } else {
@@ -726,6 +731,8 @@ fun TvPlayerScreen() {
     val activity = context as? Activity
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
 
     val scope = rememberCoroutineScope()
     val storage = remember { ProfileStorage(context) }
@@ -803,6 +810,7 @@ fun TvPlayerScreen() {
     var subtitleTrackOptions by remember { mutableStateOf<List<MediaTrackOption>>(emptyList()) }
     var lastInteractionMs by remember { mutableStateOf(0L) }
     val playPauseFocus = remember { FocusRequester() }
+    val playerOverlayFocus = remember { FocusRequester() }
     val drawerBackFocus = remember { FocusRequester() }
     val landscapeLeftFocus = remember { FocusRequester() }
 
@@ -852,6 +860,17 @@ fun TvPlayerScreen() {
     val flatSeriesEpisodes by remember {
         derivedStateOf {
             seriesSeasons.value.flatMap { (seasonKey, eps) -> eps.map { seasonKey to it } }
+        }
+    }
+
+    fun hideImeNow() {
+        searchOpen = false
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+        activity?.currentFocus?.clearFocus()
+        runCatching {
+            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+            imm?.hideSoftInputFromWindow(activity?.window?.decorView?.windowToken, 0)
         }
     }
 
@@ -908,16 +927,14 @@ fun TvPlayerScreen() {
     }
 
     LaunchedEffect(playerVisible, showControlsOverlay, showDrawerInPlayer, showTrackDialog) {
-        if (playerVisible && !showDrawerInPlayer && !showTrackDialog) {
-            delay(100)
-            runCatching { playPauseFocus.requestFocus() }
-        }
-    }
-
-    LaunchedEffect(playerVisible, showDrawerInPlayer) {
-        if (playerVisible && showDrawerInPlayer) {
-            delay(100)
-            runCatching { drawerBackFocus.requestFocus() }
+        if (!playerVisible) return@LaunchedEffect
+        hideImeNow()
+        delay(80)
+        when {
+            showTrackDialog -> Unit
+            showDrawerInPlayer -> runCatching { drawerBackFocus.requestFocus() }
+            showControlsOverlay -> runCatching { playPauseFocus.requestFocus() }
+            else -> runCatching { playerOverlayFocus.requestFocus() }
         }
     }
 
@@ -988,6 +1005,7 @@ fun TvPlayerScreen() {
 
     DisposableEffect(playerVisible) {
         if (playerVisible) {
+            hideImeNow()
             runCatching { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE }
             applyPlayerWindowFlags(activity, true)
         } else {
@@ -1098,6 +1116,7 @@ fun TvPlayerScreen() {
 
     fun playLive(item: LiveStreamItem, index: Int? = null) {
         val prof = activeProfile ?: return
+        hideImeNow()
         val useTs = importOptions.streamFormat.equals("TS", ignoreCase = true)
         val ext1 = if (useTs) "ts" else "m3u8"
         val ext2 = if (useTs) "m3u8" else "ts"
@@ -1138,6 +1157,7 @@ fun TvPlayerScreen() {
 
     fun playVod(item: VodStreamItem, index: Int? = null) {
         val prof = activeProfile ?: return
+        hideImeNow()
         val ext = item.containerExtension?.ifBlank { "mp4" } ?: "mp4"
         val url = "${prof.host}/movie/${prof.username}/${prof.password}/${item.streamId}.$ext"
         playerErrorText = null
@@ -1193,6 +1213,7 @@ fun TvPlayerScreen() {
 
     fun playEpisode(serieName: String, season: String, ep: SeriesEpisode, flatIndex: Int? = null) {
         val prof = activeProfile ?: return
+        hideImeNow()
         val ext = ep.containerExtension?.ifBlank { "mp4" } ?: "mp4"
         val epTitle = ep.title.ifBlank { "Bölüm ${ep.episodeNum}" }
         val url = "${prof.host}/series/${prof.username}/${prof.password}/${ep.id}.$ext"
@@ -1226,6 +1247,7 @@ fun TvPlayerScreen() {
     }
 
     fun stepPlayerMedia(delta: Int) {
+        hideImeNow()
         when (playerMode) {
             PlayerMediaMode.LIVE -> {
                 if (liveStreams.isEmpty()) return
@@ -1326,7 +1348,7 @@ fun TvPlayerScreen() {
                                 }
                             },
                             title = {
-                                if (searchOpen && route == ScreenRoute.CATALOG) {
+                                if (searchOpen && route == ScreenRoute.CATALOG && !playerVisible) {
                                     OutlinedTextField(
                                         value = searchQuery,
                                         onValueChange = { searchQuery = it },
@@ -1952,6 +1974,12 @@ fun TvPlayerScreen() {
                             if (ev.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
                                 lastInteractionMs = System.currentTimeMillis()
                                 when (ev.nativeKeyEvent.keyCode) {
+                                    KeyEvent.KEYCODE_SEARCH,
+                                    KeyEvent.KEYCODE_ASSIST,
+                                    KeyEvent.KEYCODE_VOICE_ASSIST -> {
+                                        hideImeNow()
+                                        true
+                                    }
                                     KeyEvent.KEYCODE_CHANNEL_UP,
                                     KeyEvent.KEYCODE_MEDIA_NEXT -> {
                                         showControlsOverlay = true
@@ -2014,6 +2042,7 @@ fun TvPlayerScreen() {
                                 useController = false
                                 keepScreenOn = true
                                 isFocusable = false
+                                isFocusableInTouchMode = false
                                 descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                                 resizeMode = if (fillScreenZoom) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
                                 layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -2022,6 +2051,7 @@ fun TvPlayerScreen() {
                         update = { view ->
                             view.keepScreenOn = true
                             view.isFocusable = false
+                            view.isFocusableInTouchMode = false
                             view.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                             view.resizeMode = if (fillScreenZoom) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
                         }
@@ -2031,8 +2061,10 @@ fun TvPlayerScreen() {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
+                                .focusRequester(playerOverlayFocus)
                                 .focusable()
                                 .clickable {
+                                    hideImeNow()
                                     lastInteractionMs = System.currentTimeMillis()
                                     showControlsOverlay = true
                                 }
