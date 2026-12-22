@@ -38,3 +38,24 @@ data class SeriesItem(
     @SerializedName("rating") val rating: String? = null,
     @SerializedName("category_id") val categoryId: String? = null
 )
+
+data class SeriesEpisode(
+    @SerializedName("id") val id: String,
+    @SerializedName("episode_num") val episodeNum: Int = 0,
+    @SerializedName("title") val title: String = "",
+    @SerializedName("container_extension") val containerExtension: String? = "mp4"
+)
+
+data class SeriesInfoResponse(
+    @SerializedName("episodes") val episodes: Map<String, List<SeriesEpisode>> = emptyMap()
+)
+
+data class EpgListing(
+    @SerializedName("title") val title: String? = null,
+    @SerializedName("start") val start: String? = null,
+    @SerializedName("end") val end: String? = null
+)
+
+data class ShortEpgResponse(
+    @SerializedName("epg_listings") val listings: List<EpgListing> = emptyList()
+)
