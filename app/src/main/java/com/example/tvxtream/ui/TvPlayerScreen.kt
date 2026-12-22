@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -475,6 +476,10 @@ fun TvPlayerScreen() {
     var durationMs by remember { mutableStateOf(0L) }
     var volumePercent by remember { mutableStateOf<Int?>(null) }
 
+    val drawerLiveListState = rememberLazyListState()
+    val drawerSeriesListState = rememberLazyListState()
+    val drawerVodListState = rememberLazyListState()
+
     val exoPlayer = remember {
         val trackSelector = DefaultTrackSelector(context).apply {
             setParameters(
@@ -527,6 +532,27 @@ fun TvPlayerScreen() {
         if (volumePercent != null) {
             delay(1400)
             volumePercent = null
+        }
+    }
+
+    LaunchedEffect(showDrawerInPlayer, playerMode, currentLiveIndex, currentEpisodeFlatIndex, currentVodIndex) {
+        if (!showDrawerInPlayer) return@LaunchedEffect
+        when (playerMode) {
+            PlayerMediaMode.LIVE -> {
+                if (currentLiveIndex in liveStreams.indices) {
+                    drawerLiveListState.scrollToItem(currentLiveIndex)
+                }
+            }
+            PlayerMediaMode.SERIES -> {
+                if (currentEpisodeFlatIndex in flatSeriesEpisodes.indices) {
+                    drawerSeriesListState.scrollToItem(currentEpisodeFlatIndex)
+                }
+            }
+            PlayerMediaMode.VOD -> {
+                if (currentVodIndex in vodStreams.indices) {
+                    drawerVodListState.scrollToItem(currentVodIndex)
+                }
+            }
         }
     }
 
@@ -658,7 +684,8 @@ fun TvPlayerScreen() {
 
         playerErrorText = null
         playerMode = PlayerMediaMode.LIVE
-        currentLiveIndex = index ?: liveStreams.indexOfFirst { it.streamId == item.streamId }
+        val resolvedIndex = index ?: liveStreams.indexOfFirst { it.streamId == item.streamId }
+        currentLiveIndex = resolvedIndex
         nowPlayingTitle = item.name
         nowPlayingSubtitle = epgByStreamId[item.streamId] ?: ""
         nowPlayingFavKey = "live_${item.streamId}"
@@ -667,6 +694,10 @@ fun TvPlayerScreen() {
         playerVisible = true
         showDrawerInPlayer = false
         showControlsOverlay = true
+
+        if (resolvedIndex in liveStreams.indices) {
+            scope.launch { drawerLiveListState.scrollToItem(resolvedIndex) }
+        }
 
         history = storage.pushHistory(
             WatchHistoryItem(
@@ -689,7 +720,8 @@ fun TvPlayerScreen() {
         playerErrorText = null
         playerMode = PlayerMediaMode.VOD
         selectedVod = item
-        currentVodIndex = index ?: vodStreams.indexOfFirst { it.streamId == item.streamId }
+        val resolvedIndex = index ?: vodStreams.indexOfFirst { it.streamId == item.streamId }
+        currentVodIndex = resolvedIndex
         nowPlayingTitle = selectedVodMeta?.name ?: item.name
         nowPlayingSubtitle = (selectedVodMeta?.rating ?: item.rating)?.takeIf { it.isNotBlank() } ?: ""
         nowPlayingFavKey = "vod_${item.streamId}"
@@ -698,6 +730,11 @@ fun TvPlayerScreen() {
         playerVisible = true
         showDrawerInPlayer = false
         showControlsOverlay = true
+
+        if (resolvedIndex in vodStreams.indices) {
+            scope.launch { drawerVodListState.scrollToItem(resolvedIndex) }
+        }
+
         history = storage.pushHistory(
             WatchHistoryItem(
                 id = "vod_${item.streamId}",
@@ -738,7 +775,8 @@ fun TvPlayerScreen() {
         playerErrorText = null
         playerMode = PlayerMediaMode.SERIES
         playingEpisodeId = ep.id
-        currentEpisodeFlatIndex = flatIndex ?: flatSeriesEpisodes.indexOfFirst { it.second.id == ep.id }
+        val resolvedIndex = flatIndex ?: flatSeriesEpisodes.indexOfFirst { it.second.id == ep.id }
+        currentEpisodeFlatIndex = resolvedIndex
         nowPlayingTitle = "$serieName | S${season.padStart(2, '0')}E${ep.episodeNum.toString().padStart(2, '0')}"
         nowPlayingSubtitle = epTitle
         nowPlayingFavKey = null
@@ -747,6 +785,11 @@ fun TvPlayerScreen() {
         playerVisible = true
         showDrawerInPlayer = false
         showControlsOverlay = true
+
+        if (resolvedIndex in flatSeriesEpisodes.indices) {
+            scope.launch { drawerSeriesListState.scrollToItem(resolvedIndex) }
+        }
+
         history = storage.pushHistory(
             WatchHistoryItem(
                 id = "ep_${ep.id}",
@@ -1049,9 +1092,9 @@ fun TvPlayerScreen() {
                                 }
                                 Text(drawerTitle, color = Color.White, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
                             }
-                            LazyColumn(modifier = Modifier.weight(1f)) {
-                                when (playerMode) {
-                                    PlayerMediaMode.LIVE -> {
+                            when (playerMode) {
+                                PlayerMediaMode.LIVE -> {
+                                    LazyColumn(state = drawerLiveListState, modifier = Modifier.weight(1f)) {
                                         items(liveStreams.size) { idx ->
                                             val ch = liveStreams[idx]
                                             val selected = idx == currentLiveIndex
@@ -1087,9 +1130,11 @@ fun TvPlayerScreen() {
                                             }
                                         }
                                     }
+                                }
 
-                                    PlayerMediaMode.SERIES -> {
-                                        val serieName = selectedSeries?.name ?: "Dizi"
+                                PlayerMediaMode.SERIES -> {
+                                    val serieName = selectedSeries?.name ?: "Dizi"
+                                    LazyColumn(state = drawerSeriesListState, modifier = Modifier.weight(1f)) {
                                         items(flatSeriesEpisodes.size) { idx ->
                                             val (seasonKey, ep) = flatSeriesEpisodes[idx]
                                             val selected = idx == currentEpisodeFlatIndex
@@ -1124,8 +1169,10 @@ fun TvPlayerScreen() {
                                             }
                                         }
                                     }
+                                }
 
-                                    PlayerMediaMode.VOD -> {
+                                PlayerMediaMode.VOD -> {
+                                    LazyColumn(state = drawerVodListState, modifier = Modifier.weight(1f)) {
                                         items(vodStreams.size) { idx ->
                                             val v = vodStreams[idx]
                                             val selected = idx == currentVodIndex
