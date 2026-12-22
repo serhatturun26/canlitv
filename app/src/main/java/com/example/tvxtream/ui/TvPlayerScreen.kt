@@ -157,12 +157,12 @@ fun TvPlayerScreen() {
     var statusText by remember { mutableStateOf("") }
     var liveCategories by remember { mutableStateOf<List<XtreamCategory>>(emptyList()) }
     var liveStreams by remember { mutableStateOf<List<LiveStreamItem>>(emptyList()) }
-    var epgByStreamId by remember { mutableStateOf>(emptyMap()) }
+    val epgByStreamId = remember { mutableStateMapOf<Int, String>() }
 
     var seriesCategories by remember { mutableStateOf<List<XtreamCategory>>(emptyList()) }
     var seriesList by remember { mutableStateOf<List<SeriesItem>>(emptyList()) }
     var selectedSeries by remember { mutableStateOf<SeriesItem?>(null) }
-    var seriesSeasons by remember { mutableStateOf<List<Pair<String, List<SeriesEpisode>>>>(emptyList()) }
+    val seriesSeasons = remember { mutableStateOf<List<Pair<String, List<SeriesEpisode>>>>(emptyList()) }
     var selectedSeason by remember { mutableStateOf<String?>(null) }
     var loadingEpisodes by remember { mutableStateOf(false) }
 
@@ -264,9 +264,7 @@ fun TvPlayerScreen() {
                     .getShortEpg(profile.username, profile.password, streamId = streamId, limit = 1)
                 val title = decodeEpgTitle(res.listings.firstOrNull()?.title)
                 if (!title.isNullOrBlank()) {
-                    val updated = epgByStreamId.toMutableMap()
-                    updated[streamId] = title
-                    epgByStreamId = updated
+                    epgByStreamId[streamId] = title
                 }
             }
         }
@@ -283,6 +281,7 @@ fun TvPlayerScreen() {
             vodCategories = emptyList()
             vodStreams = emptyList()
             selectedSeries = null
+            seriesSeasons.value = emptyList()
             expandedCategoryId = null
 
             runCatching {
@@ -371,17 +370,17 @@ fun TvPlayerScreen() {
     fun openSeries(serie: SeriesItem) {
         val prof = activeProfile ?: return
         selectedSeries = serie
-        seriesSeasons = emptyList()
+        seriesSeasons.value = emptyList()
         selectedSeason = null
         loadingEpisodes = true
         scope.launch {
             runCatching {
                 val info = XtreamApi.create(prof.host)
-                    .getSeriesInfo(prof.username, profile.password, seriesId = serie.seriesId)
+                    .getSeriesInfo(prof.username, prof.password, seriesId = serie.seriesId)
                 val sorted = info.episodes.entries
                     .sortedBy { it.key.toIntOrNull() ?: Int.MAX_VALUE }
                     .map { it.key to it.value }
-                seriesSeasons = sorted
+                seriesSeasons.value = sorted
                 selectedSeason = sorted.firstOrNull()?.first
             }
             loadingEpisodes = false
@@ -1042,7 +1041,7 @@ fun TvPlayerScreen() {
                                                 Text(activeSerie.name, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             }
                                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                items(items = seriesSeasons, key = { it.first }) { (sKey, _) ->
+                                                items(items = seriesSeasons.value, key = { it.first }) { (sKey, _) ->
                                                     FilterChip(
                                                         selected = selectedSeason == sKey,
                                                         onClick = { selectedSeason = sKey },
@@ -1050,7 +1049,7 @@ fun TvPlayerScreen() {
                                                     )
                                                 }
                                             }
-                                            val episodes = seriesSeasons.firstOrNull { it.first == selectedSeason }?.second.orEmpty()
+                                            val episodes = seriesSeasons.value.firstOrNull { it.first == selectedSeason }?.second.orEmpty()
                                             LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                                 items(episodes, key = { it.id }) { ep ->
                                                     Surface(
