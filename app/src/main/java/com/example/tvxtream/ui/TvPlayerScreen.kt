@@ -162,8 +162,10 @@ fun TvPlayerScreen() {
     var seriesCategories by remember { mutableStateOf<List<XtreamCategory>>(emptyList()) }
     var seriesList by remember { mutableStateOf<List<SeriesItem>>(emptyList()) }
     var selectedSeries by remember { mutableStateOf<SeriesItem?>(null) }
+    var selectedSeriesMeta by remember { mutableStateOf<SeriesInfoMeta?>(null) }
     val seriesSeasons = remember { mutableStateOf<List<Pair<String, List<SeriesEpisode>>>>(emptyList()) }
-    var selectedSeason by remember { mutableStateOf<String?>(null) }
+    var expandedSeasonKey by remember { mutableStateOf<String?>(null) }
+    var plotExpanded by remember { mutableStateOf(false) }
     var loadingEpisodes by remember { mutableStateOf(false) }
 
     var vodCategories by remember { mutableStateOf<List<XtreamCategory>>(emptyList()) }
@@ -281,6 +283,7 @@ fun TvPlayerScreen() {
             vodCategories = emptyList()
             vodStreams = emptyList()
             selectedSeries = null
+            selectedSeriesMeta = null
             seriesSeasons.value = emptyList()
             expandedCategoryId = null
 
@@ -370,18 +373,20 @@ fun TvPlayerScreen() {
     fun openSeries(serie: SeriesItem) {
         val prof = activeProfile ?: return
         selectedSeries = serie
+        selectedSeriesMeta = null
         seriesSeasons.value = emptyList()
-        selectedSeason = null
+        expandedSeasonKey = null
+        plotExpanded = false
         loadingEpisodes = true
         scope.launch {
             runCatching {
                 val info = XtreamApi.create(prof.host)
                     .getSeriesInfo(prof.username, prof.password, seriesId = serie.seriesId)
+                selectedSeriesMeta = info.info
                 val sorted = info.episodes.entries
                     .sortedBy { it.key.toIntOrNull() ?: Int.MAX_VALUE }
                     .map { it.key to it.value }
                 seriesSeasons.value = sorted
-                selectedSeason = sorted.firstOrNull()?.first
             }
             loadingEpisodes = false
         }
@@ -426,11 +431,16 @@ fun TvPlayerScreen() {
         }
     }
 
-    BackHandler(enabled = !playerVisible && route == ScreenRoute.CATALOG && selectedSeries != null) {
-        selectedSeries = null
+    BackHandler(enabled = !playerVisible && route == ScreenRoute.CATALOG && expandedSeasonKey != null) {
+        expandedSeasonKey = null
     }
 
-    BackHandler(enabled = !playerVisible && route == ScreenRoute.CATALOG && expandedCategoryId != null) {
+    BackHandler(enabled = !playerVisible && route == ScreenRoute.CATALOG && expandedSeasonKey == null && selectedSeries != null) {
+        selectedSeries = null
+        selectedSeriesMeta = null
+    }
+
+    BackHandler(enabled = !playerVisible && route == ScreenRoute.CATALOG && selectedSeries == null && expandedCategoryId != null) {
         expandedCategoryId = null
     }
 
@@ -632,52 +642,126 @@ fun TvPlayerScreen() {
             return@MaterialTheme
         }
 
+        val hideTopBarForSeriesDetail = route == ScreenRoute.CATALOG && activeTab == CatalogTab.SERIES && selectedSeries != null
+
         Scaffold(
             containerColor = ScreenBg,
             topBar = {
-                TopAppBar(
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = TopBlue),
-                    navigationIcon = {
-                        if (route == ScreenRoute.ADD_XTREAM || route == ScreenRoute.ADD_URL) {
-                            IconButton(onClick = { route = ScreenRoute.PLAYLISTS }) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White)
+                if (!hideTopBarForSeriesDetail) {
+                    TopAppBar(
+                        colors = TopAppBarDefaults.topAppBarColors(containerColor = TopBlue),
+                        navigationIcon = {
+                            if (route == ScreenRoute.ADD_XTREAM || route == ScreenRoute.ADD_URL) {
+                                IconButton(onClick = { route = ScreenRoute.PLAYLISTS }) {
+                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White)
+                                }
+                            } else {
+                                IconButton(onClick = { showDrawer = !showDrawer }) {
+                                    Icon(Icons.Default.Menu, null, tint = Color.White)
+                                }
                             }
-                        } else {
-                            IconButton(onClick = { showDrawer = !showDrawer }) {
-                                Icon(Icons.Default.Menu, null, tint = Color.White)
+                        },
+                        title = {
+                            if (searchOpen && route == ScreenRoute.CATALOG) {
+                                OutlinedTextField(
+                                    value = searchQuery,
+                                    onValueChange = { searchQuery = it },
+                                    singleLine = true,
+                                    placeholder = { Text("Ara...", color = Color(0xFFE0E7FF)) },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            } else {
+                                val title = when (route) {
+                                    ScreenRoute.PLAYLISTS -> "Çalma Listeleri"
+                                    ScreenRoute.ADD_XTREAM -> "Xtream kodu giriş"
+                                    ScreenRoute.ADD_URL -> "URL Ekle"
+                                    ScreenRoute.CATALOG -> activeProfile?.title ?: "Çalma Listeleri"
+                                }
+                                Text(title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                        }
-                    },
-                    title = {
-                        if (searchOpen && route == ScreenRoute.CATALOG) {
-                            OutlinedTextField(
-                                value = searchQuery,
-                                onValueChange = { searchQuery = it },
-                                singleLine = true,
-                                placeholder = { Text("Ara...", color = Color(0xFFE0E7FF)) },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        } else {
-                            val title = when (route) {
-                                ScreenRoute.PLAYLISTS -> "Çalma Listeleri"
-                                ScreenRoute.ADD_XTREAM -> "Xtream kodu giriş"
-                                ScreenRoute.ADD_URL -> "URL Ekle"
-                                ScreenRoute.CATALOG -> activeProfile?.title ?: "Çalma Listeleri"
-                            }
-                            Text(title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    },
-                    actions = {
-                        when (route) {
-                            ScreenRoute.PLAYLISTS -> {
-                                Box {
+                        },
+                        actions = {
+                            when (route) {
+                                ScreenRoute.PLAYLISTS -> {
+                                    Box {
+                                        IconButton(onClick = { showAddMenu = true }) {
+                                            Icon(Icons.Default.MoreVert, null, tint = Color.White)
+                                        }
+                                        DropdownMenu(expanded = showAddMenu, onDismissRequest = { showAddMenu = false }) {
+                                            DropdownMenuItem(
+                                                text = { Text("URL Ekle") },
+                                                onClick = { showAddMenu = false; route = ScreenRoute.ADD_URL }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Xtream kodu giriş") },
+                                                onClick = { showAddMenu = false; route = ScreenRoute.ADD_XTREAM }
+                                            )
+                                        }
+                                    }
+                                }
+                                ScreenRoute.ADD_XTREAM -> {
+                                    IconButton(onClick = {
+                                        val cleanHost = normalizeHostInput(formHost)
+                                        val u = formUser.trim()
+                                        val p = formPass.trim()
+                                        if (cleanHost.isNotBlank() && u.isNotBlank() && p.isNotBlank()) {
+                                            val prof = XtreamProfile(
+                                                id = UUID.randomUUID().toString(),
+                                                title = formTitle.ifBlank { u },
+                                                host = cleanHost,
+                                                username = u,
+                                                password = p
+                                            )
+                                            val updated = profiles + prof
+                                            profiles = updated
+                                            activeId = prof.id
+                                            storage.saveProfiles(updated)
+                                            storage.saveActiveProfileId(prof.id)
+                                            storage.saveImportOptions(importOptions)
+                                            route = ScreenRoute.CATALOG
+                                            loadCatalog(prof, importOptions)
+                                        }
+                                    }) {
+                                        Icon(Icons.Default.Check, null, tint = Color.White)
+                                    }
+                                }
+                                ScreenRoute.ADD_URL -> {
+                                    IconButton(onClick = {
+                                        val raw = formM3uUrl.trim()
+                                        if (raw.isNotBlank()) {
+                                            val prof = XtreamProfile(
+                                                id = UUID.randomUUID().toString(),
+                                                title = formTitle.ifBlank { "M3U Liste" },
+                                                host = normalizeHostInput(raw),
+                                                username = "",
+                                                password = ""
+                                            )
+                                            val updated = profiles + prof
+                                            profiles = updated
+                                            activeId = prof.id
+                                            storage.saveProfiles(updated)
+                                            storage.saveActiveProfileId(prof.id)
+                                            route = ScreenRoute.CATALOG
+                                            statusText = "M3U URL kaydedildi"
+                                        }
+                                    }) {
+                                        Icon(Icons.Default.Check, null, tint = Color.White)
+                                    }
+                                }
+                                ScreenRoute.CATALOG -> {
+                                    IconButton(onClick = { searchOpen = !searchOpen; if (!searchOpen) searchQuery = "" }) {
+                                        Icon(Icons.Default.Search, null, tint = Color.White)
+                                    }
+                                    IconButton(onClick = { activeProfile?.let { loadCatalog(it) } }) {
+                                        Icon(Icons.Default.Refresh, null, tint = Color.White)
+                                    }
                                     IconButton(onClick = { showAddMenu = true }) {
                                         Icon(Icons.Default.MoreVert, null, tint = Color.White)
                                     }
                                     DropdownMenu(expanded = showAddMenu, onDismissRequest = { showAddMenu = false }) {
                                         DropdownMenuItem(
-                                            text = { Text("URL Ekle") },
-                                            onClick = { showAddMenu = false; route = ScreenRoute.ADD_URL }
+                                            text = { Text("Çalma Listeleri") },
+                                            onClick = { showAddMenu = false; route = ScreenRoute.PLAYLISTS }
                                         )
                                         DropdownMenuItem(
                                             text = { Text("Xtream kodu giriş") },
@@ -686,79 +770,9 @@ fun TvPlayerScreen() {
                                     }
                                 }
                             }
-                            ScreenRoute.ADD_XTREAM -> {
-                                IconButton(onClick = {
-                                    val cleanHost = normalizeHostInput(formHost)
-                                    val u = formUser.trim()
-                                    val p = formPass.trim()
-                                    if (cleanHost.isNotBlank() && u.isNotBlank() && p.isNotBlank()) {
-                                        val prof = XtreamProfile(
-                                            id = UUID.randomUUID().toString(),
-                                            title = formTitle.ifBlank { u },
-                                            host = cleanHost,
-                                            username = u,
-                                            password = p
-                                        )
-                                        val updated = profiles + prof
-                                        profiles = updated
-                                        activeId = prof.id
-                                        storage.saveProfiles(updated)
-                                        storage.saveActiveProfileId(prof.id)
-                                        storage.saveImportOptions(importOptions)
-                                        route = ScreenRoute.CATALOG
-                                        loadCatalog(prof, importOptions)
-                                    }
-                                }) {
-                                    Icon(Icons.Default.Check, null, tint = Color.White)
-                                }
-                            }
-                            ScreenRoute.ADD_URL -> {
-                                IconButton(onClick = {
-                                    val raw = formM3uUrl.trim()
-                                    if (raw.isNotBlank()) {
-                                        val prof = XtreamProfile(
-                                            id = UUID.randomUUID().toString(),
-                                            title = formTitle.ifBlank { "M3U Liste" },
-                                            host = normalizeHostInput(raw),
-                                            username = "",
-                                            password = ""
-                                        )
-                                        val updated = profiles + prof
-                                        profiles = updated
-                                        activeId = prof.id
-                                        storage.saveProfiles(updated)
-                                        storage.saveActiveProfileId(prof.id)
-                                        route = ScreenRoute.CATALOG
-                                        statusText = "M3U URL kaydedildi"
-                                    }
-                                }) {
-                                    Icon(Icons.Default.Check, null, tint = Color.White)
-                                }
-                            }
-                            ScreenRoute.CATALOG -> {
-                                IconButton(onClick = { searchOpen = !searchOpen; if (!searchOpen) searchQuery = "" }) {
-                                    Icon(Icons.Default.Search, null, tint = Color.White)
-                                }
-                                IconButton(onClick = { activeProfile?.let { loadCatalog(it) } }) {
-                                    Icon(Icons.Default.Refresh, null, tint = Color.White)
-                                }
-                                IconButton(onClick = { showAddMenu = true }) {
-                                    Icon(Icons.Default.MoreVert, null, tint = Color.White)
-                                }
-                                DropdownMenu(expanded = showAddMenu, onDismissRequest = { showAddMenu = false }) {
-                                    DropdownMenuItem(
-                                        text = { Text("Çalma Listeleri") },
-                                        onClick = { showAddMenu = false; route = ScreenRoute.PLAYLISTS }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Xtream kodu giriş") },
-                                        onClick = { showAddMenu = false; route = ScreenRoute.ADD_XTREAM }
-                                    )
-                                }
-                            }
                         }
-                    }
-                )
+                    )
+                }
             }
         ) { innerPadding ->
             Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
@@ -928,6 +942,198 @@ fun TvPlayerScreen() {
                     }
 
                     ScreenRoute.CATALOG -> {
+                        val activeSerie = selectedSeries
+                        if (activeTab == CatalogTab.SERIES && activeSerie != null) {
+                            // DİZİ DETAY + SEZON/BÖLÜM EKRANI
+                            val meta = selectedSeriesMeta
+                            val favKey = "series_${activeSerie.seriesId}"
+                            val ratingStars = ((meta?.rating5Based ?: activeSerie.rating5Based ?: 0f).coerceIn(0f, 5f)).toInt()
+                            val plotText = meta?.plot ?: activeSerie.plot ?: ""
+                            val castText = meta?.cast ?: activeSerie.cast ?: ""
+                            val directorText = meta?.director ?: activeSerie.director ?: ""
+                            val genreText = meta?.genre ?: activeSerie.genre ?: ""
+
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize().background(Color(0xFF2B2B2B)),
+                                contentPadding = PaddingValues(bottom = 24.dp)
+                            ) {
+                                item {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        IconButton(onClick = {
+                                            expandedSeasonKey = null
+                                            selectedSeries = null
+                                            selectedSeriesMeta = null
+                                        }) {
+                                            Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White)
+                                        }
+                                        Spacer(Modifier.weight(1f))
+                                        IconButton(onClick = { favorites = storage.toggleFavorite(favKey) }) {
+                                            if (favorites.contains(favKey)) {
+                                                Icon(Icons.Default.Star, null, tint = AccentGold)
+                                            } else {
+                                                Text("☆", color = Color.White, style = MaterialTheme.typography.titleLarge)
+                                            }
+                                        }
+                                        IconButton(onClick = { openSeries(activeSerie) }) {
+                                            Icon(Icons.Default.Refresh, null, tint = Color.White)
+                                        }
+                                    }
+                                }
+
+                                item {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            meta?.name ?: activeSerie.name,
+                                            color = Color.White,
+                                            style = MaterialTheme.typography.headlineSmall,
+                                            fontWeight = FontWeight.Normal
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            repeat(5) { idx ->
+                                                Text(
+                                                    if (idx < ratingStars) "★" else "☆",
+                                                    color = Color(0xFF60A5FA),
+                                                    style = MaterialTheme.typography.titleMedium
+                                                )
+                                            }
+                                        }
+                                        if (plotText.isNotBlank()) {
+                                            Text(
+                                                plotText,
+                                                color = Color(0xFFD1D5DB),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                maxLines = if (plotExpanded) Int.MAX_VALUE else 5,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.clickable { plotExpanded = !plotExpanded }
+                                            )
+                                            if (!plotExpanded && plotText.length > 180) {
+                                                Text(
+                                                    "Detaylar...",
+                                                    color = Color(0xFF60A5FA),
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    modifier = Modifier.clickable { plotExpanded = true }
+                                                )
+                                            }
+                                        }
+                                        if (castText.isNotBlank()) {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Text("Başrolde", color = Color(0xFF9CA3AF), fontWeight = FontWeight.SemiBold)
+                                                Text(castText, color = Color(0xFFD1D5DB))
+                                            }
+                                        }
+                                        if (directorText.isNotBlank()) {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Text("Yönetmen", color = Color(0xFF9CA3AF), fontWeight = FontWeight.SemiBold)
+                                                Text(directorText, color = Color(0xFFD1D5DB))
+                                            }
+                                        }
+                                        if (genreText.isNotBlank()) {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Text("Tür", color = Color(0xFF9CA3AF), fontWeight = FontWeight.SemiBold)
+                                                Text(genreText, color = Color(0xFFD1D5DB))
+                                            }
+                                        }
+                                        Spacer(Modifier.height(4.dp))
+                                        Button(
+                                            onClick = {
+                                                val firstSeason = seriesSeasons.value.firstOrNull()
+                                                val firstEp = firstSeason?.second?.firstOrNull()
+                                                if (firstSeason != null && firstEp != null) {
+                                                    playEpisode(activeSerie.name, firstSeason.first, firstEp)
+                                                }
+                                            },
+                                            colors = ButtonDefaults.buttonColors(containerColor = TopBlue),
+                                            shape = RoundedCornerShape(4.dp),
+                                            modifier = Modifier.fillMaxWidth().height(50.dp)
+                                        ) {
+                                            Text("İZLEMEYE BAŞLA", color = Color.White, fontWeight = FontWeight.Medium)
+                                        }
+                                    }
+                                }
+
+                                if (loadingEpisodes) {
+                                    item {
+                                        Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                                            CircularProgressIndicator(color = Color(0xFF60A5FA))
+                                        }
+                                    }
+                                }
+
+                                val seasonFilterKey = expandedSeasonKey
+                                val seasonsToShow = if (seasonFilterKey != null) {
+                                    seriesSeasons.value.filter { it.first == seasonFilterKey }
+                                } else {
+                                    seriesSeasons.value
+                                }
+
+                                items(seasonsToShow, key = { it.first }) { (seasonKey, episodes) ->
+                                    Column(
+                                        modifier = Modifier.padding(top = 18.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text("Season $seasonKey", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                                            Text(
+                                                if (expandedSeasonKey == seasonKey) "Geri" else "Tümü",
+                                                color = AccentGold,
+                                                modifier = Modifier.clickable {
+                                                    expandedSeasonKey = if (expandedSeasonKey == seasonKey) null else seasonKey
+                                                }
+                                            )
+                                        }
+                                        LazyRow(
+                                            contentPadding = PaddingValues(horizontal = 16.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            items(episodes, key = { it.id }) { ep ->
+                                                val epLabel = ep.title.ifBlank { "${activeSerie.name} · S${seasonKey}E${ep.episodeNum}" }
+                                                Column(
+                                                    modifier = Modifier
+                                                        .width(156.dp)
+                                                        .clickable { playEpisode(activeSerie.name, seasonKey, ep) }
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .height(112.dp)
+                                                            .background(Color(0xFF474747)),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Text(
+                                                            activeSerie.name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "S",
+                                                            color = Color(0xFFB48A8A),
+                                                            style = MaterialTheme.typography.displayMedium
+                                                        )
+                                                    }
+                                                    Text(
+                                                        epLabel,
+                                                        color = Color(0xFFE5E7EB),
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.padding(top = 6.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            return@Box
+                        }
+
                         Column(modifier = Modifier.fillMaxSize()) {
                             Row(modifier = Modifier.fillMaxWidth().background(TopBlue)) {
                                 CatalogTab.entries.forEach { tab ->
@@ -939,6 +1145,7 @@ fun TvPlayerScreen() {
                                                 activeTab = tab
                                                 expandedCategoryId = null
                                                 selectedSeries = null
+                                                selectedSeriesMeta = null
                                             }
                                             .padding(top = 12.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally
@@ -959,7 +1166,7 @@ fun TvPlayerScreen() {
                                 }
                             }
 
-                            if (isLoading || loadingEpisodes) {
+                            if (isLoading) {
                                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                         CircularProgressIndicator(color = Color(0xFF60A5FA))
@@ -1031,82 +1238,43 @@ fun TvPlayerScreen() {
                                 }
 
                                 CatalogTab.SERIES -> {
-                                    val activeSerie = selectedSeries
-                                    if (activeSerie != null) {
-                                        Column(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                IconButton(onClick = { selectedSeries = null }) {
-                                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White)
-                                                }
-                                                Text(activeSerie.name, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            }
-                                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                items(items = seriesSeasons.value, key = { it.first }) { (sKey, _) ->
-                                                    FilterChip(
-                                                        selected = selectedSeason == sKey,
-                                                        onClick = { selectedSeason = sKey },
-                                                        label = { Text("Sezon $sKey") }
-                                                    )
-                                                }
-                                            }
-                                            val episodes = seriesSeasons.value.firstOrNull { it.first == selectedSeason }?.second.orEmpty()
-                                            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                items(episodes, key = { it.id }) { ep ->
-                                                    Surface(
-                                                        color = CardBg,
-                                                        shape = RoundedCornerShape(8.dp),
-                                                        modifier = Modifier.fillMaxWidth().clickable {
-                                                            playEpisode(activeSerie.name, selectedSeason ?: "1", ep)
-                                                        }
-                                                    ) {
-                                                        Text(
-                                                            "${ep.episodeNum}. ${ep.title.ifBlank { "Bölüm ${ep.episodeNum}" }}",
-                                                            color = Color.White,
-                                                            modifier = Modifier.padding(12.dp)
-                                                        )
-                                                    }
-                                                }
+                                    val filtered = seriesList.filter {
+                                        searchQuery.isBlank() || it.name.contains(searchQuery, ignoreCase = true)
+                                    }
+                                    val sections = seriesCategories.map { CategorySection(it.categoryId, it.categoryName) }
+                                    val expanded = expandedCategoryId
+                                    if (expanded != null) {
+                                        val itemsInCat = filtered.filter { it.categoryId == expanded }
+                                        ExpandedGridHeader(sections.firstOrNull { it.id == expanded }?.title ?: "Diziler") {
+                                            expandedCategoryId = null
+                                        }
+                                        LazyVerticalGrid(
+                                            columns = GridCells.Adaptive(minSize = 115.dp),
+                                            contentPadding = PaddingValues(10.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            items(itemsInCat, key = { it.seriesId }) { s ->
+                                                PosterShelfCard(s.name, s.cover) { openSeries(s) }
                                             }
                                         }
                                     } else {
-                                        val filtered = seriesList.filter {
-                                            searchQuery.isBlank() || it.name.contains(searchQuery, ignoreCase = true)
-                                        }
-                                        val sections = seriesCategories.map { CategorySection(it.categoryId, it.categoryName) }
-                                        val expanded = expandedCategoryId
-                                        if (expanded != null) {
-                                            val itemsInCat = filtered.filter { it.categoryId == expanded }
-                                            ExpandedGridHeader(sections.firstOrNull { it.id == expanded }?.title ?: "Diziler") {
-                                                expandedCategoryId = null
-                                            }
-                                            LazyVerticalGrid(
-                                                columns = GridCells.Adaptive(minSize = 115.dp),
-                                                contentPadding = PaddingValues(10.dp),
-                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                                            ) {
-                                                items(itemsInCat, key = { it.seriesId }) { s ->
-                                                    PosterShelfCard(s.name, s.cover) { openSeries(s) }
-                                                }
-                                            }
-                                        } else {
-                                            LazyColumn(
-                                                contentPadding = PaddingValues(vertical = 10.dp),
-                                                verticalArrangement = Arrangement.spacedBy(14.dp)
-                                            ) {
-                                                items(sections, key = { it.id }) { sec ->
-                                                    val rowItems = filtered.filter { it.categoryId == sec.id }
-                                                    if (rowItems.isNotEmpty()) {
-                                                        ShelfHeader(sec.title) { expandedCategoryId = sec.id }
-                                                        LazyRow(
-                                                            contentPadding = PaddingValues(horizontal = 10.dp),
-                                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                                        ) {
-                                                            items(rowItems.take(12), key = { it.seriesId }) { s ->
-                                                                PosterShelfCard(s.name, s.cover) { openSeries(s) }
-                                                            }
-                                                            item { ShowAllCard { expandedCategoryId = sec.id } }
+                                        LazyColumn(
+                                            contentPadding = PaddingValues(vertical = 10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                                        ) {
+                                            items(sections, key = { it.id }) { sec ->
+                                                val rowItems = filtered.filter { it.categoryId == sec.id }
+                                                if (rowItems.isNotEmpty()) {
+                                                    ShelfHeader(sec.title) { expandedCategoryId = sec.id }
+                                                    LazyRow(
+                                                        contentPadding = PaddingValues(horizontal = 10.dp),
+                                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                                    ) {
+                                                        items(rowItems.take(12), key = { it.seriesId }) { s ->
+                                                            PosterShelfCard(s.name, s.cover) { openSeries(s) }
                                                         }
+                                                        item { ShowAllCard { expandedCategoryId = sec.id } }
                                                     }
                                                 }
                                             }
