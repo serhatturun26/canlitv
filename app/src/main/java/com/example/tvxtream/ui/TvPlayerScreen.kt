@@ -102,7 +102,7 @@ fun TvPlayerScreen() {
     var seriesList by remember { mutableStateOf<List<SeriesItem>>(emptyList()) }
 
     var selectedSeries by remember { mutableStateOf<SeriesItem?>(null) }
-    var seriesSeasons by remember { mutableStateOf>>(emptyMap()) }
+    var seriesSeasons by remember { mutableStateOf<List<Pair<String, List<SeriesEpisode>>>>(emptyList()) }
     var selectedSeason by remember { mutableStateOf<String?>(null) }
     var loadingEpisodes by remember { mutableStateOf(false) }
 
@@ -152,7 +152,7 @@ fun TvPlayerScreen() {
 
     BackHandler(enabled = !isFullscreen && selectedTab == MainTab.SERIES && selectedSeries != null) {
         selectedSeries = null
-        seriesSeasons = emptyMap()
+        seriesSeasons = emptyList()
         selectedSeason = null
     }
 
@@ -177,7 +177,7 @@ fun TvPlayerScreen() {
         seriesCategories = emptyList()
         seriesList = emptyList()
         selectedSeries = null
-        seriesSeasons = emptyMap()
+        seriesSeasons = emptyList()
         selectedSeason = null
         selectedLiveCat = null
         selectedVodCat = null
@@ -257,15 +257,17 @@ fun TvPlayerScreen() {
         val u = username.trim()
         val p = password.trim()
         selectedSeries = serie
-        seriesSeasons = emptyMap()
+        seriesSeasons = emptyList()
         selectedSeason = null
         loadingEpisodes = true
         scope.launch {
             runCatching {
                 val info = XtreamApi.create(cleanHost).getSeriesInfo(u, p, seriesId = serie.seriesId)
-                val sorted = info.episodes.toSortedMap(compareBy { it.toIntOrNull() ?: Int.MAX_VALUE })
+                val sorted = info.episodes.entries
+                    .sortedBy { it.key.toIntOrNull() ?: Int.MAX_VALUE }
+                    .map { it.key to it.value }
                 seriesSeasons = sorted
-                selectedSeason = sorted.keys.firstOrNull()
+                selectedSeason = sorted.firstOrNull()?.first
                 status = "${serie.name}: ${sorted.size} sezon yüklendi"
             }.onFailure { e ->
                 status = "Bölümler alınamadı: ${e.localizedMessage ?: "Hata"}"
@@ -581,7 +583,7 @@ fun TvPlayerScreen() {
                                     OutlinedButton(
                                         onClick = {
                                             selectedSeries = null
-                                            seriesSeasons = emptyMap()
+                                            seriesSeasons = emptyList()
                                             selectedSeason = null
                                         }
                                     ) {
@@ -596,10 +598,9 @@ fun TvPlayerScreen() {
                                     )
                                 }
 
-                                val seasonKeys = seriesSeasons.keys.toList()
-                                if (seasonKeys.isNotEmpty()) {
+                                if (seriesSeasons.isNotEmpty()) {
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        items(seasonKeys) { sKey ->
+                                        items(items = seriesSeasons, key = { it.first }) { (sKey, _) ->
                                             FilterChip(
                                                 selected = selectedSeason == sKey,
                                                 onClick = { selectedSeason = sKey },
@@ -609,7 +610,7 @@ fun TvPlayerScreen() {
                                     }
                                 }
 
-                                val episodes = selectedSeason?.let { seriesSeasons[it] }.orEmpty()
+                                val episodes = seriesSeasons.firstOrNull { it.first == selectedSeason }?.second.orEmpty()
                                 LazyColumn(
                                     modifier = Modifier.weight(1f),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
