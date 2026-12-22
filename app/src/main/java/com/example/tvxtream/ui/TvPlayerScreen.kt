@@ -18,6 +18,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -526,6 +527,7 @@ private fun TvFocusableBox(
 @Composable
 private fun TvListRow(
     selected: Boolean,
+    focusRequester: FocusRequester? = null,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit
@@ -540,6 +542,7 @@ private fun TvListRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
                 .background(bgColor)
                 .border(
                     width = if (focused) 3.dp else 0.dp,
@@ -800,6 +803,7 @@ fun TvPlayerScreen() {
     var subtitleTrackOptions by remember { mutableStateOf<List<MediaTrackOption>>(emptyList()) }
     var lastInteractionMs by remember { mutableStateOf(0L) }
     val playPauseFocus = remember { FocusRequester() }
+    val drawerBackFocus = remember { FocusRequester() }
     val landscapeLeftFocus = remember { FocusRequester() }
 
     var playerErrorText by remember { mutableStateOf<String?>(null) }
@@ -898,15 +902,22 @@ fun TvPlayerScreen() {
 
     LaunchedEffect(playerVisible, showControlsOverlay, showDrawerInPlayer, showTrackDialog, isPlaying, lastInteractionMs) {
         if (playerVisible && showControlsOverlay && !showDrawerInPlayer && !showTrackDialog && isPlaying) {
-            delay(4500)
+            delay(5000)
             showControlsOverlay = false
         }
     }
 
     LaunchedEffect(playerVisible, showControlsOverlay, showDrawerInPlayer, showTrackDialog) {
-        if (playerVisible && showControlsOverlay && !showDrawerInPlayer && !showTrackDialog) {
+        if (playerVisible && !showDrawerInPlayer && !showTrackDialog) {
             delay(100)
             runCatching { playPauseFocus.requestFocus() }
+        }
+    }
+
+    LaunchedEffect(playerVisible, showDrawerInPlayer) {
+        if (playerVisible && showDrawerInPlayer) {
+            delay(100)
+            runCatching { drawerBackFocus.requestFocus() }
         }
     }
 
@@ -1936,6 +1947,7 @@ fun TvPlayerScreen() {
                     modifier = Modifier
                         .fillMaxSize()
                         .background(Color.Black)
+                        .focusGroup()
                         .onPreviewKeyEvent { ev ->
                             if (ev.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
                                 lastInteractionMs = System.currentTimeMillis()
@@ -1951,6 +1963,27 @@ fun TvPlayerScreen() {
                                         showControlsOverlay = true
                                         stepPlayerMedia(-1)
                                         true
+                                    }
+                                    KeyEvent.KEYCODE_DPAD_UP -> {
+                                        if (!showControlsOverlay && !showDrawerInPlayer && !showTrackDialog) {
+                                            showControlsOverlay = true
+                                            stepPlayerMedia(1)
+                                            true
+                                        } else false
+                                    }
+                                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                                        if (!showControlsOverlay && !showDrawerInPlayer && !showTrackDialog) {
+                                            showControlsOverlay = true
+                                            stepPlayerMedia(-1)
+                                            true
+                                        } else false
+                                    }
+                                    KeyEvent.KEYCODE_DPAD_LEFT,
+                                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                        if (!showControlsOverlay && !showDrawerInPlayer && !showTrackDialog) {
+                                            showControlsOverlay = true
+                                            true
+                                        } else false
                                     }
                                     KeyEvent.KEYCODE_DPAD_CENTER,
                                     KeyEvent.KEYCODE_ENTER -> {
@@ -1972,10 +2005,6 @@ fun TvPlayerScreen() {
                                 }
                             } else false
                         }
-                        .clickable {
-                            lastInteractionMs = System.currentTimeMillis()
-                            showControlsOverlay = !showControlsOverlay
-                        }
                 ) {
                     AndroidView(
                         modifier = Modifier.fillMaxSize(),
@@ -1984,15 +2013,31 @@ fun TvPlayerScreen() {
                                 player = exoPlayer
                                 useController = false
                                 keepScreenOn = true
+                                isFocusable = false
+                                descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                                 resizeMode = if (fillScreenZoom) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
                                 layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                             }
                         },
                         update = { view ->
                             view.keepScreenOn = true
+                            view.isFocusable = false
+                            view.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                             view.resizeMode = if (fillScreenZoom) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
                         }
                     )
+
+                    if (!showControlsOverlay && !showDrawerInPlayer && !showTrackDialog) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .focusable()
+                                .clickable {
+                                    lastInteractionMs = System.currentTimeMillis()
+                                    showControlsOverlay = true
+                                }
+                        )
+                    }
 
                     if (showControlsOverlay && !showDrawerInPlayer) {
                         Row(
@@ -2112,8 +2157,8 @@ fun TvPlayerScreen() {
                             Column(modifier = Modifier.padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Text(err, color = Color.White, textAlign = TextAlign.Center)
                                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    OutlinedButton(onClick = { closePlayer() }) { Text("Kapat", color = Color.White) }
-                                    Button(onClick = { val url = currentUrl ?: return@Button; playerErrorText = null; runCatching { exoPlayer.setMediaItem(MediaItem.fromUri(url)); exoPlayer.prepare(); exoPlayer.play() } }, colors = ButtonDefaults.buttonColors(containerColor = TopBlue)) { Text("Tekrar Dene", color = Color.White) }
+                                    TvFocusableBox(modifier = Modifier.height(42.dp).padding(horizontal = 14.dp), onClick = { closePlayer() }) { Text("Kapat", color = Color.White) }
+                                    TvFocusableBox(modifier = Modifier.height(42.dp).padding(horizontal = 14.dp), onClick = { val url = currentUrl ?: return@TvFocusableBox; playerErrorText = null; runCatching { exoPlayer.setMediaItem(MediaItem.fromUri(url)); exoPlayer.prepare(); exoPlayer.play() } }) { Text("Tekrar Dene", color = AccentGold, fontWeight = FontWeight.Bold) }
                                 }
                             }
                         }
@@ -2130,10 +2175,10 @@ fun TvPlayerScreen() {
                     }
 
                     if (showDrawerInPlayer) {
-                        Row(modifier = Modifier.fillMaxSize()) {
+                        Row(modifier = Modifier.fillMaxSize().focusGroup()) {
                             Column(modifier = Modifier.fillMaxHeight().width(360.dp).background(Color(0xE61A1D1B))) {
                                 Row(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    TvFocusableBox(modifier = Modifier.size(44.dp), onClick = { showDrawerInPlayer = false }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White) }
+                                    TvFocusableBox(focusRequester = drawerBackFocus, modifier = Modifier.size(44.dp), onClick = { showDrawerInPlayer = false }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White) }
                                     val drawerTitle = when (playerMode) {
                                         PlayerMediaMode.LIVE -> "Canlı Kanallar"
                                         PlayerMediaMode.SERIES -> "Bölümler"
