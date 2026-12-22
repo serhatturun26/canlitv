@@ -2,6 +2,14 @@ package com.example.tvxtream.data
 
 import com.google.gson.annotations.SerializedName
 
+data class XtreamProfile(
+    val id: String,
+    val title: String,
+    val host: String,
+    val username: String,
+    val password: String
+)
+
 data class XtreamCategory(
     @SerializedName("category_id") val categoryId: String,
     @SerializedName("category_name") val categoryName: String
@@ -10,16 +18,23 @@ data class XtreamCategory(
 data class LiveStreamItem(
     @SerializedName("stream_id") val streamId: Int,
     @SerializedName("name") val name: String,
-    @SerializedName("category_id") val categoryId: String?
+    @SerializedName("stream_icon") val streamIcon: String? = null,
+    @SerializedName("category_id") val categoryId: String? = null
 )
 
 data class VodStreamItem(
     @SerializedName("stream_id") val streamId: Int,
     @SerializedName("name") val name: String,
-    @SerializedName("container_extension") val containerExtension: String?
+    @SerializedName("stream_icon") val streamIcon: String? = null,
+    @SerializedName("rating") val rating: String? = null,
+    @SerializedName("category_id") val categoryId: String? = null,
+    @SerializedName("container_extension") val containerExtension: String? = null
 )
 
 data class SeriesItem(
     @SerializedName("series_id") val seriesId: Int,
-    @SerializedName("name") val name: String
+    @SerializedName("name") val name: String,
+    @SerializedName("cover") val cover: String? = null,
+    @SerializedName("rating") val rating: String? = null,
+    @SerializedName("category_id") val categoryId: String? = null
 )
