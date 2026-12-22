@@ -3,6 +3,7 @@ package com.example.tvxtream.ui
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.util.Base64
+import android.view.KeyEvent
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
@@ -21,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -41,6 +43,7 @@ private enum class MainTab(val title: String) {
     LIVE("Canlı TV"),
     VOD("Filmler"),
     SERIES("Diziler"),
+    HISTORY("Son İzlenen"),
     PROFILES("Hesaplar")
 }
 
@@ -82,6 +85,7 @@ fun TvPlayerScreen() {
 
     var preferTs by remember { mutableStateOf(storage.loadPreferTs()) }
     var favorites by remember { mutableStateOf(storage.loadFavorites()) }
+    var history by remember { mutableStateOf(storage.loadHistory()) }
 
     var selectedTab by remember { mutableStateOf(MainTab.LIVE) }
     var searchQuery by remember { mutableStateOf("") }
@@ -91,6 +95,7 @@ fun TvPlayerScreen() {
     var liveCategories by remember { mutableStateOf<List<XtreamCategory>>(emptyList()) }
     var selectedLiveCat by remember { mutableStateOf<String?>(null) }
     var liveStreams by remember { mutableStateOf<List<LiveStreamItem>>(emptyList()) }
+    var currentLiveIndex by remember { mutableStateOf(-1) }
     var epgText by remember { mutableStateOf<String?>(null) }
 
     var vodCategories by remember { mutableStateOf<List<XtreamCategory>>(emptyList()) }
@@ -182,6 +187,7 @@ fun TvPlayerScreen() {
         selectedLiveCat = null
         selectedVodCat = null
         selectedSeriesCat = null
+        currentLiveIndex = -1
     }
 
     fun loadAllCatalog(cleanHost: String, cleanUser: String, cleanPass: String) {
@@ -226,18 +232,40 @@ fun TvPlayerScreen() {
         }
     }
 
-    fun playLive(item: LiveStreamItem) {
+    fun playLive(item: LiveStreamItem, index: Int? = null) {
         val cleanHost = normalizeHostInput(host)
         val u = username.trim()
         val p = password.trim()
         val primaryExt = if (preferTs) "ts" else "m3u8"
         val secondaryExt = if (preferTs) "m3u8" else "ts"
+        val primaryUrl = "$cleanHost/live/$u/$p/${item.streamId}.$primaryExt"
+        val secondaryUrl = "$cleanHost/live/$u/$p/${item.streamId}.$secondaryExt"
+
+        currentLiveIndex = index ?: liveStreams.indexOfFirst { it.streamId == item.streamId }
         nowPlayingTitle = item.name
         epgText = null
-        fallbackUrl = "$cleanHost/live/$u/$p/${item.streamId}.$secondaryExt"
-        currentUrl = "$cleanHost/live/$u/$p/${item.streamId}.$primaryExt"
+        fallbackUrl = secondaryUrl
+        currentUrl = primaryUrl
         status = "Açılıyor: ${item.name}"
+        history = storage.pushHistory(
+            WatchHistoryItem(
+                id = "live_${item.streamId}",
+                title = item.name,
+                subtitle = if (preferTs) "Canlı · TS" else "Canlı · HLS",
+                url = primaryUrl,
+                fallbackUrl = secondaryUrl,
+                isLive = true,
+                streamId = item.streamId
+            )
+        )
         fetchEpgForLive(item.streamId)
+    }
+
+    fun stepLiveChannel(delta: Int) {
+        if (liveStreams.isEmpty()) return
+        val base = if (currentLiveIndex >= 0) currentLiveIndex else 0
+        val nextIndex = (base + delta + liveStreams.size) % liveStreams.size
+        playLive(liveStreams[nextIndex], nextIndex)
     }
 
     fun playVod(item: VodStreamItem) {
@@ -245,11 +273,20 @@ fun TvPlayerScreen() {
         val u = username.trim()
         val p = password.trim()
         val ext = item.containerExtension?.ifBlank { "mp4" } ?: "mp4"
+        val url = "$cleanHost/movie/$u/$p/${item.streamId}.$ext"
         nowPlayingTitle = item.name
         epgText = null
         fallbackUrl = null
-        currentUrl = "$cleanHost/movie/$u/$p/${item.streamId}.$ext"
+        currentUrl = url
         status = "Film açılıyor: ${item.name}"
+        history = storage.pushHistory(
+            WatchHistoryItem(
+                id = "vod_${item.streamId}",
+                title = item.name,
+                subtitle = "Film · ${ext.uppercase()}",
+                url = url
+            )
+        )
     }
 
     fun openSeriesEpisodes(serie: SeriesItem) {
@@ -282,11 +319,21 @@ fun TvPlayerScreen() {
         val p = password.trim()
         val ext = ep.containerExtension?.ifBlank { "mp4" } ?: "mp4"
         val epLabel = if (ep.title.isNotBlank()) ep.title else "Bölüm ${ep.episodeNum}"
-        nowPlayingTitle = "$serieName · S${season}B${ep.episodeNum} - $epLabel"
+        val title = "$serieName · S${season}B${ep.episodeNum} - $epLabel"
+        val url = "$cleanHost/series/$u/$p/${ep.id}.$ext"
+        nowPlayingTitle = title
         epgText = null
         fallbackUrl = null
-        currentUrl = "$cleanHost/series/$u/$p/${ep.id}.$ext"
-        status = "Açılıyor: $nowPlayingTitle"
+        currentUrl = url
+        status = "Açılıyor: $title"
+        history = storage.pushHistory(
+            WatchHistoryItem(
+                id = "ep_${ep.id}",
+                title = title,
+                subtitle = "Dizi · ${ext.uppercase()}",
+                url = url
+            )
+        )
     }
 
     val darkScheme = darkColorScheme(
@@ -313,6 +360,23 @@ fun TvPlayerScreen() {
             modifier = Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
+                .onPreviewKeyEvent { event ->
+                    if (event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
+                        when (event.nativeKeyEvent.keyCode) {
+                            KeyEvent.KEYCODE_CHANNEL_UP -> {
+                                stepLiveChannel(1)
+                                true
+                            }
+                            KeyEvent.KEYCODE_CHANNEL_DOWN -> {
+                                stepLiveChannel(-1)
+                                true
+                            }
+                            else -> false
+                        }
+                    } else {
+                        false
+                    }
+                }
         ) {
             val isCompactPhone = maxWidth < 600.dp
 
@@ -352,7 +416,20 @@ fun TvPlayerScreen() {
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.weight(1f)
                             )
-                            Spacer(Modifier.width(8.dp))
+                            if (liveStreams.isNotEmpty()) {
+                                TextButton(
+                                    onClick = { stepLiveChannel(-1) },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text("◀", color = Color(0xFFCBD5E1))
+                                }
+                                TextButton(
+                                    onClick = { stepLiveChannel(1) },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text("▶", color = Color(0xFFCBD5E1))
+                                }
+                            }
                             TextButton(
                                 onClick = { isFullscreen = !isFullscreen },
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
@@ -519,12 +596,13 @@ fun TvPlayerScreen() {
                             ) {
                                 items(filtered, key = { it.streamId }) { ch ->
                                     val favKey = "live_${ch.streamId}"
+                                    val realIndex = liveStreams.indexOfFirst { it.streamId == ch.streamId }
                                     TvRowCard(
                                         title = ch.name,
                                         subtitle = if (preferTs) "TS akışı" else "HLS (.m3u8)",
                                         isFavorite = favorites.contains(favKey),
                                         onFavoriteClick = { favorites = storage.toggleFavorite(favKey) },
-                                        onClick = { playLive(ch) }
+                                        onClick = { playLive(ch, realIndex) }
                                     )
                                 }
                             }
@@ -662,6 +740,31 @@ fun TvPlayerScreen() {
                                             onClick = { openSeriesEpisodes(serie) }
                                         )
                                     }
+                                }
+                            }
+                        }
+
+                        MainTab.HISTORY -> {
+                            LazyColumn(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                items(history, key = { it.id }) { item ->
+                                    TvRowCard(
+                                        title = item.title,
+                                        subtitle = item.subtitle,
+                                        onClick = {
+                                            nowPlayingTitle = item.title
+                                            fallbackUrl = item.fallbackUrl
+                                            currentUrl = item.url
+                                            epgText = null
+                                            status = "Açılıyor: ${item.title}"
+                                            if (item.isLive && item.streamId != null) {
+                                                currentLiveIndex = liveStreams.indexOfFirst { it.streamId == item.streamId }
+                                                fetchEpgForLive(item.streamId)
+                                            }
+                                        }
+                                    )
                                 }
                             }
                         }
