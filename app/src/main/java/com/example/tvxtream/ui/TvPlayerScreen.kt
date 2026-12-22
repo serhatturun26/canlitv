@@ -489,7 +489,7 @@ fun TvPlayerScreen() {
         selectedVod = item
         currentVodIndex = index ?: vodStreams.indexOfFirst { it.streamId == item.streamId }
         nowPlayingTitle = selectedVodMeta?.name ?: item.name
-        nowPlayingSubtitle = (selectedVodMeta?.rating ?: item.rating)?.takeIf { it.isNotBlank() }?.let { "★ $it" } ?: ""
+        nowPlayingSubtitle = (selectedVodMeta?.rating ?: item.rating)?.takeIf { it.isNotBlank() } ?: ""
         nowPlayingFavKey = "vod_${item.streamId}"
         fallbackUrl = null
         currentUrl = url
@@ -683,7 +683,7 @@ fun TvPlayerScreen() {
                         if (favKey != null) {
                             IconButton(onClick = { favorites = storage.toggleFavorite(favKey) }) {
                                 if (favorites.contains(favKey)) {
-                                    Icon(Icons.Default.Star, null, tint = AccentGold)
+                                    Icon(Icons.Default.Star, null, tint = Color.White)
                                 } else {
                                     Text("☆", color = Color.White, style = MaterialTheme.typography.titleLarge)
                                 }
@@ -751,7 +751,7 @@ fun TvPlayerScreen() {
                                 LinearProgressIndicator(
                                     progress = { progress },
                                     modifier = Modifier.fillMaxWidth().height(3.dp),
-                                    color = Color(0xFF60A5FA),
+                                    color = Color.White,
                                     trackColor = Color(0x55FFFFFF)
                                 )
                                 BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
@@ -760,7 +760,7 @@ fun TvPlayerScreen() {
                                             .offset(x = maxWidth * progress - 6.dp)
                                             .size(12.dp)
                                             .clip(CircleShape)
-                                            .background(Color(0xFF60A5FA))
+                                            .background(Color.White)
                                     )
                                 }
                             }
@@ -773,7 +773,7 @@ fun TvPlayerScreen() {
                     Surface(
                         color = Color(0xE6181A1C),
                         shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, Color(0xFFEF4444)),
+                        border = BorderStroke(1.dp, Color(0xFF888888)),
                         modifier = Modifier.align(Alignment.Center).padding(24.dp).widthIn(max = 420.dp)
                     ) {
                         Column(
@@ -781,7 +781,7 @@ fun TvPlayerScreen() {
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Text(err, color = Color(0xFFFCA5A5), textAlign = TextAlign.Center)
+                            Text(err, color = Color.White, textAlign = TextAlign.Center)
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 OutlinedButton(onClick = { closePlayer() }) {
                                     Text("Kapat", color = Color.White)
@@ -819,7 +819,7 @@ fun TvPlayerScreen() {
                             LinearProgressIndicator(
                                 progress = { vol / 100f },
                                 modifier = Modifier.fillMaxWidth().height(8.dp),
-                                color = ActiveBlue
+                                color = Color.White
                             )
                         }
                     }
@@ -880,7 +880,7 @@ fun TvPlayerScreen() {
                                                     Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = Color(0xFFCBD5E1))
                                                 }
                                                 if (selected) {
-                                                    Box(modifier = Modifier.fillMaxWidth().height(2.dp).background(Color(0xFF60A5FA)))
+                                                    Box(modifier = Modifier.fillMaxWidth().height(2.dp).background(Color.White))
                                                 }
                                             }
                                         }
@@ -917,7 +917,7 @@ fun TvPlayerScreen() {
                                                     Text(epTitle, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                                 }
                                                 if (selected) {
-                                                    Box(modifier = Modifier.fillMaxWidth().height(2.dp).background(Color(0xFF60A5FA)))
+                                                    Box(modifier = Modifier.fillMaxWidth().height(2.dp).background(Color.White))
                                                 }
                                             }
                                         }
@@ -947,7 +947,7 @@ fun TvPlayerScreen() {
                                                     Text(v.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                                 }
                                                 if (selected) {
-                                                    Box(modifier = Modifier.fillMaxWidth().height(2.dp).background(Color(0xFF60A5FA)))
+                                                    Box(modifier = Modifier.fillMaxWidth().height(2.dp).background(Color.White))
                                                 }
                                             }
                                         }
@@ -1150,7 +1150,7 @@ fun TvPlayerScreen() {
                                                 Text("${prof.host} · ${prof.username}", color = Color(0xFFCBD5E1), style = MaterialTheme.typography.bodySmall)
                                             }
                                             if (prof.id == activeId) {
-                                                Icon(Icons.Default.Check, null, tint = AccentGold)
+                                                Icon(Icons.Default.Check, null, tint = Color.White)
                                             }
                                         }
                                     }
@@ -1241,7 +1241,7 @@ fun TvPlayerScreen() {
                             OutlinedTextField(
                                 value = formM3uUrl,
                                 onValueChange = { formM3uUrl = it },
-                                label = { Text("Oynatma listesi URL", color = ActiveBlue) },
+                                label = { Text("Oynatma listesi URL", color = Color.White) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -1332,7 +1332,7 @@ fun TvPlayerScreen() {
                                                     Spacer(Modifier.width(10.dp))
                                                     Text(s.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                                     if (favorites.contains(favKey)) {
-                                                        Icon(Icons.Default.Star, null, tint = AccentGold, modifier = Modifier.size(18.dp))
+                                                        Icon(Icons.Default.Star, null, tint = Color.White, modifier = Modifier.size(18.dp))
                                                     }
                                                 }
                                             }
@@ -1361,7 +1361,7 @@ fun TvPlayerScreen() {
 
                                         if (loadingEpisodes) {
                                             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                                CircularProgressIndicator(color = Color(0xFF60A5FA))
+                                                CircularProgressIndicator(color = Color.White)
                                             }
                                         } else {
                                             LazyColumn(modifier = Modifier.fillMaxSize()) {
@@ -1453,7 +1453,7 @@ fun TvPlayerScreen() {
                                                     Spacer(Modifier.width(10.dp))
                                                     Text(v.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                                     if (favorites.contains("vod_${v.streamId}")) {
-                                                        Icon(Icons.Default.Star, null, tint = AccentGold, modifier = Modifier.size(18.dp))
+                                                        Icon(Icons.Default.Star, null, tint = Color.White, modifier = Modifier.size(18.dp))
                                                     }
                                                 }
                                             }
@@ -1477,7 +1477,7 @@ fun TvPlayerScreen() {
                                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                                     Text(meta?.name ?: activeVod.name, color = Color.White, style = MaterialTheme.typography.titleLarge)
                                                     if (!ratingText.isNullOrBlank()) {
-                                                        Text("★ $ratingText", color = AccentGold)
+                                                        Text("★ $ratingText", color = Color.White)
                                                     }
                                                     if (!meta?.duration.isNullOrBlank()) {
                                                         Text("Süre: ${meta?.duration}", color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall)
@@ -1494,7 +1494,7 @@ fun TvPlayerScreen() {
                                                         }
                                                         IconButton(onClick = { favorites = storage.toggleFavorite(favKey) }) {
                                                             if (favorites.contains(favKey)) {
-                                                                Icon(Icons.Default.Star, null, tint = AccentGold)
+                                                                Icon(Icons.Default.Star, null, tint = Color.White)
                                                             } else {
                                                                 Text("☆", color = Color.White, style = MaterialTheme.typography.titleLarge)
                                                             }
@@ -1504,10 +1504,10 @@ fun TvPlayerScreen() {
                                             }
                                         }
                                         if (loadingVodMeta) {
-                                            item { CircularProgressIndicator(color = Color(0xFF60A5FA)) }
+                                            item { CircularProgressIndicator(color = Color.White) }
                                         }
                                         if (plotText.isNotBlank()) {
-                                            item { Text(plotText, color = Color(0xFFE5E7EB), style = MaterialTheme.typography.bodyMedium) }
+                                            item { Text(plotText, color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodyMedium) }
                                         }
                                         if (castText.isNotBlank()) {
                                             item { Text("Başrolde: $castText", color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall) }
@@ -1569,7 +1569,7 @@ fun TvPlayerScreen() {
                                             Spacer(Modifier.weight(1f))
                                             IconButton(onClick = { favorites = storage.toggleFavorite(favKey) }) {
                                                 if (favorites.contains(favKey)) {
-                                                    Icon(Icons.Default.Star, null, tint = AccentGold)
+                                                    Icon(Icons.Default.Star, null, tint = Color.White)
                                                 } else {
                                                     Text("☆", color = Color.White, style = MaterialTheme.typography.titleLarge)
                                                 }
@@ -1587,12 +1587,12 @@ fun TvPlayerScreen() {
                                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                                     repeat(5) { idx ->
-                                                        Text(if (idx < ratingStars) "★" else "☆", color = Color(0xFF60A5FA), style = MaterialTheme.typography.titleMedium)
+                                                        Text(if (idx < ratingStars) "★" else "☆", color = Color.White, style = MaterialTheme.typography.titleMedium)
                                                     }
                                                 }
                                                 val score = meta?.rating ?: activeVod.rating
                                                 if (!score.isNullOrBlank()) {
-                                                    Text(score, color = AccentGold, style = MaterialTheme.typography.bodyMedium)
+                                                    Text(score, color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodyMedium)
                                                 }
                                             }
                                         }
@@ -1602,7 +1602,7 @@ fun TvPlayerScreen() {
                                 item {
                                     Column(modifier = Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         if (loadingVodMeta) {
-                                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = Color(0xFF60A5FA))
+                                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = Color.White)
                                         }
                                         if (plotText.isNotBlank()) {
                                             Text(
@@ -1614,7 +1614,7 @@ fun TvPlayerScreen() {
                                                 modifier = Modifier.clickable { vodPlotExpanded = !vodPlotExpanded }
                                             )
                                             if (!vodPlotExpanded && plotText.length > 180) {
-                                                Text("Detaylar...", color = Color(0xFF60A5FA), modifier = Modifier.clickable { vodPlotExpanded = true })
+                                                Text("Detaylar...", color = Color.White, modifier = Modifier.clickable { vodPlotExpanded = true })
                                             }
                                         }
                                         if (castText.isNotBlank()) {
@@ -1888,7 +1888,7 @@ fun TvPlayerScreen() {
                             }
 
                             if (statusText.isNotBlank()) {
-                                Text(statusText, color = Color(0xFFFCA5A5), modifier = Modifier.padding(12.dp))
+                                Text(statusText, color = Color.White, modifier = Modifier.padding(12.dp))
                             }
 
                             when (activeTab) {
