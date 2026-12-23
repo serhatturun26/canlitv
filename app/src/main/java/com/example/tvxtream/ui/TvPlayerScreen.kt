@@ -85,6 +85,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
@@ -96,8 +97,11 @@ import com.example.tvxtream.network.LocalPlaylistServer
 import com.example.tvxtream.network.XtreamApi
 import com.example.tvxtream.network.buildQrBitmapAsync
 import com.google.gson.JsonElement
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 import java.util.UUID
@@ -145,6 +149,11 @@ private data class MediaTrackOption(
     val trackIndex: Int,
     val label: String,
     val isSelected: Boolean
+)
+
+private data class EpgSlot(
+    val currentTitle: String? = null,
+    val nextTitle: String? = null
 )
 
 private data class VodDetailMeta(
@@ -200,6 +209,18 @@ private fun decodeEpgTitle(raw: String?): String? {
         val text = String(decoded, StandardCharsets.UTF_8).trim()
         if (text.isNotEmpty() && text.all { it.code >= 32 || it == '\n' }) text else raw
     }.getOrDefault(raw)
+}
+
+private fun formatEpgSubtitle(slot: EpgSlot?, fallback: String?): String {
+    val current = slot?.currentTitle?.takeIf { it.isNotBlank() } ?: fallback?.takeIf { it.isNotBlank() }
+    val next = slot?.nextTitle?.takeIf { it.isNotBlank() }
+    return buildString {
+        if (!current.isNullOrBlank()) append(current)
+        if (!next.isNullOrBlank()) {
+            if (isNotEmpty()) append("  •  Sonra: ")
+            append(next)
+        }
+    }
 }
 
 private fun formatMs(ms: Long): String {
@@ -553,6 +574,7 @@ private fun SatelliteZapBanner(
     audioSummary: String?,
     hasSubtitle: Boolean,
     isLive: Boolean,
+    bufferedDelayLabel: String? = null,
     modifier: Modifier = Modifier
 ) {
     val numText = channelNumber?.coerceAtLeast(1)?.toString()?.padStart(3, '0') ?: "---"
@@ -615,6 +637,16 @@ private fun SatelliteZapBanner(
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (!bufferedDelayLabel.isNullOrBlank()) {
+                        Surface(color = Color(0xFF27272A), shape = RoundedCornerShape(4.dp), border = BorderStroke(1.dp, Color(0xFF71717A))) {
+                            Text(
+                                text = bufferedDelayLabel,
+                                color = Color(0xFFE4E4E7),
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
                     if (!audioSummary.isNullOrBlank()) {
                         Surface(color = Color(0xFF1E3A5F), shape = RoundedCornerShape(4.dp)) {
                             Text(
@@ -806,6 +838,8 @@ fun TvPlayerScreen() {
     var liveCategories by remember { mutableStateOf<List<XtreamCategory>>(emptyList()) }
     var liveStreams by remember { mutableStateOf<List<LiveStreamItem>>(emptyList()) }
     val epgByStreamId = remember { mutableStateMapOf<Int, String>() }
+    val epgSlotsByStreamId = remember { mutableStateMapOf<Int, EpgSlot>() }
+    var epgFetchJob by remember { mutableStateOf<Job?>(null) }
 
     var seriesCategories by remember { mutableStateOf<List<XtreamCategory>>(emptyList()) }
     var seriesList by remember { mutableStateOf<List<SeriesItem>>(emptyList()) }
@@ -882,12 +916,20 @@ fun TvPlayerScreen() {
         }
     }
 
+    val loadControl = remember {
+        DefaultLoadControl.Builder()
+            .setBufferDurationsMs(15_000, 45_000, 3_500, 6_000)
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
+    }
+
     val exoPlayer = remember {
         val renderersFactory = DefaultRenderersFactory(context)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             .setEnableDecoderFallback(true)
         ExoPlayer.Builder(context, renderersFactory)
             .setTrackSelector(trackSelector)
+            .setLoadControl(loadControl)
             .build()
             .apply { playWhenReady = true }
     }
@@ -978,17 +1020,59 @@ fun TvPlayerScreen() {
     }
 
     fun fetchEpg(profile: XtreamProfile, streamId: Int) {
-        scope.launch {
+        scope.launch(Dispatchers.IO) {
             runCatching {
-                val res = XtreamApi.create(profile.host).getShortEpg(profile.username, profile.password, streamId = streamId, limit = 1)
-                val title = decodeEpgTitle(res.listings.firstOrNull()?.title)
-                if (!title.isNullOrBlank()) epgByStreamId[streamId] = title
+                val res = XtreamApi.create(profile.host)
+                    .getShortEpg(profile.username, profile.password, streamId = streamId, limit = 2)
+                val current = decodeEpgTitle(res.listings.getOrNull(0)?.title)
+                val next = decodeEpgTitle(res.listings.getOrNull(1)?.title)
+                if (!current.isNullOrBlank() || !next.isNullOrBlank()) {
+                    withContext(Dispatchers.Main) {
+                        val slot = EpgSlot(currentTitle = current, nextTitle = next)
+                        if (!current.isNullOrBlank()) epgByStreamId[streamId] = current
+                        epgSlotsByStreamId[streamId] = slot
+                        if (playerMode == PlayerMediaMode.LIVE && liveStreams.getOrNull(currentLiveIndex)?.streamId == streamId) {
+                            nowPlayingSubtitle = formatEpgSubtitle(slot, current)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun prefetchAllLiveEpg(profile: XtreamProfile, streams: List<LiveStreamItem>) {
+        epgFetchJob?.cancel()
+        epgFetchJob = scope.launch(Dispatchers.IO) {
+            val uniqueIds = streams.map { it.streamId }.distinct()
+            uniqueIds.chunked(6).forEach { batch ->
+                batch.forEach { streamId ->
+                    if (!epgSlotsByStreamId.containsKey(streamId)) {
+                        runCatching {
+                            val res = XtreamApi.create(profile.host)
+                                .getShortEpg(profile.username, profile.password, streamId = streamId, limit = 2)
+                            val current = decodeEpgTitle(res.listings.getOrNull(0)?.title)
+                            val next = decodeEpgTitle(res.listings.getOrNull(1)?.title)
+                            if (!current.isNullOrBlank() || !next.isNullOrBlank()) {
+                                withContext(Dispatchers.Main) {
+                                    val slot = EpgSlot(currentTitle = current, nextTitle = next)
+                                    if (!current.isNullOrBlank()) epgByStreamId[streamId] = current
+                                    epgSlotsByStreamId[streamId] = slot
+                                    if (playerMode == PlayerMediaMode.LIVE && liveStreams.getOrNull(currentLiveIndex)?.streamId == streamId) {
+                                        nowPlayingSubtitle = formatEpgSubtitle(slot, current)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                delay(350L)
             }
         }
     }
 
     fun loadCatalog(profile: XtreamProfile, opts: ImportOptions = importOptions) {
         scope.launch {
+            epgFetchJob?.cancel()
             isLoading = true
             statusText = ""
             liveCategories = emptyList(); liveStreams = emptyList()
@@ -1003,6 +1087,7 @@ fun TvPlayerScreen() {
                     liveCategories = api.getLiveCategories(profile.username, profile.password)
                     liveStreams = api.getLiveStreams(profile.username, profile.password)
                     liveStreams.take(12).forEach { fetchEpg(profile, it.streamId) }
+                    prefetchAllLiveEpg(profile, liveStreams)
                 }
                 if (opts.importSeries) {
                     seriesCategories = api.getSeriesCategories(profile.username, profile.password)
@@ -1049,7 +1134,7 @@ fun TvPlayerScreen() {
         if (currentLiveIndex in liveStreams.indices && currentLiveIndex != resolvedIndex) previousLiveIndex = currentLiveIndex
         reconnectAttempts = 0; reconnectingBanner = null; channelDigitBuffer = ""
         currentLiveIndex = resolvedIndex; nowPlayingTitle = item.name
-        nowPlayingSubtitle = epgByStreamId[item.streamId] ?: ""
+        nowPlayingSubtitle = formatEpgSubtitle(epgSlotsByStreamId[item.streamId], epgByStreamId[item.streamId])
         nowPlayingFavKey = "live_${item.streamId}"
         fallbackUrl = url2; currentUrl = url1; playerVisible = true
         showDrawerInPlayer = false; showControlsOverlay = false; showZapBanner = true; zapBannerTrigger += 1
@@ -1221,7 +1306,17 @@ fun TvPlayerScreen() {
                     scope.launch {
                         delay((reconnectAttempts * 1500L).coerceAtMost(5000L))
                         val url = currentUrl ?: return@launch
-                        runCatching { exoPlayer.setMediaItem(MediaItem.fromUri(url)); exoPlayer.prepare(); exoPlayer.play() }
+                        val liveItem = MediaItem.Builder()
+                            .setUri(url)
+                            .setLiveConfiguration(
+                                MediaItem.LiveConfiguration.Builder()
+                                    .setTargetOffsetMs(10_000L)
+                                    .setMinOffsetMs(6_000L)
+                                    .setMaxOffsetMs(20_000L)
+                                    .build()
+                            )
+                            .build()
+                        runCatching { exoPlayer.setMediaItem(liveItem); exoPlayer.prepare(); exoPlayer.play() }
                     }
                     return
                 }
@@ -1232,6 +1327,7 @@ fun TvPlayerScreen() {
         }
         exoPlayer.addListener(listener)
         onDispose {
+            epgFetchJob?.cancel()
             exoPlayer.removeListener(listener)
             runCatching { exoPlayer.release() }
             applyPlayerWindowFlags(activity, false)
@@ -1262,7 +1358,21 @@ fun TvPlayerScreen() {
     LaunchedEffect(currentUrl) {
         val url = currentUrl ?: return@LaunchedEffect
         audioTrackOptions = emptyList(); subtitleTrackOptions = emptyList()
-        runCatching { exoPlayer.setMediaItem(MediaItem.fromUri(url)); exoPlayer.prepare(); exoPlayer.play() }
+        val mediaItem = if (playerMode == PlayerMediaMode.LIVE) {
+            MediaItem.Builder()
+                .setUri(url)
+                .setLiveConfiguration(
+                    MediaItem.LiveConfiguration.Builder()
+                        .setTargetOffsetMs(10_000L)
+                        .setMinOffsetMs(6_000L)
+                        .setMaxOffsetMs(20_000L)
+                        .build()
+                )
+                .build()
+        } else {
+            MediaItem.fromUri(url)
+        }
+        runCatching { exoPlayer.setMediaItem(mediaItem); exoPlayer.prepare(); exoPlayer.play() }
             .onFailure { reconnectingBanner = null; playerErrorText = "Akış başlatılamadı" }
     }
 
@@ -1948,16 +2058,22 @@ fun TvPlayerScreen() {
                     }
                     val selectedAudioLabel = audioTrackOptions.firstOrNull { it.isSelected }?.label
                     val hasActiveSubtitle = subtitleTrackOptions.any { it.isSelected }
+                    val liveSubtitleText = if (playerMode == PlayerMediaMode.LIVE && currentLiveChannel != null) {
+                        formatEpgSubtitle(epgSlotsByStreamId[currentLiveChannel.streamId], nowPlayingSubtitle)
+                    } else {
+                        nowPlayingSubtitle
+                    }
 
                     if (showZapBanner && !showControlsOverlay && !showDrawerInPlayer && !showTrackDialog) {
                         SatelliteZapBanner(
                             channelNumber = activeChannelNo,
                             title = nowPlayingTitle,
-                            subtitle = nowPlayingSubtitle,
+                            subtitle = liveSubtitleText,
                             logoUrl = activeLogoUrl,
                             audioSummary = selectedAudioLabel,
                             hasSubtitle = hasActiveSubtitle,
                             isLive = playerMode == PlayerMediaMode.LIVE && durationMs <= 0L,
+                            bufferedDelayLabel = if (playerMode == PlayerMediaMode.LIVE) "-10s TAMPON" else null,
                             modifier = Modifier.align(Alignment.BottomCenter)
                         )
                     }
@@ -1978,7 +2094,7 @@ fun TvPlayerScreen() {
                             AdaptiveFocusableBox(isTv, Modifier.size(44.dp), onClick = { closePlayer() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White) }
                             Column(modifier = Modifier.weight(1f).padding(horizontal = 8.dp)) {
                                 Text(nowPlayingTitle, color = Color.White, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                if (nowPlayingSubtitle.isNotBlank()) Text(nowPlayingSubtitle, color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                                if (liveSubtitleText.isNotBlank()) Text(liveSubtitleText, color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall, maxLines = 1)
                             }
                             if (isTv && playerMode == PlayerMediaMode.LIVE && previousLiveIndex in liveStreams.indices) {
                                 AdaptiveFocusableBox(isTv, Modifier.padding(horizontal = 4.dp).height(38.dp).padding(horizontal = 10.dp), onClick = { lastInteractionMs = System.currentTimeMillis(); switchToLastLiveChannel() }) {
@@ -2108,7 +2224,25 @@ fun TvPlayerScreen() {
                                 Text(err, color = Color.White, textAlign = TextAlign.Center)
                                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     AdaptiveFocusableBox(isTv, Modifier.height(42.dp).padding(horizontal = 14.dp), onClick = { closePlayer() }) { Text("Kapat", color = Color.White) }
-                                    AdaptiveFocusableBox(isTv, Modifier.height(42.dp).padding(horizontal = 14.dp), onClick = { val url = currentUrl ?: return@AdaptiveFocusableBox; playerErrorText = null; reconnectAttempts = 0; runCatching { exoPlayer.setMediaItem(MediaItem.fromUri(url)); exoPlayer.prepare(); exoPlayer.play() } }) { Text("Tekrar Dene", color = AccentGold, fontWeight = FontWeight.Bold) }
+                                    AdaptiveFocusableBox(isTv, Modifier.height(42.dp).padding(horizontal = 14.dp), onClick = {
+                                        val url = currentUrl ?: return@AdaptiveFocusableBox
+                                        playerErrorText = null; reconnectAttempts = 0
+                                        val retryItem = if (playerMode == PlayerMediaMode.LIVE) {
+                                            MediaItem.Builder()
+                                                .setUri(url)
+                                                .setLiveConfiguration(
+                                                    MediaItem.LiveConfiguration.Builder()
+                                                        .setTargetOffsetMs(10_000L)
+                                                        .setMinOffsetMs(6_000L)
+                                                        .setMaxOffsetMs(20_000L)
+                                                        .build()
+                                                )
+                                                .build()
+                                        } else {
+                                            MediaItem.fromUri(url)
+                                        }
+                                        runCatching { exoPlayer.setMediaItem(retryItem); exoPlayer.prepare(); exoPlayer.play() }
+                                    }) { Text("Tekrar Dene", color = AccentGold, fontWeight = FontWeight.Bold) }
                                 }
                             }
                         }
