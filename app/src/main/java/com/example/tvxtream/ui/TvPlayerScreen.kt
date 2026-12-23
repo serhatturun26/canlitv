@@ -41,7 +41,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
@@ -520,10 +519,11 @@ private fun AdaptiveListRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .height(58.dp)
                 .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
                 .background(bgColor)
                 .border(
-                    width = if (showTvFocus) 3.dp else 0.dp,
+                    width = if (showTvFocus) 2.dp else 0.dp,
                     color = if (showTvFocus) AccentGold else Color.Transparent
                 )
                 .then(
@@ -538,21 +538,30 @@ private fun AdaptiveListRow(
         ) {
             Box(
                 modifier = Modifier
-                    .width(if (showTvFocus) 6.dp else if (selected) 4.dp else 0.dp)
-                    .height(54.dp)
-                    .background(if (showTvFocus) AccentGold else Color.White)
+                    .width(5.dp)
+                    .fillMaxHeight()
+                    .background(
+                        when {
+                            showTvFocus -> AccentGold
+                            selected -> Color.White
+                            else -> Color.Transparent
+                        }
+                    )
             )
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                    .padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 content = content
             )
         }
-        if (selected && !showTvFocus) {
-            Box(modifier = Modifier.fillMaxWidth().height(2.dp).background(Color.White))
-        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(if (selected && !showTvFocus) Color.White else Color.Transparent)
+        )
     }
 }
 
@@ -1036,6 +1045,9 @@ fun TvPlayerScreen() {
         epgFetchJob = scope.launch(Dispatchers.IO) {
             val uniqueIds = streams.map { it.streamId }.distinct()
             uniqueIds.chunked(6).forEach { batch ->
+                while (showDrawerInPlayer) {
+                    delay(1000L)
+                }
                 batch.forEach { streamId ->
                     if (!epgSlotsByStreamId.containsKey(streamId)) {
                         runCatching {
@@ -1056,7 +1068,7 @@ fun TvPlayerScreen() {
                         }
                     }
                 }
-                delay(350L)
+                delay(500L)
             }
         }
     }
@@ -1574,7 +1586,11 @@ fun TvPlayerScreen() {
                                                 if (seriesLangTags.isNotEmpty()) Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) { LanguageBadgesRow(seriesLangTags, emptyList()) }
                                                 if (loadingEpisodes) Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color.White) }
                                                 else LazyColumn(modifier = Modifier.fillMaxSize()) {
-                                                    items(flatSeriesEpisodes.size) { idx ->
+                                                    items(
+                                                        count = flatSeriesEpisodes.size,
+                                                        key = { idx -> flatSeriesEpisodes[idx].second.id },
+                                                        contentType = { "landscape_episode_row" }
+                                                    ) { idx ->
                                                         val (seasonKey, ep) = flatSeriesEpisodes[idx]
                                                         val epTitle = ep.title.ifBlank { "${activeSerie.name} | S${seasonKey.padStart(2, '0')}E${ep.episodeNum.toString().padStart(2, '0')}" }
                                                         val epThumb = ep.movieImage?.takeIf { it.isNotBlank() } ?: ep.info?.movieImage?.takeIf { it.isNotBlank() } ?: ep.info?.image?.takeIf { it.isNotBlank() } ?: selectedSeriesMeta?.cover?.takeIf { it.isNotBlank() } ?: activeSerie.cover
@@ -1606,7 +1622,11 @@ fun TvPlayerScreen() {
                                                     Text(catTitle, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp))
                                                 }
                                                 LazyColumn(state = landscapeLeftListState, modifier = Modifier.fillMaxSize()) {
-                                                    items(filteredVod.size) { idx ->
+                                                    items(
+                                                        count = filteredVod.size,
+                                                        key = { idx -> filteredVod[idx].streamId },
+                                                        contentType = { "landscape_vod_row" }
+                                                    ) { idx ->
                                                         val v = filteredVod[idx]
                                                         AdaptiveListRow(isTv, v.streamId == activeVod.streamId, onClick = { openVod(v) }) {
                                                             LogoBox(v.streamIcon, v.name, 48.dp); Spacer(Modifier.width(10.dp))
@@ -2209,15 +2229,25 @@ fun TvPlayerScreen() {
                                 }
                                 when (playerMode) {
                                     PlayerMediaMode.LIVE -> LazyColumn(state = drawerLiveListState, modifier = Modifier.weight(1f)) {
-                                        items(liveStreams.size) { idx ->
+                                        items(
+                                            count = liveStreams.size,
+                                            key = { idx -> liveStreams[idx].streamId },
+                                            contentType = { "drawer_live_row" }
+                                        ) { idx ->
                                             val ch = liveStreams[idx]
+                                            val epg = epgByStreamId[ch.streamId]
                                             AdaptiveListRow(isTv, idx == currentLiveIndex, onClick = { playLive(ch, idx) }) {
-                                                Surface(shape = RoundedCornerShape(3.dp), color = Color(0xFF2B2B2B), modifier = Modifier.width(64.dp).height(40.dp)) { LogoBox(ch.streamIcon, ch.name, 40.dp, true) }
+                                                Box(modifier = Modifier.width(64.dp).height(40.dp).clip(RoundedCornerShape(3.dp)).background(Color(0xFF2B2B2B))) { LogoBox(ch.streamIcon, ch.name, 40.dp, true) }
                                                 Spacer(Modifier.width(10.dp))
                                                 Column(modifier = Modifier.weight(1f)) {
                                                     Text(ch.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                    val epg = epgByStreamId[ch.streamId]
-                                                    if (!epg.isNullOrBlank()) Text(epg, color = Color(0xFFE5E7EB), style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                                                    Text(
+                                                        text = epg.orEmpty().ifBlank { " " },
+                                                        color = Color(0xFFD1D5DB),
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
                                                 }
                                                 Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = Color(0xFFCBD5E1))
                                             }
@@ -2226,12 +2256,16 @@ fun TvPlayerScreen() {
                                     PlayerMediaMode.SERIES -> {
                                         val serieName = selectedSeries?.name ?: "Dizi"
                                         LazyColumn(state = drawerSeriesListState, modifier = Modifier.weight(1f)) {
-                                            items(flatSeriesEpisodes.size) { idx ->
+                                            items(
+                                                count = flatSeriesEpisodes.size,
+                                                key = { idx -> flatSeriesEpisodes[idx].second.id },
+                                                contentType = { "drawer_series_row" }
+                                            ) { idx ->
                                                 val (seasonKey, ep) = flatSeriesEpisodes[idx]
                                                 val epTitle = ep.title.ifBlank { "$serieName | S${seasonKey.padStart(2, '0')}E${ep.episodeNum.toString().padStart(2, '0')}" }
                                                 val epThumb = ep.movieImage?.takeIf { it.isNotBlank() } ?: ep.info?.movieImage?.takeIf { it.isNotBlank() } ?: ep.info?.image?.takeIf { it.isNotBlank() } ?: selectedSeriesMeta?.cover?.takeIf { it.isNotBlank() } ?: selectedSeries?.cover
                                                 AdaptiveListRow(isTv, idx == currentEpisodeFlatIndex, onClick = { playEpisode(serieName, seasonKey, ep, idx) }) {
-                                                    Surface(shape = RoundedCornerShape(3.dp), color = Color(0xFF2B2B2B), modifier = Modifier.width(64.dp).height(44.dp)) { LogoBox(epThumb, serieName, 44.dp, true) }
+                                                    Box(modifier = Modifier.width(64.dp).height(44.dp).clip(RoundedCornerShape(3.dp)).background(Color(0xFF2B2B2B))) { LogoBox(epThumb, serieName, 44.dp, true) }
                                                     Spacer(Modifier.width(10.dp))
                                                     Text(epTitle, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                                 }
@@ -2239,10 +2273,14 @@ fun TvPlayerScreen() {
                                         }
                                     }
                                     PlayerMediaMode.VOD -> LazyColumn(state = drawerVodListState, modifier = Modifier.weight(1f)) {
-                                        items(vodStreams.size) { idx ->
+                                        items(
+                                            count = vodStreams.size,
+                                            key = { idx -> vodStreams[idx].streamId },
+                                            contentType = { "drawer_vod_row" }
+                                        ) { idx ->
                                             val v = vodStreams[idx]
                                             AdaptiveListRow(isTv, idx == currentVodIndex, onClick = { playVod(v, idx) }) {
-                                                Surface(shape = RoundedCornerShape(3.dp), color = Color(0xFF2B2B2B), modifier = Modifier.width(44.dp).height(60.dp)) { LogoBox(v.streamIcon, v.name, 60.dp, true) }
+                                                Box(modifier = Modifier.width(44.dp).height(48.dp).clip(RoundedCornerShape(3.dp)).background(Color(0xFF2B2B2B))) { LogoBox(v.streamIcon, v.name, 48.dp, true) }
                                                 Spacer(Modifier.width(10.dp))
                                                 Text(v.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                             }
