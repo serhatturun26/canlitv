@@ -545,6 +545,114 @@ private fun AdaptiveListRow(
 }
 
 @Composable
+private fun SatelliteZapBanner(
+    channelNumber: Int?,
+    title: String,
+    subtitle: String,
+    logoUrl: String?,
+    audioSummary: String?,
+    hasSubtitle: Boolean,
+    isLive: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val numText = channelNumber?.coerceAtLeast(1)?.toString()?.padStart(3, '0') ?: "---"
+    Surface(
+        modifier = modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
+        shape = RoundedCornerShape(12.dp),
+        color = Color(0xE612151A),
+        border = BorderStroke(1.dp, Color(0x55F5C518))
+    ) {
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(Brush.horizontalGradient(listOf(AccentGold, ActiveBlue, Color.Transparent)))
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color(0xFF1F2530),
+                    border = BorderStroke(1.dp, AccentGold)
+                ) {
+                    Text(
+                        text = numText,
+                        color = AccentGold,
+                        fontWeight = FontWeight.ExtraBold,
+                        style = MaterialTheme.typography.headlineSmall,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = Color(0xFF262A30),
+                    modifier = Modifier.width(68.dp).height(44.dp)
+                ) {
+                    LogoBox(url = logoUrl, title = title, size = 44.dp, fillWidth = true)
+                }
+
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = title,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = subtitle.ifBlank { "EPG bilgisi bekleniyor" },
+                        color = Color(0xFFD1D5DB),
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (!audioSummary.isNullOrBlank()) {
+                        Surface(color = Color(0xFF1E3A5F), shape = RoundedCornerShape(4.dp)) {
+                            Text(
+                                text = audioSummary,
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                    if (hasSubtitle) {
+                        Surface(color = Color(0xFF2D2A1E), shape = RoundedCornerShape(4.dp), border = BorderStroke(1.dp, AccentGold)) {
+                            Text(
+                                text = "SUB",
+                                color = AccentGold,
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                    if (isLive) {
+                        Surface(color = Color(0xFF991B1B), shape = RoundedCornerShape(4.dp)) {
+                            Text(
+                                text = "CANLI",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun QrUploadDialog(
     onDismiss: () -> Unit,
     onProfileUploaded: (XtreamProfile) -> Unit
@@ -725,6 +833,8 @@ fun TvPlayerScreen() {
 
     var showDrawerInPlayer by remember { mutableStateOf(false) }
     var showControlsOverlay by remember { mutableStateOf(false) }
+    var showZapBanner by remember { mutableStateOf(false) }
+    var zapBannerTrigger by remember { mutableIntStateOf(0) }
     var showTrackDialog by remember { mutableStateOf(false) }
     var audioTrackOptions by remember { mutableStateOf<List<MediaTrackOption>>(emptyList()) }
     var subtitleTrackOptions by remember { mutableStateOf<List<MediaTrackOption>>(emptyList()) }
@@ -824,6 +934,7 @@ fun TvPlayerScreen() {
         showDrawerInPlayer = false
         showTrackDialog = false
         showControlsOverlay = false
+        showZapBanner = false
         runCatching { exoPlayer.stop() }
         playerVisible = false
     }
@@ -941,7 +1052,8 @@ fun TvPlayerScreen() {
         nowPlayingSubtitle = epgByStreamId[item.streamId] ?: ""
         nowPlayingFavKey = "live_${item.streamId}"
         fallbackUrl = url2; currentUrl = url1; playerVisible = true
-        showDrawerInPlayer = false; showControlsOverlay = false; lastInteractionMs = System.currentTimeMillis()
+        showDrawerInPlayer = false; showControlsOverlay = false; showZapBanner = true; zapBannerTrigger += 1
+        lastInteractionMs = System.currentTimeMillis()
         if (resolvedIndex in liveStreams.indices) scope.launch { drawerLiveListState.scrollToItem(resolvedIndex) }
         history = storage.pushHistory(WatchHistoryItem("live_${item.streamId}", item.name, "Canlı · ${importOptions.streamFormat}", url1, url2, true, item.streamId))
         fetchEpg(prof, item.streamId)
@@ -966,7 +1078,8 @@ fun TvPlayerScreen() {
         nowPlayingSubtitle = (selectedVodMeta?.rating ?: item.rating)?.takeIf { it.isNotBlank() } ?: ""
         nowPlayingFavKey = "vod_${item.streamId}"
         fallbackUrl = null; currentUrl = url; playerVisible = true
-        showDrawerInPlayer = false; showControlsOverlay = false; lastInteractionMs = System.currentTimeMillis()
+        showDrawerInPlayer = false; showControlsOverlay = false; showZapBanner = true; zapBannerTrigger += 1
+        lastInteractionMs = System.currentTimeMillis()
         if (resolvedIndex in vodStreams.indices) scope.launch { drawerVodListState.scrollToItem(resolvedIndex) }
         history = storage.pushHistory(WatchHistoryItem("vod_${item.streamId}", item.name, "Film · ${ext.uppercase()}", url))
     }
@@ -997,7 +1110,8 @@ fun TvPlayerScreen() {
         currentEpisodeFlatIndex = resolvedIndex
         nowPlayingTitle = "$serieName | S${season.padStart(2, '0')}E${ep.episodeNum.toString().padStart(2, '0')}"
         nowPlayingSubtitle = epTitle; nowPlayingFavKey = null; fallbackUrl = null; currentUrl = url; playerVisible = true
-        showDrawerInPlayer = false; showControlsOverlay = false; lastInteractionMs = System.currentTimeMillis()
+        showDrawerInPlayer = false; showControlsOverlay = false; showZapBanner = true; zapBannerTrigger += 1
+        lastInteractionMs = System.currentTimeMillis()
         if (resolvedIndex in flatSeriesEpisodes.indices) scope.launch { drawerSeriesListState.scrollToItem(resolvedIndex) }
         history = storage.pushHistory(WatchHistoryItem("ep_${ep.id}", "$serieName · S${season}B${ep.episodeNum} - $epTitle", "Dizi · ${ext.uppercase()}", url))
     }
@@ -1034,6 +1148,12 @@ fun TvPlayerScreen() {
                 playLive(liveStreams[number - 1], number - 1)
             }
         }
+    }
+
+    LaunchedEffect(playerVisible, zapBannerTrigger) {
+        if (!playerVisible || zapBannerTrigger == 0) return@LaunchedEffect
+        delay(3200)
+        showZapBanner = false
     }
 
     LaunchedEffect(gestureFeedback) {
@@ -1622,7 +1742,7 @@ fun TvPlayerScreen() {
                                     Text("Son İzlenenler", color = AccentGold, style = MaterialTheme.typography.labelLarge)
                                     LazyColumn(modifier = Modifier.weight(1f)) {
                                         items(history.take(10), key = { it.id }) { h ->
-                                            AdaptiveListRow(isTv, false, onClick = { showDrawer = false; playerErrorText = null; nowPlayingTitle = h.title; nowPlayingSubtitle = h.subtitle; fallbackUrl = h.fallbackUrl; currentUrl = h.url; showControlsOverlay = false; playerVisible = true }) {
+                                            AdaptiveListRow(isTv, false, onClick = { showDrawer = false; playerErrorText = null; nowPlayingTitle = h.title; nowPlayingSubtitle = h.subtitle; fallbackUrl = h.fallbackUrl; currentUrl = h.url; showControlsOverlay = false; showZapBanner = true; zapBannerTrigger += 1; playerVisible = true }) {
                                                 Text(h.title, color = Color(0xFFE5E7EB), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             }
                                         }
@@ -1667,6 +1787,7 @@ fun TvPlayerScreen() {
                                                 if (!showDrawerInPlayer && !showTrackDialog) {
                                                     lastInteractionMs = System.currentTimeMillis()
                                                     showControlsOverlay = !showControlsOverlay
+                                                    if (showControlsOverlay) showZapBanner = false
                                                     true
                                                 } else false
                                             }
@@ -1674,10 +1795,22 @@ fun TvPlayerScreen() {
                                                 if (!showControlsOverlay && !showDrawerInPlayer && !showTrackDialog) {
                                                     lastInteractionMs = System.currentTimeMillis()
                                                     showControlsOverlay = true
+                                                    showZapBanner = false
                                                     true
                                                 } else false
                                             }
-                                            KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_INFO, KeyEvent.KEYCODE_GUIDE -> { showControlsOverlay = true; showDrawerInPlayer = !showDrawerInPlayer; true }
+                                            KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_INFO, KeyEvent.KEYCODE_GUIDE -> {
+                                                if (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_INFO) {
+                                                    showControlsOverlay = false
+                                                    showZapBanner = !showZapBanner
+                                                    if (showZapBanner) zapBannerTrigger += 1
+                                                } else {
+                                                    showControlsOverlay = true
+                                                    showZapBanner = false
+                                                    showDrawerInPlayer = !showDrawerInPlayer
+                                                }
+                                                true
+                                            }
                                             KeyEvent.KEYCODE_VOLUME_UP -> { adjustVolume(1); true }
                                             KeyEvent.KEYCODE_VOLUME_DOWN -> { adjustVolume(-1); true }
                                             else -> {
@@ -1721,7 +1854,10 @@ fun TvPlayerScreen() {
                                             onTap = {
                                                 lastInteractionMs = System.currentTimeMillis()
                                                 if (mobileLocked) gestureFeedback = "Ekran kilitli"
-                                                else showControlsOverlay = !showControlsOverlay
+                                                else {
+                                                    showControlsOverlay = !showControlsOverlay
+                                                    if (showControlsOverlay) showZapBanner = false
+                                                }
                                             },
                                             onDoubleTap = { offset ->
                                                 if (mobileLocked) return@detectTapGestures
@@ -1790,6 +1926,39 @@ fun TvPlayerScreen() {
                                 .fillMaxSize()
                                 .focusRequester(playerOverlayFocus)
                                 .focusable()
+                        )
+                    }
+
+                    val currentLiveChannel = if (playerMode == PlayerMediaMode.LIVE) liveStreams.getOrNull(currentLiveIndex) else null
+                    val currentVodItem = if (playerMode == PlayerMediaMode.VOD) vodStreams.getOrNull(currentVodIndex) else null
+                    val currentEpThumb = if (playerMode == PlayerMediaMode.SERIES) {
+                        flatSeriesEpisodes.getOrNull(currentEpisodeFlatIndex)?.second?.movieImage?.takeIf { it.isNotBlank() }
+                            ?: selectedSeriesMeta?.cover?.takeIf { it.isNotBlank() }
+                            ?: selectedSeries?.cover
+                    } else null
+                    val activeLogoUrl = when (playerMode) {
+                        PlayerMediaMode.LIVE -> currentLiveChannel?.streamIcon
+                        PlayerMediaMode.VOD -> selectedVodMeta?.cover ?: currentVodItem?.streamIcon
+                        PlayerMediaMode.SERIES -> currentEpThumb
+                    }
+                    val activeChannelNo = when (playerMode) {
+                        PlayerMediaMode.LIVE -> if (currentLiveIndex >= 0) currentLiveIndex + 1 else null
+                        PlayerMediaMode.VOD -> if (currentVodIndex >= 0) currentVodIndex + 1 else null
+                        PlayerMediaMode.SERIES -> if (currentEpisodeFlatIndex >= 0) currentEpisodeFlatIndex + 1 else null
+                    }
+                    val selectedAudioLabel = audioTrackOptions.firstOrNull { it.isSelected }?.label
+                    val hasActiveSubtitle = subtitleTrackOptions.any { it.isSelected }
+
+                    if (showZapBanner && !showControlsOverlay && !showDrawerInPlayer && !showTrackDialog) {
+                        SatelliteZapBanner(
+                            channelNumber = activeChannelNo,
+                            title = nowPlayingTitle,
+                            subtitle = nowPlayingSubtitle,
+                            logoUrl = activeLogoUrl,
+                            audioSummary = selectedAudioLabel,
+                            hasSubtitle = hasActiveSubtitle,
+                            isLive = playerMode == PlayerMediaMode.LIVE && durationMs <= 0L,
+                            modifier = Modifier.align(Alignment.BottomCenter)
                         )
                     }
 
