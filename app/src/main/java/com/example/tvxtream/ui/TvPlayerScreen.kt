@@ -65,6 +65,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
@@ -100,6 +101,7 @@ import kotlinx.coroutines.launch
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 import java.util.UUID
+import kotlin.math.abs
 
 private val TopBlue = Color(0xFF2B5B9A)
 private val ScreenBg = Color(0xFF363636)
@@ -722,7 +724,7 @@ fun TvPlayerScreen() {
     var gestureFeedback by remember { mutableStateOf<String?>(null) }
 
     var showDrawerInPlayer by remember { mutableStateOf(false) }
-    var showControlsOverlay by remember { mutableStateOf(true) }
+    var showControlsOverlay by remember { mutableStateOf(false) }
     var showTrackDialog by remember { mutableStateOf(false) }
     var audioTrackOptions by remember { mutableStateOf<List<MediaTrackOption>>(emptyList()) }
     var subtitleTrackOptions by remember { mutableStateOf<List<MediaTrackOption>>(emptyList()) }
@@ -821,6 +823,7 @@ fun TvPlayerScreen() {
         showDrawer = false
         showDrawerInPlayer = false
         showTrackDialog = false
+        showControlsOverlay = false
         runCatching { exoPlayer.stop() }
         playerVisible = false
     }
@@ -938,7 +941,7 @@ fun TvPlayerScreen() {
         nowPlayingSubtitle = epgByStreamId[item.streamId] ?: ""
         nowPlayingFavKey = "live_${item.streamId}"
         fallbackUrl = url2; currentUrl = url1; playerVisible = true
-        showDrawerInPlayer = false; showControlsOverlay = true; lastInteractionMs = System.currentTimeMillis()
+        showDrawerInPlayer = false; showControlsOverlay = false; lastInteractionMs = System.currentTimeMillis()
         if (resolvedIndex in liveStreams.indices) scope.launch { drawerLiveListState.scrollToItem(resolvedIndex) }
         history = storage.pushHistory(WatchHistoryItem("live_${item.streamId}", item.name, "Canlı · ${importOptions.streamFormat}", url1, url2, true, item.streamId))
         fetchEpg(prof, item.streamId)
@@ -963,7 +966,7 @@ fun TvPlayerScreen() {
         nowPlayingSubtitle = (selectedVodMeta?.rating ?: item.rating)?.takeIf { it.isNotBlank() } ?: ""
         nowPlayingFavKey = "vod_${item.streamId}"
         fallbackUrl = null; currentUrl = url; playerVisible = true
-        showDrawerInPlayer = false; showControlsOverlay = true; lastInteractionMs = System.currentTimeMillis()
+        showDrawerInPlayer = false; showControlsOverlay = false; lastInteractionMs = System.currentTimeMillis()
         if (resolvedIndex in vodStreams.indices) scope.launch { drawerVodListState.scrollToItem(resolvedIndex) }
         history = storage.pushHistory(WatchHistoryItem("vod_${item.streamId}", item.name, "Film · ${ext.uppercase()}", url))
     }
@@ -994,7 +997,7 @@ fun TvPlayerScreen() {
         currentEpisodeFlatIndex = resolvedIndex
         nowPlayingTitle = "$serieName | S${season.padStart(2, '0')}E${ep.episodeNum.toString().padStart(2, '0')}"
         nowPlayingSubtitle = epTitle; nowPlayingFavKey = null; fallbackUrl = null; currentUrl = url; playerVisible = true
-        showDrawerInPlayer = false; showControlsOverlay = true; lastInteractionMs = System.currentTimeMillis()
+        showDrawerInPlayer = false; showControlsOverlay = false; lastInteractionMs = System.currentTimeMillis()
         if (resolvedIndex in flatSeriesEpisodes.indices) scope.launch { drawerSeriesListState.scrollToItem(resolvedIndex) }
         history = storage.pushHistory(WatchHistoryItem("ep_${ep.id}", "$serieName · S${season}B${ep.episodeNum} - $epTitle", "Dizi · ${ext.uppercase()}", url))
     }
@@ -1619,7 +1622,7 @@ fun TvPlayerScreen() {
                                     Text("Son İzlenenler", color = AccentGold, style = MaterialTheme.typography.labelLarge)
                                     LazyColumn(modifier = Modifier.weight(1f)) {
                                         items(history.take(10), key = { it.id }) { h ->
-                                            AdaptiveListRow(isTv, false, onClick = { showDrawer = false; playerErrorText = null; nowPlayingTitle = h.title; nowPlayingSubtitle = h.subtitle; fallbackUrl = h.fallbackUrl; currentUrl = h.url; playerVisible = true }) {
+                                            AdaptiveListRow(isTv, false, onClick = { showDrawer = false; playerErrorText = null; nowPlayingTitle = h.title; nowPlayingSubtitle = h.subtitle; fallbackUrl = h.fallbackUrl; currentUrl = h.url; showControlsOverlay = false; playerVisible = true }) {
                                                 Text(h.title, color = Color(0xFFE5E7EB), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             }
                                         }
@@ -1646,12 +1649,34 @@ fun TvPlayerScreen() {
                                         when (ev.nativeKeyEvent.keyCode) {
                                             KeyEvent.KEYCODE_SEARCH, KeyEvent.KEYCODE_ASSIST, KeyEvent.KEYCODE_VOICE_ASSIST -> { hideImeNow(); true }
                                             KeyEvent.KEYCODE_LAST_CHANNEL -> { switchToLastLiveChannel(); true }
-                                            KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_MEDIA_NEXT -> { showControlsOverlay = true; stepPlayerMedia(1); true }
-                                            KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { showControlsOverlay = true; stepPlayerMedia(-1); true }
-                                            KeyEvent.KEYCODE_DPAD_UP -> if (!showControlsOverlay && !showDrawerInPlayer && !showTrackDialog) { showControlsOverlay = true; stepPlayerMedia(1); true } else false
-                                            KeyEvent.KEYCODE_DPAD_DOWN -> if (!showControlsOverlay && !showDrawerInPlayer && !showTrackDialog) { showControlsOverlay = true; stepPlayerMedia(-1); true } else false
-                                            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER ->
-                                                if (!showControlsOverlay && !showDrawerInPlayer && !showTrackDialog) { showControlsOverlay = true; true } else false
+                                            KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_MEDIA_NEXT -> { stepPlayerMedia(1); true }
+                                            KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { stepPlayerMedia(-1); true }
+                                            KeyEvent.KEYCODE_DPAD_UP -> {
+                                                if (!showControlsOverlay && !showDrawerInPlayer && !showTrackDialog) {
+                                                    stepPlayerMedia(1)
+                                                    true
+                                                } else false
+                                            }
+                                            KeyEvent.KEYCODE_DPAD_DOWN -> {
+                                                if (!showControlsOverlay && !showDrawerInPlayer && !showTrackDialog) {
+                                                    stepPlayerMedia(-1)
+                                                    true
+                                                } else false
+                                            }
+                                            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                                                if (!showDrawerInPlayer && !showTrackDialog) {
+                                                    lastInteractionMs = System.currentTimeMillis()
+                                                    showControlsOverlay = !showControlsOverlay
+                                                    true
+                                                } else false
+                                            }
+                                            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                                if (!showControlsOverlay && !showDrawerInPlayer && !showTrackDialog) {
+                                                    lastInteractionMs = System.currentTimeMillis()
+                                                    showControlsOverlay = true
+                                                    true
+                                                } else false
+                                            }
                                             KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_INFO, KeyEvent.KEYCODE_GUIDE -> { showControlsOverlay = true; showDrawerInPlayer = !showDrawerInPlayer; true }
                                             KeyEvent.KEYCODE_VOLUME_UP -> { adjustVolume(1); true }
                                             KeyEvent.KEYCODE_VOLUME_DOWN -> { adjustVolume(-1); true }
@@ -1712,7 +1737,7 @@ fun TvPlayerScreen() {
                                             onDragStart = { dragDeltaX = 0f },
                                             onHorizontalDrag = { _, dragAmount -> dragDeltaX += dragAmount },
                                             onDragEnd = {
-                                                if (!mobileLocked && kotlin.math.abs(dragDeltaX) > 70f) {
+                                                if (!mobileLocked && abs(dragDeltaX) > 70f) {
                                                     seekRelativeMs(if (dragDeltaX > 0) 10_000L else -10_000L)
                                                 }
                                             }
@@ -1724,12 +1749,12 @@ fun TvPlayerScreen() {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxHeight()
-                                        .width(with(androidx.compose.ui.platform.LocalDensity.current) { halfWidthPx.toDp() })
+                                        .width(with(LocalDensity.current) { halfWidthPx.toDp() })
                                         .align(Alignment.CenterStart)
                                         .pointerInput(Unit) {
                                             detectVerticalDragGestures { _, dragAmount ->
                                                 leftAcc -= dragAmount / 420f
-                                                if (kotlin.math.abs(leftAcc) >= 0.04f) {
+                                                if (abs(leftAcc) >= 0.04f) {
                                                     val next = ((phoneBrightness ?: 0.65f) + leftAcc).coerceIn(0.08f, 1.0f)
                                                     phoneBrightness = next
                                                     applyPlayerWindowFlags(activity, true, next)
@@ -1743,12 +1768,12 @@ fun TvPlayerScreen() {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxHeight()
-                                        .width(with(androidx.compose.ui.platform.LocalDensity.current) { halfWidthPx.toDp() })
+                                        .width(with(LocalDensity.current) { halfWidthPx.toDp() })
                                         .align(Alignment.CenterEnd)
                                         .pointerInput(Unit) {
                                             detectVerticalDragGestures { _, dragAmount ->
                                                 rightAcc -= dragAmount
-                                                if (kotlin.math.abs(rightAcc) >= 48f) {
+                                                if (abs(rightAcc) >= 48f) {
                                                     adjustVolume(if (rightAcc > 0) 1 else -1)
                                                     rightAcc = 0f
                                                 }
@@ -1760,7 +1785,12 @@ fun TvPlayerScreen() {
                     }
 
                     if (isTv && !showControlsOverlay && !showDrawerInPlayer && !showTrackDialog) {
-                        Box(modifier = Modifier.fillMaxSize().focusRequester(playerOverlayFocus).focusable().clickable { hideImeNow(); lastInteractionMs = System.currentTimeMillis(); showControlsOverlay = true })
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .focusRequester(playerOverlayFocus)
+                                .focusable()
+                        )
                     }
 
                     if (!isTv && mobileLocked) {
@@ -1771,7 +1801,7 @@ fun TvPlayerScreen() {
                         ) { Icon(Icons.Default.Lock, null, tint = AccentGold) }
                     }
 
-                    if (showControlsOverlay && !showDrawerInPlayer && !( !isTv && mobileLocked )) {
+                    if (showControlsOverlay && !showDrawerInPlayer && !(!isTv && mobileLocked)) {
                         Row(
                             modifier = Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xD9000000), Color.Transparent))).padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
