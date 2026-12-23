@@ -942,171 +942,6 @@ fun TvPlayerScreen() {
         else -> null
     }
 
-    LaunchedEffect(channelDigitTrigger) {
-        if (channelDigitTrigger == 0 || channelDigitBuffer.isEmpty()) return@LaunchedEffect
-        val snap = channelDigitBuffer
-        delay(1200)
-        if (channelDigitBuffer == snap) {
-            val number = snap.toIntOrNull()
-            channelDigitBuffer = ""
-            if (playerMode == PlayerMediaMode.LIVE && number != null && number >= 1) {
-                val targetIndex = number - 1
-                if (targetIndex in liveStreams.indices) {
-                    playLive(liveStreams[targetIndex], targetIndex)
-                }
-            }
-        }
-    }
-
-    LaunchedEffect(playerVisible, showControlsOverlay, showDrawerInPlayer, showTrackDialog, isPlaying, lastInteractionMs) {
-        if (playerVisible && showControlsOverlay && !showDrawerInPlayer && !showTrackDialog && isPlaying) {
-            delay(5000)
-            showControlsOverlay = false
-        }
-    }
-
-    LaunchedEffect(playerVisible, showControlsOverlay, showDrawerInPlayer, showTrackDialog) {
-        if (!playerVisible) return@LaunchedEffect
-        hideImeNow()
-        delay(80)
-        when {
-            showTrackDialog -> Unit
-            showDrawerInPlayer -> runCatching { drawerBackFocus.requestFocus() }
-            showControlsOverlay -> runCatching { playPauseFocus.requestFocus() }
-            else -> runCatching { playerOverlayFocus.requestFocus() }
-        }
-    }
-
-    LaunchedEffect(isLandscape, activeTab, selectedSeries?.seriesId, selectedVod?.streamId) {
-        if (isLandscape && !playerVisible && route == ScreenRoute.CATALOG && (selectedSeries != null || selectedVod != null)) {
-            delay(120)
-            runCatching { landscapeLeftFocus.requestFocus() }
-        }
-    }
-
-    LaunchedEffect(volumePercent) {
-        if (volumePercent != null) {
-            delay(1400)
-            volumePercent = null
-        }
-    }
-
-    LaunchedEffect(showDrawerInPlayer, playerMode, currentLiveIndex, currentEpisodeFlatIndex, currentVodIndex) {
-        if (!showDrawerInPlayer) return@LaunchedEffect
-        when (playerMode) {
-            PlayerMediaMode.LIVE -> {
-                if (currentLiveIndex in liveStreams.indices) drawerLiveListState.scrollToItem(currentLiveIndex)
-            }
-            PlayerMediaMode.SERIES -> {
-                if (currentEpisodeFlatIndex in flatSeriesEpisodes.indices) drawerSeriesListState.scrollToItem(currentEpisodeFlatIndex)
-            }
-            PlayerMediaMode.VOD -> {
-                if (currentVodIndex in vodStreams.indices) drawerVodListState.scrollToItem(currentVodIndex)
-            }
-        }
-    }
-
-    DisposableEffect(Unit) {
-        val listener = object : Player.Listener {
-            override fun onTracksChanged(tracks: Tracks) {
-                refreshTracks(tracks)
-            }
-
-            override fun onIsPlayingChanged(playing: Boolean) {
-                isPlaying = playing
-                if (playing) {
-                    playerErrorText = null
-                    reconnectingBanner = null
-                    reconnectAttempts = 0
-                }
-            }
-
-            override fun onPlayerError(error: PlaybackException) {
-                val alt = fallbackUrl
-                if (alt != null && alt != currentUrl) {
-                    fallbackUrl = null
-                    reconnectingBanner = "Alternatif akış deneniyor..."
-                    currentUrl = alt
-                    return
-                }
-
-                val isNetworkError = error.errorCode in listOf(
-                    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
-                    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
-                    PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE,
-                    PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
-                    PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW
-                )
-                if (playerMode == PlayerMediaMode.LIVE && isNetworkError && reconnectAttempts < 3 && currentUrl != null) {
-                    reconnectAttempts += 1
-                    val delayMs = (reconnectAttempts * 1500L).coerceAtMost(5000L)
-                    reconnectingBanner = "Yayın koptu, yeniden bağlanılıyor ($reconnectAttempts/3)..."
-                    scope.launch {
-                        delay(delayMs)
-                        val url = currentUrl ?: return@launch
-                        runCatching {
-                            exoPlayer.setMediaItem(MediaItem.fromUri(url))
-                            exoPlayer.prepare()
-                            exoPlayer.play()
-                        }
-                    }
-                    return
-                }
-
-                reconnectingBanner = null
-                playerErrorText = when (error.errorCode) {
-                    PlaybackException.ERROR_CODE_DECODING_FAILED,
-                    PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ->
-                        "Codec/Decoder hatası (${error.errorCodeName}). Bu yayında ses veya görüntü çözülemedi."
-                    else -> "Oynatma hatası: ${error.errorCodeName}"
-                }
-            }
-        }
-        exoPlayer.addListener(listener)
-        onDispose {
-            exoPlayer.removeListener(listener)
-            runCatching { exoPlayer.release() }
-            applyPlayerWindowFlags(activity, false)
-            runCatching { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
-        }
-    }
-
-    DisposableEffect(playerVisible) {
-        if (playerVisible) {
-            hideImeNow()
-            runCatching { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE }
-            applyPlayerWindowFlags(activity, true)
-        } else {
-            applyPlayerWindowFlags(activity, false)
-            runCatching { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
-        }
-        onDispose {
-            if (playerVisible) applyPlayerWindowFlags(activity, false)
-        }
-    }
-
-    LaunchedEffect(playerVisible) {
-        while (playerVisible) {
-            positionMs = runCatching { exoPlayer.currentPosition.coerceAtLeast(0L) }.getOrDefault(0L)
-            durationMs = runCatching { exoPlayer.duration.coerceAtLeast(0L) }.getOrDefault(0L)
-            delay(500)
-        }
-    }
-
-    LaunchedEffect(currentUrl) {
-        val url = currentUrl ?: return@LaunchedEffect
-        audioTrackOptions = emptyList()
-        subtitleTrackOptions = emptyList()
-        runCatching {
-            exoPlayer.setMediaItem(MediaItem.fromUri(url))
-            exoPlayer.prepare()
-            exoPlayer.play()
-        }.onFailure {
-            reconnectingBanner = null
-            playerErrorText = "Akış başlatılamadı"
-        }
-    }
-
     fun fetchEpg(profile: XtreamProfile, streamId: Int) {
         scope.launch {
             runCatching {
@@ -1357,6 +1192,171 @@ fun TvPlayerScreen() {
                 openVod(v)
                 playVod(v, next)
             }
+        }
+    }
+
+    LaunchedEffect(channelDigitTrigger) {
+        if (channelDigitTrigger == 0 || channelDigitBuffer.isEmpty()) return@LaunchedEffect
+        val snap = channelDigitBuffer
+        delay(1200)
+        if (channelDigitBuffer == snap) {
+            val number = snap.toIntOrNull()
+            channelDigitBuffer = ""
+            if (playerMode == PlayerMediaMode.LIVE && number != null && number >= 1) {
+                val targetIndex = number - 1
+                if (targetIndex in liveStreams.indices) {
+                    playLive(liveStreams[targetIndex], targetIndex)
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(playerVisible, showControlsOverlay, showDrawerInPlayer, showTrackDialog, isPlaying, lastInteractionMs) {
+        if (playerVisible && showControlsOverlay && !showDrawerInPlayer && !showTrackDialog && isPlaying) {
+            delay(5000)
+            showControlsOverlay = false
+        }
+    }
+
+    LaunchedEffect(playerVisible, showControlsOverlay, showDrawerInPlayer, showTrackDialog) {
+        if (!playerVisible) return@LaunchedEffect
+        hideImeNow()
+        delay(80)
+        when {
+            showTrackDialog -> Unit
+            showDrawerInPlayer -> runCatching { drawerBackFocus.requestFocus() }
+            showControlsOverlay -> runCatching { playPauseFocus.requestFocus() }
+            else -> runCatching { playerOverlayFocus.requestFocus() }
+        }
+    }
+
+    LaunchedEffect(isLandscape, activeTab, selectedSeries?.seriesId, selectedVod?.streamId) {
+        if (isLandscape && !playerVisible && route == ScreenRoute.CATALOG && (selectedSeries != null || selectedVod != null)) {
+            delay(120)
+            runCatching { landscapeLeftFocus.requestFocus() }
+        }
+    }
+
+    LaunchedEffect(volumePercent) {
+        if (volumePercent != null) {
+            delay(1400)
+            volumePercent = null
+        }
+    }
+
+    LaunchedEffect(showDrawerInPlayer, playerMode, currentLiveIndex, currentEpisodeFlatIndex, currentVodIndex) {
+        if (!showDrawerInPlayer) return@LaunchedEffect
+        when (playerMode) {
+            PlayerMediaMode.LIVE -> {
+                if (currentLiveIndex in liveStreams.indices) drawerLiveListState.scrollToItem(currentLiveIndex)
+            }
+            PlayerMediaMode.SERIES -> {
+                if (currentEpisodeFlatIndex in flatSeriesEpisodes.indices) drawerSeriesListState.scrollToItem(currentEpisodeFlatIndex)
+            }
+            PlayerMediaMode.VOD -> {
+                if (currentVodIndex in vodStreams.indices) drawerVodListState.scrollToItem(currentVodIndex)
+            }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        val listener = object : Player.Listener {
+            override fun onTracksChanged(tracks: Tracks) {
+                refreshTracks(tracks)
+            }
+
+            override fun onIsPlayingChanged(playing: Boolean) {
+                isPlaying = playing
+                if (playing) {
+                    playerErrorText = null
+                    reconnectingBanner = null
+                    reconnectAttempts = 0
+                }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                val alt = fallbackUrl
+                if (alt != null && alt != currentUrl) {
+                    fallbackUrl = null
+                    reconnectingBanner = "Alternatif akış deneniyor..."
+                    currentUrl = alt
+                    return
+                }
+
+                val isNetworkError = error.errorCode in listOf(
+                    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+                    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+                    PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE,
+                    PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+                    PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW
+                )
+                if (playerMode == PlayerMediaMode.LIVE && isNetworkError && reconnectAttempts < 3 && currentUrl != null) {
+                    reconnectAttempts += 1
+                    val delayMs = (reconnectAttempts * 1500L).coerceAtMost(5000L)
+                    reconnectingBanner = "Yayın koptu, yeniden bağlanılıyor ($reconnectAttempts/3)..."
+                    scope.launch {
+                        delay(delayMs)
+                        val url = currentUrl ?: return@launch
+                        runCatching {
+                            exoPlayer.setMediaItem(MediaItem.fromUri(url))
+                            exoPlayer.prepare()
+                            exoPlayer.play()
+                        }
+                    }
+                    return
+                }
+
+                reconnectingBanner = null
+                playerErrorText = when (error.errorCode) {
+                    PlaybackException.ERROR_CODE_DECODING_FAILED,
+                    PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ->
+                        "Codec/Decoder hatası (${error.errorCodeName}). Bu yayında ses veya görüntü çözülemedi."
+                    else -> "Oynatma hatası: ${error.errorCodeName}"
+                }
+            }
+        }
+        exoPlayer.addListener(listener)
+        onDispose {
+            exoPlayer.removeListener(listener)
+            runCatching { exoPlayer.release() }
+            applyPlayerWindowFlags(activity, false)
+            runCatching { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+        }
+    }
+
+    DisposableEffect(playerVisible) {
+        if (playerVisible) {
+            hideImeNow()
+            runCatching { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE }
+            applyPlayerWindowFlags(activity, true)
+        } else {
+            applyPlayerWindowFlags(activity, false)
+            runCatching { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+        }
+        onDispose {
+            if (playerVisible) applyPlayerWindowFlags(activity, false)
+        }
+    }
+
+    LaunchedEffect(playerVisible) {
+        while (playerVisible) {
+            positionMs = runCatching { exoPlayer.currentPosition.coerceAtLeast(0L) }.getOrDefault(0L)
+            durationMs = runCatching { exoPlayer.duration.coerceAtLeast(0L) }.getOrDefault(0L)
+            delay(500)
+        }
+    }
+
+    LaunchedEffect(currentUrl) {
+        val url = currentUrl ?: return@LaunchedEffect
+        audioTrackOptions = emptyList()
+        subtitleTrackOptions = emptyList()
+        runCatching {
+            exoPlayer.setMediaItem(MediaItem.fromUri(url))
+            exoPlayer.prepare()
+            exoPlayer.play()
+        }.onFailure {
+            reconnectingBanner = null
+            playerErrorText = "Akış başlatılamadı"
         }
     }
 
