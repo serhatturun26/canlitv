@@ -865,6 +865,7 @@ fun TvPlayerScreen() {
 
     fun hideImeNow() {
         searchOpen = false
+        showDrawer = false
         focusManager.clearFocus(force = true)
         keyboardController?.hide()
         activity?.currentFocus?.clearFocus()
@@ -898,6 +899,7 @@ fun TvPlayerScreen() {
 
     fun closePlayer() {
         playerErrorText = null
+        showDrawer = false
         showDrawerInPlayer = false
         showTrackDialog = false
         runCatching { exoPlayer.stop() }
@@ -1325,604 +1327,606 @@ fun TvPlayerScreen() {
         }
 
         Box(modifier = Modifier.fillMaxSize().background(ScreenBg)) {
-            val hideTopBarForDetail = !isLandscape && route == ScreenRoute.CATALOG && (
-                (activeTab == CatalogTab.SERIES && selectedSeries != null) ||
-                    (activeTab == CatalogTab.VOD && selectedVod != null)
-                )
+            if (!playerVisible) {
+                val hideTopBarForDetail = !isLandscape && route == ScreenRoute.CATALOG && (
+                    (activeTab == CatalogTab.SERIES && selectedSeries != null) ||
+                        (activeTab == CatalogTab.VOD && selectedVod != null)
+                    )
 
-            Scaffold(
-                containerColor = ScreenBg,
-                topBar = {
-                    if (!hideTopBarForDetail) {
-                        TopAppBar(
-                            colors = TopAppBarDefaults.topAppBarColors(containerColor = TopBlue),
-                            navigationIcon = {
-                                if (route == ScreenRoute.ADD_XTREAM || route == ScreenRoute.ADD_URL) {
-                                    TvFocusableBox(modifier = Modifier.size(48.dp), onClick = { route = ScreenRoute.PLAYLISTS }) {
-                                        Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White)
-                                    }
-                                } else {
-                                    TvFocusableBox(modifier = Modifier.size(48.dp), onClick = { showDrawer = !showDrawer }) {
-                                        Icon(Icons.Default.Menu, null, tint = Color.White)
-                                    }
-                                }
-                            },
-                            title = {
-                                if (searchOpen && route == ScreenRoute.CATALOG && !playerVisible) {
-                                    OutlinedTextField(
-                                        value = searchQuery,
-                                        onValueChange = { searchQuery = it },
-                                        singleLine = true,
-                                        placeholder = { Text("Ara...", color = Color(0xFFE0E7FF)) },
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                } else {
-                                    val title = when (route) {
-                                        ScreenRoute.PLAYLISTS -> "Çalma Listeleri"
-                                        ScreenRoute.ADD_XTREAM -> "Xtream kodu giriş"
-                                        ScreenRoute.ADD_URL -> "URL Ekle"
-                                        ScreenRoute.CATALOG -> activeProfile?.title ?: "Çalma Listeleri"
-                                    }
-                                    Text(title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                            },
-                            actions = {
-                                when (route) {
-                                    ScreenRoute.PLAYLISTS -> {
-                                        Box {
-                                            TvFocusableBox(modifier = Modifier.size(48.dp), onClick = { showAddMenu = true }) {
-                                                Icon(Icons.Default.MoreVert, null, tint = Color.White)
-                                            }
-                                            DropdownMenu(
-                                                expanded = showAddMenu,
-                                                onDismissRequest = { showAddMenu = false },
-                                                containerColor = Color(0xFF232325)
-                                            ) {
-                                                DropdownMenuItem(
-                                                    text = { Text("QR ile Liste Yükle", color = AccentGold) },
-                                                    onClick = { showAddMenu = false; showQrDialog = true }
-                                                )
-                                                DropdownMenuItem(
-                                                    text = { Text("URL Ekle", color = Color.White) },
-                                                    onClick = { showAddMenu = false; route = ScreenRoute.ADD_URL }
-                                                )
-                                                DropdownMenuItem(
-                                                    text = { Text("Xtream kodu giriş", color = Color.White) },
-                                                    onClick = { showAddMenu = false; route = ScreenRoute.ADD_XTREAM }
-                                                )
-                                            }
+                Scaffold(
+                    containerColor = ScreenBg,
+                    topBar = {
+                        if (!hideTopBarForDetail) {
+                            TopAppBar(
+                                colors = TopAppBarDefaults.topAppBarColors(containerColor = TopBlue),
+                                navigationIcon = {
+                                    if (route == ScreenRoute.ADD_XTREAM || route == ScreenRoute.ADD_URL) {
+                                        TvFocusableBox(modifier = Modifier.size(48.dp), onClick = { route = ScreenRoute.PLAYLISTS }) {
+                                            Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White)
+                                        }
+                                    } else {
+                                        TvFocusableBox(modifier = Modifier.size(48.dp), onClick = { showDrawer = !showDrawer }) {
+                                            Icon(Icons.Default.Menu, null, tint = Color.White)
                                         }
                                     }
-                                    ScreenRoute.ADD_XTREAM -> {
-                                        TvFocusableBox(modifier = Modifier.size(48.dp), onClick = {
-                                            val cleanHost = normalizeHostInput(formHost)
-                                            val u = formUser.trim()
-                                            val p = formPass.trim()
-                                            if (cleanHost.isNotBlank() && u.isNotBlank() && p.isNotBlank()) {
-                                                val prof = XtreamProfile(
-                                                    id = UUID.randomUUID().toString(),
-                                                    title = formTitle.ifBlank { u },
-                                                    host = cleanHost,
-                                                    username = u,
-                                                    password = p
-                                                )
-                                                storage.saveImportOptions(importOptions)
-                                                applyUploadedProfile(prof)
-                                            }
-                                        }) {
-                                            Icon(Icons.Default.Check, null, tint = Color.White)
-                                        }
-                                    }
-                                    ScreenRoute.ADD_URL -> {
-                                        TvFocusableBox(modifier = Modifier.size(48.dp), onClick = {
-                                            val raw = formM3uUrl.trim()
-                                            if (raw.isNotBlank()) {
-                                                val prof = XtreamProfile(
-                                                    id = UUID.randomUUID().toString(),
-                                                    title = formTitle.ifBlank { "M3U Liste" },
-                                                    host = normalizeHostInput(raw),
-                                                    username = "",
-                                                    password = ""
-                                                )
-                                                applyUploadedProfile(prof)
-                                            }
-                                        }) {
-                                            Icon(Icons.Default.Check, null, tint = Color.White)
-                                        }
-                                    }
-                                    ScreenRoute.CATALOG -> {
-                                        TvFocusableBox(modifier = Modifier.size(48.dp), onClick = { searchOpen = !searchOpen; if (!searchOpen) searchQuery = "" }) {
-                                            Icon(Icons.Default.Search, null, tint = Color.White)
-                                        }
-                                        TvFocusableBox(modifier = Modifier.size(48.dp), onClick = { activeProfile?.let { loadCatalog(it) } }) {
-                                            Icon(Icons.Default.Refresh, null, tint = Color.White)
-                                        }
-                                        Box {
-                                            TvFocusableBox(modifier = Modifier.size(48.dp), onClick = { showAddMenu = true }) {
-                                                Icon(Icons.Default.MoreVert, null, tint = Color.White)
-                                            }
-                                            DropdownMenu(
-                                                expanded = showAddMenu,
-                                                onDismissRequest = { showAddMenu = false },
-                                                containerColor = Color(0xFF232325)
-                                            ) {
-                                                DropdownMenuItem(
-                                                    text = { Text("QR ile Liste Yükle", color = AccentGold) },
-                                                    onClick = { showAddMenu = false; showQrDialog = true }
-                                                )
-                                                DropdownMenuItem(
-                                                    text = { Text("Çalma Listeleri", color = Color.White) },
-                                                    onClick = { showAddMenu = false; route = ScreenRoute.PLAYLISTS }
-                                                )
-                                                DropdownMenuItem(
-                                                    text = { Text("Xtream kodu giriş", color = Color.White) },
-                                                    onClick = { showAddMenu = false; route = ScreenRoute.ADD_XTREAM }
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        )
-                    }
-                }
-            ) { innerPadding ->
-                Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-                    when (route) {
-                        ScreenRoute.PLAYLISTS -> {
-                            Column(
-                                modifier = Modifier.fillMaxSize().padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                if (profiles.isEmpty()) {
-                                    Column(
-                                        modifier = Modifier.fillMaxSize(),
-                                        verticalArrangement = Arrangement.Center,
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        Text(
-                                            "TV kanalları için M3U veya XSPF dosyalarına veya linklerine ulaşabilmek için TV sağlayıcınız ile iletişim kurun",
-                                            color = Color(0xFFD1D5DB),
-                                            textAlign = TextAlign.Center,
-                                            modifier = Modifier.padding(horizontal = 24.dp)
+                                },
+                                title = {
+                                    if (searchOpen && route == ScreenRoute.CATALOG) {
+                                        OutlinedTextField(
+                                            value = searchQuery,
+                                            onValueChange = { searchQuery = it },
+                                            singleLine = true,
+                                            placeholder = { Text("Ara...", color = Color(0xFFE0E7FF)) },
+                                            modifier = Modifier.fillMaxWidth()
                                         )
-                                        Spacer(Modifier.height(16.dp))
-                                        TvFocusableBox(modifier = Modifier.height(48.dp).padding(horizontal = 20.dp), onClick = { showQrDialog = true }) {
-                                            Text("QR ile Liste Yükle", color = Color.White, fontWeight = FontWeight.Bold)
+                                    } else {
+                                        val title = when (route) {
+                                            ScreenRoute.PLAYLISTS -> "Çalma Listeleri"
+                                            ScreenRoute.ADD_XTREAM -> "Xtream kodu giriş"
+                                            ScreenRoute.ADD_URL -> "URL Ekle"
+                                            ScreenRoute.CATALOG -> activeProfile?.title ?: "Çalma Listeleri"
                                         }
-                                        Spacer(Modifier.height(10.dp))
-                                        TvFocusableBox(modifier = Modifier.height(48.dp).padding(horizontal = 16.dp), onClick = { showAddMenu = true }) {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Icon(Icons.Default.Add, null, tint = Color.White)
-                                                Spacer(Modifier.width(6.dp))
-                                                Text("Çalma listesi ekle", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                                        Text(title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                },
+                                actions = {
+                                    when (route) {
+                                        ScreenRoute.PLAYLISTS -> {
+                                            Box {
+                                                TvFocusableBox(modifier = Modifier.size(48.dp), onClick = { showAddMenu = true }) {
+                                                    Icon(Icons.Default.MoreVert, null, tint = Color.White)
+                                                }
+                                                DropdownMenu(
+                                                    expanded = showAddMenu,
+                                                    onDismissRequest = { showAddMenu = false },
+                                                    containerColor = Color(0xFF232325)
+                                                ) {
+                                                    DropdownMenuItem(
+                                                        text = { Text("QR ile Liste Yükle", color = AccentGold) },
+                                                        onClick = { showAddMenu = false; showQrDialog = true }
+                                                    )
+                                                    DropdownMenuItem(
+                                                        text = { Text("URL Ekle", color = Color.White) },
+                                                        onClick = { showAddMenu = false; route = ScreenRoute.ADD_URL }
+                                                    )
+                                                    DropdownMenuItem(
+                                                        text = { Text("Xtream kodu giriş", color = Color.White) },
+                                                        onClick = { showAddMenu = false; route = ScreenRoute.ADD_XTREAM }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        ScreenRoute.ADD_XTREAM -> {
+                                            TvFocusableBox(modifier = Modifier.size(48.dp), onClick = {
+                                                val cleanHost = normalizeHostInput(formHost)
+                                                val u = formUser.trim()
+                                                val p = formPass.trim()
+                                                if (cleanHost.isNotBlank() && u.isNotBlank() && p.isNotBlank()) {
+                                                    val prof = XtreamProfile(
+                                                        id = UUID.randomUUID().toString(),
+                                                        title = formTitle.ifBlank { u },
+                                                        host = cleanHost,
+                                                        username = u,
+                                                        password = p
+                                                    )
+                                                    storage.saveImportOptions(importOptions)
+                                                    applyUploadedProfile(prof)
+                                                }
+                                            }) {
+                                                Icon(Icons.Default.Check, null, tint = Color.White)
+                                            }
+                                        }
+                                        ScreenRoute.ADD_URL -> {
+                                            TvFocusableBox(modifier = Modifier.size(48.dp), onClick = {
+                                                val raw = formM3uUrl.trim()
+                                                if (raw.isNotBlank()) {
+                                                    val prof = XtreamProfile(
+                                                        id = UUID.randomUUID().toString(),
+                                                        title = formTitle.ifBlank { "M3U Liste" },
+                                                        host = normalizeHostInput(raw),
+                                                        username = "",
+                                                        password = ""
+                                                    )
+                                                    applyUploadedProfile(prof)
+                                                }
+                                            }) {
+                                                Icon(Icons.Default.Check, null, tint = Color.White)
+                                            }
+                                        }
+                                        ScreenRoute.CATALOG -> {
+                                            TvFocusableBox(modifier = Modifier.size(48.dp), onClick = { searchOpen = !searchOpen; if (!searchOpen) searchQuery = "" }) {
+                                                Icon(Icons.Default.Search, null, tint = Color.White)
+                                            }
+                                            TvFocusableBox(modifier = Modifier.size(48.dp), onClick = { activeProfile?.let { loadCatalog(it) } }) {
+                                                Icon(Icons.Default.Refresh, null, tint = Color.White)
+                                            }
+                                            Box {
+                                                TvFocusableBox(modifier = Modifier.size(48.dp), onClick = { showAddMenu = true }) {
+                                                    Icon(Icons.Default.MoreVert, null, tint = Color.White)
+                                                }
+                                                DropdownMenu(
+                                                    expanded = showAddMenu,
+                                                    onDismissRequest = { showAddMenu = false },
+                                                    containerColor = Color(0xFF232325)
+                                                ) {
+                                                    DropdownMenuItem(
+                                                        text = { Text("QR ile Liste Yükle", color = AccentGold) },
+                                                        onClick = { showAddMenu = false; showQrDialog = true }
+                                                    )
+                                                    DropdownMenuItem(
+                                                        text = { Text("Çalma Listeleri", color = Color.White) },
+                                                        onClick = { showAddMenu = false; route = ScreenRoute.PLAYLISTS }
+                                                    )
+                                                    DropdownMenuItem(
+                                                        text = { Text("Xtream kodu giriş", color = Color.White) },
+                                                        onClick = { showAddMenu = false; route = ScreenRoute.ADD_XTREAM }
+                                                    )
+                                                }
                                             }
                                         }
                                     }
-                                } else {
-                                    profiles.forEach { prof ->
-                                        TvListRow(
-                                            selected = prof.id == activeId,
-                                            onClick = {
-                                                activeId = prof.id
-                                                storage.saveActiveProfileId(prof.id)
-                                                route = ScreenRoute.CATALOG
-                                                loadCatalog(prof)
-                                            }
+                                }
+                            )
+                        }
+                    }
+                ) { innerPadding ->
+                    Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+                        when (route) {
+                            ScreenRoute.PLAYLISTS -> {
+                                Column(
+                                    modifier = Modifier.fillMaxSize().padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    if (profiles.isEmpty()) {
+                                        Column(
+                                            modifier = Modifier.fillMaxSize(),
+                                            verticalArrangement = Arrangement.Center,
+                                            horizontalAlignment = Alignment.CenterHorizontally
                                         ) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(prof.title, color = Color.White, fontWeight = FontWeight.SemiBold)
-                                                Text("${prof.host} · ${prof.username}", color = Color(0xFFCBD5E1), style = MaterialTheme.typography.bodySmall)
+                                            Text(
+                                                "TV kanalları için M3U veya XSPF dosyalarına veya linklerine ulaşabilmek için TV sağlayıcınız ile iletişim kurun",
+                                                color = Color(0xFFD1D5DB),
+                                                textAlign = TextAlign.Center,
+                                                modifier = Modifier.padding(horizontal = 24.dp)
+                                            )
+                                            Spacer(Modifier.height(16.dp))
+                                            TvFocusableBox(modifier = Modifier.height(48.dp).padding(horizontal = 20.dp), onClick = { showQrDialog = true }) {
+                                                Text("QR ile Liste Yükle", color = Color.White, fontWeight = FontWeight.Bold)
                                             }
-                                            if (prof.id == activeId) Icon(Icons.Default.Check, null, tint = AccentGold)
-                                        }
-                                    }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        TvFocusableBox(modifier = Modifier.height(44.dp).padding(horizontal = 14.dp), onClick = { showQrDialog = true }) {
-                                            Text("QR Yükle", color = AccentGold, fontWeight = FontWeight.Bold)
-                                        }
-                                        TvFocusableBox(modifier = Modifier.height(44.dp).padding(horizontal = 14.dp), onClick = { showAddMenu = true }) {
-                                            Text("+ Çalma listesi ekle", color = Color.White)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        ScreenRoute.ADD_XTREAM -> {
-                            LazyColumn(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                                item { Text("Xtream kodu giriş bilgileri", color = Color(0xFFE5E7EB)) }
-                                item { OutlinedTextField(value = formHost, onValueChange = { formHost = it }, placeholder = { Text("Sunucu:Port", color = Color(0xFF9CA3AF)) }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
-                                item { OutlinedTextField(value = formUser, onValueChange = { formUser = it }, placeholder = { Text("Giriş", color = Color(0xFF9CA3AF)) }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
-                                item {
-                                    OutlinedTextField(
-                                        value = formPass, onValueChange = { formPass = it },
-                                        placeholder = { Text("Parola", color = Color(0xFF9CA3AF)) }, singleLine = true,
-                                        visualTransformation = if (formPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                                        trailingIcon = { TextButton(onClick = { formPasswordVisible = !formPasswordVisible }) { Text(if (formPasswordVisible) "Gizle" else "Göster", color = Color.White) } },
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                }
-                                item { OutlinedTextField(value = formTitle, onValueChange = { formTitle = it }, placeholder = { Text("Oynatma listesi ismi (Opsiyonel)", color = Color(0xFF9CA3AF)) }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
-                                item {
-                                    OutlinedCard(modifier = Modifier.fillMaxWidth()) {
-                                        Column(modifier = Modifier.padding(12.dp)) {
-                                            Text("Akış formatı", color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall)
-                                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 6.dp)) {
-                                                listOf("TS", "HLS").forEach { fmt ->
-                                                    FilterChip(selected = importOptions.streamFormat == fmt, onClick = { importOptions = importOptions.copy(streamFormat = fmt) }, label = { Text(fmt) })
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                                item { ToggleRow("Canlı Kanalları İçe Aktar", importOptions.importLive) { importOptions = importOptions.copy(importLive = it) } }
-                                item { ToggleRow("Dizileri İçe Aktar", importOptions.importSeries) { importOptions = importOptions.copy(importSeries = it) } }
-                                item { ToggleRow("Seç-izle'leri İçe Aktar", importOptions.importVod) { importOptions = importOptions.copy(importVod = it) } }
-                            }
-                        }
-
-                        ScreenRoute.ADD_URL -> {
-                            Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                                Text("Lütfen çalma listeniz için bir URL girin", color = Color(0xFFE5E7EB))
-                                OutlinedTextField(value = formM3uUrl, onValueChange = { formM3uUrl = it }, label = { Text("Oynatma listesi URL", color = Color.White) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                                OutlinedTextField(value = formTitle, onValueChange = { formTitle = it }, placeholder = { Text("Oynatma listesi ismi (Opsiyonel)", color = Color(0xFF9CA3AF)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { formCatchHeaders = !formCatchHeaders }) {
-                                    Text(if (formCatchHeaders) "▾" else "▸", color = Color.White)
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("YAKALA", color = Color.White, fontWeight = FontWeight.Medium)
-                                }
-                                if (formCatchHeaders) {
-                                    OutlinedTextField(value = formUserAgent, onValueChange = { formUserAgent = it }, placeholder = { Text("User-Agent", color = Color(0xFF9CA3AF)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                                }
-                            }
-                        }
-
-                        ScreenRoute.CATALOG -> {
-                            val activeSerie = selectedSeries
-                            val activeVod = selectedVod
-
-                            if (isLandscape && activeTab == CatalogTab.SERIES && activeSerie != null) {
-                                val filteredSeries = seriesList.filter { searchQuery.isBlank() || it.name.contains(searchQuery, ignoreCase = true) }
-                                val catTitle = seriesCategories.firstOrNull { it.categoryId == activeSerie.categoryId }?.categoryName ?: "Diziler"
-                                val backdropUrl = selectedSeriesMeta?.backdropPath?.firstOrNull()?.takeIf { it.isNotBlank() } ?: selectedSeriesMeta?.cover?.takeIf { it.isNotBlank() } ?: activeSerie.cover
-                                val seriesLangTags = extractTitleLanguageTags(selectedSeriesMeta?.name ?: activeSerie.name)
-
-                                Box(modifier = Modifier.fillMaxSize().background(Color(0xFF232624))) {
-                                    if (!backdropUrl.isNullOrBlank()) {
-                                        AsyncImage(model = backdropUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                                        Box(modifier = Modifier.fillMaxSize().background(Color(0xBF202422)))
-                                    }
-                                    Row(modifier = Modifier.fillMaxSize()) {
-                                        Column(modifier = Modifier.weight(0.46f).fillMaxHeight().background(Color(0xD91A1D1B))) {
-                                            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                TvFocusableBox(focusRequester = landscapeLeftFocus, modifier = Modifier.size(44.dp), onClick = { expandedSeasonKey = null; selectedSeries = null; selectedSeriesMeta = null }) {
-                                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White)
-                                                }
-                                                Text(catTitle, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp))
-                                            }
-                                            LazyColumn(state = landscapeLeftListState, modifier = Modifier.fillMaxSize()) {
-                                                items(filteredSeries, key = { it.seriesId }) { s ->
-                                                    val isSelected = s.seriesId == activeSerie.seriesId
-                                                    TvListRow(selected = isSelected, onClick = { openSeries(s) }) {
-                                                        LogoBox(s.cover, s.name, size = 48.dp)
-                                                        Spacer(Modifier.width(10.dp))
-                                                        Text(s.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        Column(modifier = Modifier.weight(0.54f).fillMaxHeight().background(Color(0xB8252B27))) {
-                                            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                TvFocusableBox(modifier = Modifier.size(44.dp), onClick = { expandedSeasonKey = null; selectedSeries = null; selectedSeriesMeta = null }) {
-                                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White)
-                                                }
-                                                Text("Bölümler", color = Color.White, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 6.dp))
-                                            }
-                                            if (seriesLangTags.isNotEmpty()) Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) { LanguageBadgesRow(seriesLangTags, emptyList()) }
-                                            if (loadingEpisodes) {
-                                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color.White) }
-                                            } else {
-                                                LazyColumn(modifier = Modifier.fillMaxSize()) {
-                                                    items(flatSeriesEpisodes.size) { idx ->
-                                                        val (seasonKey, ep) = flatSeriesEpisodes[idx]
-                                                        val isEpSelected = ep.id == playingEpisodeId
-                                                        val epTitle = ep.title.ifBlank { "${activeSerie.name} | S${seasonKey.padStart(2, '0')}E${ep.episodeNum.toString().padStart(2, '0')}" }
-                                                        val epThumb = ep.movieImage?.takeIf { it.isNotBlank() } ?: ep.info?.movieImage?.takeIf { it.isNotBlank() } ?: ep.info?.image?.takeIf { it.isNotBlank() } ?: selectedSeriesMeta?.cover?.takeIf { it.isNotBlank() } ?: activeSerie.cover
-                                                        TvListRow(selected = isEpSelected, onClick = { playEpisode(activeSerie.name, seasonKey, ep, idx) }) {
-                                                            LogoBox(epThumb, activeSerie.name, size = 56.dp)
-                                                            Spacer(Modifier.width(12.dp))
-                                                            Text(epTitle, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                                return@Box
-                            }
-
-                            if (isLandscape && activeTab == CatalogTab.VOD && activeVod != null) {
-                                val filteredVod = vodStreams.filter { searchQuery.isBlank() || it.name.contains(searchQuery, ignoreCase = true) }
-                                val catTitle = vodCategories.firstOrNull { it.categoryId == activeVod.categoryId }?.categoryName ?: "Seç-İzle"
-                                val favKey = "vod_${activeVod.streamId}"
-                                val meta = selectedVodMeta
-                                val backdropUrl = meta?.backdrop ?: meta?.cover ?: activeVod.streamIcon
-                                val ratingText = meta?.rating ?: activeVod.rating
-                                val plotText = meta?.plot ?: readPropString(activeVod, "plot", "description", "overview") ?: ""
-                                val castText = meta?.cast ?: readPropString(activeVod, "cast") ?: ""
-                                val actorsText = meta?.actors ?: readPropString(activeVod, "actors", "starring") ?: ""
-                                val directorText = meta?.director ?: readPropString(activeVod, "director") ?: ""
-                                val genreText = meta?.genre ?: readPropString(activeVod, "genre") ?: ""
-
-                                Box(modifier = Modifier.fillMaxSize().background(Color(0xFF232624))) {
-                                    if (!backdropUrl.isNullOrBlank()) {
-                                        AsyncImage(model = backdropUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                                        Box(modifier = Modifier.fillMaxSize().background(Color(0xBF202422)))
-                                    }
-                                    Row(modifier = Modifier.fillMaxSize()) {
-                                        Column(modifier = Modifier.weight(0.42f).fillMaxHeight().background(Color(0xD91A1D1B))) {
-                                            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                TvFocusableBox(focusRequester = landscapeLeftFocus, modifier = Modifier.size(44.dp), onClick = { selectedVod = null; selectedVodMeta = null }) {
-                                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White)
-                                                }
-                                                Text(catTitle, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp))
-                                            }
-                                            LazyColumn(state = landscapeLeftListState, modifier = Modifier.fillMaxSize()) {
-                                                items(filteredVod.size) { idx ->
-                                                    val v = filteredVod[idx]
-                                                    val isSelected = v.streamId == activeVod.streamId
-                                                    TvListRow(selected = isSelected, onClick = { openVod(v) }) {
-                                                        LogoBox(v.streamIcon, v.name, size = 48.dp)
-                                                        Spacer(Modifier.width(10.dp))
-                                                        Text(v.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        LazyColumn(modifier = Modifier.weight(0.58f).fillMaxHeight().background(Color(0xB8252B27)), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                            item {
+                                            Spacer(Modifier.height(10.dp))
+                                            TvFocusableBox(modifier = Modifier.height(48.dp).padding(horizontal = 16.dp), onClick = { showAddMenu = true }) {
                                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    Surface(shape = RoundedCornerShape(4.dp), modifier = Modifier.width(100.dp).height(145.dp)) { LogoBox(meta?.cover ?: activeVod.streamIcon, activeVod.name, size = 145.dp, fillWidth = true) }
-                                                    Spacer(Modifier.width(14.dp))
-                                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                        Text(meta?.name ?: activeVod.name, color = Color.White, style = MaterialTheme.typography.titleLarge)
-                                                        if (!ratingText.isNullOrBlank()) Text("★ $ratingText", color = Color.White)
-                                                        LanguageBadgesRow(meta?.audioLanguages ?: extractTitleLanguageTags(activeVod.name), meta?.subtitleLanguages.orEmpty())
-                                                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                            TvFocusableBox(modifier = Modifier.height(44.dp).padding(horizontal = 14.dp), onClick = { playVod(activeVod) }) {
-                                                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                                                    Icon(Icons.Default.PlayArrow, null, tint = Color.White)
-                                                                    Spacer(Modifier.width(6.dp))
-                                                                    Text("İZLEMEYE BAŞLA", color = Color.White, fontWeight = FontWeight.Bold)
-                                                                }
-                                                            }
-                                                            TvFocusableBox(modifier = Modifier.size(44.dp), onClick = { favorites = storage.toggleFavorite(favKey) }) {
-                                                                if (favorites.contains(favKey)) Icon(Icons.Default.Star, null, tint = AccentGold) else Text("☆", color = Color.White, style = MaterialTheme.typography.titleLarge)
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                            if (loadingVodMeta) item { CircularProgressIndicator(color = Color.White) }
-                                            if (plotText.isNotBlank()) item { Text(plotText, color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodyMedium) }
-                                            if (meta != null && meta.castMembers.isNotEmpty()) item { CastStrip(meta.castMembers) }
-                                            else {
-                                                if (castText.isNotBlank()) item { Text("Başrolde: $castText", color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall) }
-                                                if (actorsText.isNotBlank()) item { Text("Oyuncular: $actorsText", color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall) }
-                                            }
-                                            if (directorText.isNotBlank()) item { Text("Yönetmen: $directorText", color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall) }
-                                            if (genreText.isNotBlank()) item { Text("Tür: $genreText", color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall) }
-                                        }
-                                    }
-                                }
-                                return@Box
-                            }
-
-                            if (activeTab == CatalogTab.VOD && activeVod != null) {
-                                val meta = selectedVodMeta
-                                val favKey = "vod_${activeVod.streamId}"
-                                val ratingVal = (meta?.rating ?: activeVod.rating)?.replace(",", ".")?.toFloatOrNull() ?: 0f
-                                val ratingStars = (if (ratingVal > 5f) ratingVal / 2f else ratingVal).coerceIn(0f, 5f).toInt()
-                                val plotText = meta?.plot ?: readPropString(activeVod, "plot", "description", "overview") ?: ""
-                                val backdropUrl = meta?.backdrop ?: meta?.cover ?: activeVod.streamIcon
-                                LazyColumn(modifier = Modifier.fillMaxSize().background(Color(0xFF2B2B2B)), contentPadding = PaddingValues(bottom = 24.dp)) {
-                                    item {
-                                        Box(modifier = Modifier.fillMaxWidth().height(230.dp).background(Color(0xFF232323))) {
-                                            if (!backdropUrl.isNullOrBlank()) {
-                                                AsyncImage(model = backdropUrl, contentDescription = activeVod.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                                                Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(colors = listOf(Color(0x66000000), Color(0xCC2B2B2B), Color(0xFF2B2B2B)))))
-                                            }
-                                            Row(modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                TvFocusableBox(modifier = Modifier.size(44.dp), onClick = { selectedVod = null; selectedVodMeta = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White) }
-                                                Spacer(Modifier.weight(1f))
-                                                TvFocusableBox(modifier = Modifier.size(44.dp), onClick = { favorites = storage.toggleFavorite(favKey) }) {
-                                                    if (favorites.contains(favKey)) Icon(Icons.Default.Star, null, tint = AccentGold) else Text("☆", color = Color.White, style = MaterialTheme.typography.titleLarge)
-                                                }
-                                            }
-                                            Column(modifier = Modifier.align(Alignment.BottomStart).padding(horizontal = 16.dp, vertical = 10.dp)) {
-                                                Text(meta?.name ?: activeVod.name, color = Color.White, style = MaterialTheme.typography.headlineSmall)
-                                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { repeat(5) { idx -> Text(if (idx < ratingStars) "★" else "☆", color = Color.White) } }
-                                            }
-                                        }
-                                    }
-                                    item {
-                                        Column(modifier = Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            LanguageBadgesRow(meta?.audioLanguages ?: extractTitleLanguageTags(activeVod.name), meta?.subtitleLanguages.orEmpty())
-                                            if (plotText.isNotBlank()) Text(plotText, color = Color(0xFFD1D5DB), maxLines = if (vodPlotExpanded) Int.MAX_VALUE else 5, overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable { vodPlotExpanded = !vodPlotExpanded })
-                                            if (meta != null && meta.castMembers.isNotEmpty()) CastStrip(meta.castMembers)
-                                            TvFocusableBox(modifier = Modifier.fillMaxWidth().height(50.dp), onClick = { playVod(activeVod) }) {
-                                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    Icon(Icons.Default.PlayArrow, null, tint = Color.White)
+                                                    Icon(Icons.Default.Add, null, tint = Color.White)
                                                     Spacer(Modifier.width(6.dp))
-                                                    Text("İZLEMEYE BAŞLA", color = Color.White, fontWeight = FontWeight.Bold)
+                                                    Text("Çalma listesi ekle", color = Color.White, style = MaterialTheme.typography.titleMedium)
                                                 }
+                                            }
+                                        }
+                                    } else {
+                                        profiles.forEach { prof ->
+                                            TvListRow(
+                                                selected = prof.id == activeId,
+                                                onClick = {
+                                                    activeId = prof.id
+                                                    storage.saveActiveProfileId(prof.id)
+                                                    route = ScreenRoute.CATALOG
+                                                    loadCatalog(prof)
+                                                }
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(prof.title, color = Color.White, fontWeight = FontWeight.SemiBold)
+                                                    Text("${prof.host} · ${prof.username}", color = Color(0xFFCBD5E1), style = MaterialTheme.typography.bodySmall)
+                                                }
+                                                if (prof.id == activeId) Icon(Icons.Default.Check, null, tint = AccentGold)
+                                            }
+                                        }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            TvFocusableBox(modifier = Modifier.height(44.dp).padding(horizontal = 14.dp), onClick = { showQrDialog = true }) {
+                                                Text("QR Yükle", color = AccentGold, fontWeight = FontWeight.Bold)
+                                            }
+                                            TvFocusableBox(modifier = Modifier.height(44.dp).padding(horizontal = 14.dp), onClick = { showAddMenu = true }) {
+                                                Text("+ Çalma listesi ekle", color = Color.White)
                                             }
                                         }
                                     }
                                 }
-                                return@Box
                             }
 
-                            if (activeTab == CatalogTab.SERIES && activeSerie != null) {
-                                val meta = selectedSeriesMeta
-                                val favKey = "series_${activeSerie.seriesId}"
-                                val plotText = meta?.plot ?: activeSerie.plot ?: ""
-                                val backdropUrl = meta?.backdropPath?.firstOrNull()?.takeIf { it.isNotBlank() } ?: meta?.cover?.takeIf { it.isNotBlank() } ?: activeSerie.cover
-                                val seriesLangTags = extractTitleLanguageTags(meta?.name ?: activeSerie.name)
-                                LazyColumn(modifier = Modifier.fillMaxSize().background(Color(0xFF2B2B2B)), contentPadding = PaddingValues(bottom = 24.dp)) {
+                            ScreenRoute.ADD_XTREAM -> {
+                                LazyColumn(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                    item { Text("Xtream kodu giriş bilgileri", color = Color(0xFFE5E7EB)) }
+                                    item { OutlinedTextField(value = formHost, onValueChange = { formHost = it }, placeholder = { Text("Sunucu:Port", color = Color(0xFF9CA3AF)) }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
+                                    item { OutlinedTextField(value = formUser, onValueChange = { formUser = it }, placeholder = { Text("Giriş", color = Color(0xFF9CA3AF)) }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
                                     item {
-                                        Box(modifier = Modifier.fillMaxWidth().height(210.dp).background(Color(0xFF232323))) {
-                                            if (!backdropUrl.isNullOrBlank()) {
-                                                AsyncImage(model = backdropUrl, contentDescription = activeSerie.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                                                Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(colors = listOf(Color(0x66000000), Color(0xCC2B2B2B), Color(0xFF2B2B2B)))))
-                                            }
-                                            Row(modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                TvFocusableBox(modifier = Modifier.size(44.dp), onClick = { expandedSeasonKey = null; selectedSeries = null; selectedSeriesMeta = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White) }
-                                                Spacer(Modifier.weight(1f))
-                                                TvFocusableBox(modifier = Modifier.size(44.dp), onClick = { favorites = storage.toggleFavorite(favKey) }) {
-                                                    if (favorites.contains(favKey)) Icon(Icons.Default.Star, null, tint = AccentGold) else Text("☆", color = Color.White, style = MaterialTheme.typography.titleLarge)
+                                        OutlinedTextField(
+                                            value = formPass, onValueChange = { formPass = it },
+                                            placeholder = { Text("Parola", color = Color(0xFF9CA3AF)) }, singleLine = true,
+                                            visualTransformation = if (formPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                                            trailingIcon = { TextButton(onClick = { formPasswordVisible = !formPasswordVisible }) { Text(if (formPasswordVisible) "Gizle" else "Göster", color = Color.White) } },
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                    item { OutlinedTextField(value = formTitle, onValueChange = { formTitle = it }, placeholder = { Text("Oynatma listesi ismi (Opsiyonel)", color = Color(0xFF9CA3AF)) }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
+                                    item {
+                                        OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                                            Column(modifier = Modifier.padding(12.dp)) {
+                                                Text("Akış formatı", color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall)
+                                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 6.dp)) {
+                                                    listOf("TS", "HLS").forEach { fmt ->
+                                                        FilterChip(selected = importOptions.streamFormat == fmt, onClick = { importOptions = importOptions.copy(streamFormat = fmt) }, label = { Text(fmt) })
+                                                    }
                                                 }
                                             }
-                                            Text(meta?.name ?: activeSerie.name, color = Color.White, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.align(Alignment.BottomStart).padding(16.dp))
                                         }
                                     }
-                                    item {
-                                        Column(modifier = Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            LanguageBadgesRow(seriesLangTags, emptyList())
-                                            if (plotText.isNotBlank()) Text(plotText, color = Color(0xFFD1D5DB), maxLines = if (plotExpanded) Int.MAX_VALUE else 5, overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable { plotExpanded = !plotExpanded })
-                                            TvFocusableBox(
-                                                modifier = Modifier.fillMaxWidth().height(50.dp),
-                                                onClick = {
-                                                    val firstSeason = seriesSeasons.value.firstOrNull()
-                                                    val firstEp = firstSeason?.second?.firstOrNull()
-                                                    if (firstSeason != null && firstEp != null) playEpisode(activeSerie.name, firstSeason.first, firstEp, 0)
-                                                }
-                                            ) { Text("İZLEMEYE BAŞLA", color = Color.White, fontWeight = FontWeight.Bold) }
-                                        }
+                                    item { ToggleRow("Canlı Kanalları İçe Aktar", importOptions.importLive) { importOptions = importOptions.copy(importLive = it) } }
+                                    item { ToggleRow("Dizileri İçe Aktar", importOptions.importSeries) { importOptions = importOptions.copy(importSeries = it) } }
+                                    item { ToggleRow("Seç-izle'leri İçe Aktar", importOptions.importVod) { importOptions = importOptions.copy(importVod = it) } }
+                                }
+                            }
+
+                            ScreenRoute.ADD_URL -> {
+                                Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                    Text("Lütfen çalma listeniz için bir URL girin", color = Color(0xFFE5E7EB))
+                                    OutlinedTextField(value = formM3uUrl, onValueChange = { formM3uUrl = it }, label = { Text("Oynatma listesi URL", color = Color.White) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                    OutlinedTextField(value = formTitle, onValueChange = { formTitle = it }, placeholder = { Text("Oynatma listesi ismi (Opsiyonel)", color = Color(0xFF9CA3AF)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { formCatchHeaders = !formCatchHeaders }) {
+                                        Text(if (formCatchHeaders) "▾" else "▸", color = Color.White)
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("YAKALA", color = Color.White, fontWeight = FontWeight.Medium)
                                     }
-                                    if (loadingEpisodes) item { Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color(0xFF60A5FA)) } }
-                                    val seasonsToShow = if (expandedSeasonKey != null) seriesSeasons.value.filter { it.first == expandedSeasonKey } else seriesSeasons.value
-                                    items(seasonsToShow, key = { it.first }) { (seasonKey, episodes) ->
-                                        Column(modifier = Modifier.padding(top = 18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                                Text("Season $seasonKey", color = Color.White, style = MaterialTheme.typography.titleMedium)
-                                                TvFocusableBox(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), onClick = { expandedSeasonKey = if (expandedSeasonKey == seasonKey) null else seasonKey }) {
-                                                    Text(if (expandedSeasonKey == seasonKey) "Geri" else "Tümü", color = AccentGold)
+                                    if (formCatchHeaders) {
+                                        OutlinedTextField(value = formUserAgent, onValueChange = { formUserAgent = it }, placeholder = { Text("User-Agent", color = Color(0xFF9CA3AF)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                    }
+                                }
+                            }
+
+                            ScreenRoute.CATALOG -> {
+                                val activeSerie = selectedSeries
+                                val activeVod = selectedVod
+
+                                if (isLandscape && activeTab == CatalogTab.SERIES && activeSerie != null) {
+                                    val filteredSeries = seriesList.filter { searchQuery.isBlank() || it.name.contains(searchQuery, ignoreCase = true) }
+                                    val catTitle = seriesCategories.firstOrNull { it.categoryId == activeSerie.categoryId }?.categoryName ?: "Diziler"
+                                    val backdropUrl = selectedSeriesMeta?.backdropPath?.firstOrNull()?.takeIf { it.isNotBlank() } ?: selectedSeriesMeta?.cover?.takeIf { it.isNotBlank() } ?: activeSerie.cover
+                                    val seriesLangTags = extractTitleLanguageTags(selectedSeriesMeta?.name ?: activeSerie.name)
+
+                                    Box(modifier = Modifier.fillMaxSize().background(Color(0xFF232624))) {
+                                        if (!backdropUrl.isNullOrBlank()) {
+                                            AsyncImage(model = backdropUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                            Box(modifier = Modifier.fillMaxSize().background(Color(0xBF202422)))
+                                        }
+                                        Row(modifier = Modifier.fillMaxSize()) {
+                                            Column(modifier = Modifier.weight(0.46f).fillMaxHeight().background(Color(0xD91A1D1B))) {
+                                                Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                    TvFocusableBox(focusRequester = landscapeLeftFocus, modifier = Modifier.size(44.dp), onClick = { expandedSeasonKey = null; selectedSeries = null; selectedSeriesMeta = null }) {
+                                                        Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White)
+                                                    }
+                                                    Text(catTitle, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp))
+                                                }
+                                                LazyColumn(state = landscapeLeftListState, modifier = Modifier.fillMaxSize()) {
+                                                    items(filteredSeries, key = { it.seriesId }) { s ->
+                                                        val isSelected = s.seriesId == activeSerie.seriesId
+                                                        TvListRow(selected = isSelected, onClick = { openSeries(s) }) {
+                                                            LogoBox(s.cover, s.name, size = 48.dp)
+                                                            Spacer(Modifier.width(10.dp))
+                                                            Text(s.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                                        }
+                                                    }
                                                 }
                                             }
-                                            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                                items(episodes, key = { it.id }) { ep ->
-                                                    val epLabel = ep.title.ifBlank { "${activeSerie.name} · S${seasonKey}E${ep.episodeNum}" }
-                                                    val epThumb = ep.movieImage?.takeIf { it.isNotBlank() } ?: ep.info?.movieImage?.takeIf { it.isNotBlank() } ?: ep.info?.image?.takeIf { it.isNotBlank() } ?: meta?.cover?.takeIf { it.isNotBlank() } ?: activeSerie.cover
-                                                    TvFocusableBox(modifier = Modifier.width(156.dp), onClick = { playEpisode(activeSerie.name, seasonKey, ep) }) {
-                                                        Column(modifier = Modifier.fillMaxWidth().padding(4.dp)) {
-                                                            Surface(shape = RoundedCornerShape(4.dp), modifier = Modifier.fillMaxWidth().height(104.dp)) { LogoBox(epThumb, activeSerie.name, size = 104.dp, fillWidth = true) }
-                                                            Text(epLabel, color = Color(0xFFE5E7EB), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                                            Column(modifier = Modifier.weight(0.54f).fillMaxHeight().background(Color(0xB8252B27))) {
+                                                Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                    TvFocusableBox(modifier = Modifier.size(44.dp), onClick = { expandedSeasonKey = null; selectedSeries = null; selectedSeriesMeta = null }) {
+                                                        Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White)
+                                                    }
+                                                    Text("Bölümler", color = Color.White, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 6.dp))
+                                                }
+                                                if (seriesLangTags.isNotEmpty()) Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) { LanguageBadgesRow(seriesLangTags, emptyList()) }
+                                                if (loadingEpisodes) {
+                                                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color.White) }
+                                                } else {
+                                                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                                                        items(flatSeriesEpisodes.size) { idx ->
+                                                            val (seasonKey, ep) = flatSeriesEpisodes[idx]
+                                                            val isEpSelected = ep.id == playingEpisodeId
+                                                            val epTitle = ep.title.ifBlank { "${activeSerie.name} | S${seasonKey.padStart(2, '0')}E${ep.episodeNum.toString().padStart(2, '0')}" }
+                                                            val epThumb = ep.movieImage?.takeIf { it.isNotBlank() } ?: ep.info?.movieImage?.takeIf { it.isNotBlank() } ?: ep.info?.image?.takeIf { it.isNotBlank() } ?: selectedSeriesMeta?.cover?.takeIf { it.isNotBlank() } ?: activeSerie.cover
+                                                            TvListRow(selected = isEpSelected, onClick = { playEpisode(activeSerie.name, seasonKey, ep, idx) }) {
+                                                                LogoBox(epThumb, activeSerie.name, size = 56.dp)
+                                                                Spacer(Modifier.width(12.dp))
+                                                                Text(epTitle, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                                            }
                                                         }
                                                     }
                                                 }
                                             }
                                         }
                                     }
-                                }
-                                return@Box
-                            }
-
-                            Column(modifier = Modifier.fillMaxSize()) {
-                                Row(modifier = Modifier.fillMaxWidth().background(TopBlue)) {
-                                    CatalogTab.entries.forEach { tab ->
-                                        val selected = activeTab == tab
-                                        TvFocusableBox(
-                                            modifier = Modifier.weight(1f),
-                                            onClick = {
-                                                activeTab = tab; expandedCategoryId = null; selectedSeries = null; selectedSeriesMeta = null; selectedVod = null; selectedVodMeta = null
-                                            }
-                                        ) {
-                                            Column(modifier = Modifier.fillMaxWidth().padding(top = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                                Text(tab.label, color = if (selected) Color.White else Color(0xFFBFD4EE), fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
-                                                Spacer(Modifier.height(10.dp))
-                                                Box(modifier = Modifier.fillMaxWidth().height(3.dp).background(if (selected) Color(0xFF60A5FA) else Color.Transparent))
-                                            }
-                                        }
-                                    }
-                                }
-                                if (isLoading) {
-                                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color(0xFF60A5FA)) }
                                     return@Box
                                 }
-                                if (statusText.isNotBlank()) Text(statusText, color = Color.White, modifier = Modifier.padding(12.dp))
-                                when (activeTab) {
-                                    CatalogTab.LIVE -> {
-                                        val filtered = liveStreams.filter { searchQuery.isBlank() || it.name.contains(searchQuery, ignoreCase = true) }
-                                        val sections = liveCategories.map { CategorySection(it.categoryId, it.categoryName) }
-                                        val expanded = expandedCategoryId
-                                        if (expanded != null) {
-                                            val itemsInCat = filtered.filter { it.categoryId == expanded }
-                                            ExpandedGridHeader(sections.firstOrNull { it.id == expanded }?.title ?: "Kategori") { expandedCategoryId = null }
-                                            LazyVerticalGrid(state = getGridState(CatalogTab.LIVE, expanded), columns = GridCells.Adaptive(minSize = 120.dp), contentPadding = PaddingValues(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                                items(itemsInCat, key = { it.streamId }) { ch -> LiveShelfCard(ch.name, epgByStreamId[ch.streamId], ch.streamIcon) { playLive(ch) } }
+
+                                if (isLandscape && activeTab == CatalogTab.VOD && activeVod != null) {
+                                    val filteredVod = vodStreams.filter { searchQuery.isBlank() || it.name.contains(searchQuery, ignoreCase = true) }
+                                    val catTitle = vodCategories.firstOrNull { it.categoryId == activeVod.categoryId }?.categoryName ?: "Seç-İzle"
+                                    val favKey = "vod_${activeVod.streamId}"
+                                    val meta = selectedVodMeta
+                                    val backdropUrl = meta?.backdrop ?: meta?.cover ?: activeVod.streamIcon
+                                    val ratingText = meta?.rating ?: activeVod.rating
+                                    val plotText = meta?.plot ?: readPropString(activeVod, "plot", "description", "overview") ?: ""
+                                    val castText = meta?.cast ?: readPropString(activeVod, "cast") ?: ""
+                                    val actorsText = meta?.actors ?: readPropString(activeVod, "actors", "starring") ?: ""
+                                    val directorText = meta?.director ?: readPropString(activeVod, "director") ?: ""
+                                    val genreText = meta?.genre ?: readPropString(activeVod, "genre") ?: ""
+
+                                    Box(modifier = Modifier.fillMaxSize().background(Color(0xFF232624))) {
+                                        if (!backdropUrl.isNullOrBlank()) {
+                                            AsyncImage(model = backdropUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                            Box(modifier = Modifier.fillMaxSize().background(Color(0xBF202422)))
+                                        }
+                                        Row(modifier = Modifier.fillMaxSize()) {
+                                            Column(modifier = Modifier.weight(0.42f).fillMaxHeight().background(Color(0xD91A1D1B))) {
+                                                Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                    TvFocusableBox(focusRequester = landscapeLeftFocus, modifier = Modifier.size(44.dp), onClick = { selectedVod = null; selectedVodMeta = null }) {
+                                                        Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White)
+                                                    }
+                                                    Text(catTitle, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp))
+                                                }
+                                                LazyColumn(state = landscapeLeftListState, modifier = Modifier.fillMaxSize()) {
+                                                    items(filteredVod.size) { idx ->
+                                                        val v = filteredVod[idx]
+                                                        val isSelected = v.streamId == activeVod.streamId
+                                                        TvListRow(selected = isSelected, onClick = { openVod(v) }) {
+                                                            LogoBox(v.streamIcon, v.name, size = 48.dp)
+                                                            Spacer(Modifier.width(10.dp))
+                                                            Text(v.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                                        }
+                                                    }
+                                                }
                                             }
-                                        } else {
-                                            LazyColumn(state = liveShelfState, contentPadding = PaddingValues(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                                                items(sections, key = { it.id }) { sec ->
-                                                    val rowItems = filtered.filter { it.categoryId == sec.id }
-                                                    if (rowItems.isNotEmpty()) {
-                                                        ShelfHeader(sec.title) { expandedCategoryId = sec.id }
-                                                        LazyRow(contentPadding = PaddingValues(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                                            items(rowItems.take(12), key = { it.streamId }) { ch -> LiveShelfCard(ch.name, epgByStreamId[ch.streamId], ch.streamIcon) { playLive(ch) } }
-                                                            item { ShowAllCard { expandedCategoryId = sec.id } }
+                                            LazyColumn(modifier = Modifier.weight(0.58f).fillMaxHeight().background(Color(0xB8252B27)), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                item {
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        Surface(shape = RoundedCornerShape(4.dp), modifier = Modifier.width(100.dp).height(145.dp)) { LogoBox(meta?.cover ?: activeVod.streamIcon, activeVod.name, size = 145.dp, fillWidth = true) }
+                                                        Spacer(Modifier.width(14.dp))
+                                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                            Text(meta?.name ?: activeVod.name, color = Color.White, style = MaterialTheme.typography.titleLarge)
+                                                            if (!ratingText.isNullOrBlank()) Text("★ $ratingText", color = Color.White)
+                                                            LanguageBadgesRow(meta?.audioLanguages ?: extractTitleLanguageTags(activeVod.name), meta?.subtitleLanguages.orEmpty())
+                                                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                                TvFocusableBox(modifier = Modifier.height(44.dp).padding(horizontal = 14.dp), onClick = { playVod(activeVod) }) {
+                                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                                        Icon(Icons.Default.PlayArrow, null, tint = Color.White)
+                                                                        Spacer(Modifier.width(6.dp))
+                                                                        Text("İZLEMEYE BAŞLA", color = Color.White, fontWeight = FontWeight.Bold)
+                                                                    }
+                                                                }
+                                                                TvFocusableBox(modifier = Modifier.size(44.dp), onClick = { favorites = storage.toggleFavorite(favKey) }) {
+                                                                    if (favorites.contains(favKey)) Icon(Icons.Default.Star, null, tint = AccentGold) else Text("☆", color = Color.White, style = MaterialTheme.typography.titleLarge)
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                if (loadingVodMeta) item { CircularProgressIndicator(color = Color.White) }
+                                                if (plotText.isNotBlank()) item { Text(plotText, color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodyMedium) }
+                                                if (meta != null && meta.castMembers.isNotEmpty()) item { CastStrip(meta.castMembers) }
+                                                else {
+                                                    if (castText.isNotBlank()) item { Text("Başrolde: $castText", color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall) }
+                                                    if (actorsText.isNotBlank()) item { Text("Oyuncular: $actorsText", color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall) }
+                                                }
+                                                if (directorText.isNotBlank()) item { Text("Yönetmen: $directorText", color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall) }
+                                                if (genreText.isNotBlank()) item { Text("Tür: $genreText", color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall) }
+                                            }
+                                        }
+                                    }
+                                    return@Box
+                                }
+
+                                if (activeTab == CatalogTab.VOD && activeVod != null) {
+                                    val meta = selectedVodMeta
+                                    val favKey = "vod_${activeVod.streamId}"
+                                    val ratingVal = (meta?.rating ?: activeVod.rating)?.replace(",", ".")?.toFloatOrNull() ?: 0f
+                                    val ratingStars = (if (ratingVal > 5f) ratingVal / 2f else ratingVal).coerceIn(0f, 5f).toInt()
+                                    val plotText = meta?.plot ?: readPropString(activeVod, "plot", "description", "overview") ?: ""
+                                    val backdropUrl = meta?.backdrop ?: meta?.cover ?: activeVod.streamIcon
+                                    LazyColumn(modifier = Modifier.fillMaxSize().background(Color(0xFF2B2B2B)), contentPadding = PaddingValues(bottom = 24.dp)) {
+                                        item {
+                                            Box(modifier = Modifier.fillMaxWidth().height(230.dp).background(Color(0xFF232323))) {
+                                                if (!backdropUrl.isNullOrBlank()) {
+                                                    AsyncImage(model = backdropUrl, contentDescription = activeVod.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                                    Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(colors = listOf(Color(0x66000000), Color(0xCC2B2B2B), Color(0xFF2B2B2B)))))
+                                                }
+                                                Row(modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                    TvFocusableBox(modifier = Modifier.size(44.dp), onClick = { selectedVod = null; selectedVodMeta = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White) }
+                                                    Spacer(Modifier.weight(1f))
+                                                    TvFocusableBox(modifier = Modifier.size(44.dp), onClick = { favorites = storage.toggleFavorite(favKey) }) {
+                                                        if (favorites.contains(favKey)) Icon(Icons.Default.Star, null, tint = AccentGold) else Text("☆", color = Color.White, style = MaterialTheme.typography.titleLarge)
+                                                    }
+                                                }
+                                                Column(modifier = Modifier.align(Alignment.BottomStart).padding(horizontal = 16.dp, vertical = 10.dp)) {
+                                                    Text(meta?.name ?: activeVod.name, color = Color.White, style = MaterialTheme.typography.headlineSmall)
+                                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { repeat(5) { idx -> Text(if (idx < ratingStars) "★" else "☆", color = Color.White) } }
+                                                }
+                                            }
+                                        }
+                                        item {
+                                            Column(modifier = Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                LanguageBadgesRow(meta?.audioLanguages ?: extractTitleLanguageTags(activeVod.name), meta?.subtitleLanguages.orEmpty())
+                                                if (plotText.isNotBlank()) Text(plotText, color = Color(0xFFD1D5DB), maxLines = if (vodPlotExpanded) Int.MAX_VALUE else 5, overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable { vodPlotExpanded = !vodPlotExpanded })
+                                                if (meta != null && meta.castMembers.isNotEmpty()) CastStrip(meta.castMembers)
+                                                TvFocusableBox(modifier = Modifier.fillMaxWidth().height(50.dp), onClick = { playVod(activeVod) }) {
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        Icon(Icons.Default.PlayArrow, null, tint = Color.White)
+                                                        Spacer(Modifier.width(6.dp))
+                                                        Text("İZLEMEYE BAŞLA", color = Color.White, fontWeight = FontWeight.Bold)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    return@Box
+                                }
+
+                                if (activeTab == CatalogTab.SERIES && activeSerie != null) {
+                                    val meta = selectedSeriesMeta
+                                    val favKey = "series_${activeSerie.seriesId}"
+                                    val plotText = meta?.plot ?: activeSerie.plot ?: ""
+                                    val backdropUrl = meta?.backdropPath?.firstOrNull()?.takeIf { it.isNotBlank() } ?: meta?.cover?.takeIf { it.isNotBlank() } ?: activeSerie.cover
+                                    val seriesLangTags = extractTitleLanguageTags(meta?.name ?: activeSerie.name)
+                                    LazyColumn(modifier = Modifier.fillMaxSize().background(Color(0xFF2B2B2B)), contentPadding = PaddingValues(bottom = 24.dp)) {
+                                        item {
+                                            Box(modifier = Modifier.fillMaxWidth().height(210.dp).background(Color(0xFF232323))) {
+                                                if (!backdropUrl.isNullOrBlank()) {
+                                                    AsyncImage(model = backdropUrl, contentDescription = activeSerie.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                                    Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(colors = listOf(Color(0x66000000), Color(0xCC2B2B2B), Color(0xFF2B2B2B)))))
+                                                }
+                                                Row(modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                    TvFocusableBox(modifier = Modifier.size(44.dp), onClick = { expandedSeasonKey = null; selectedSeries = null; selectedSeriesMeta = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White) }
+                                                    Spacer(Modifier.weight(1f))
+                                                    TvFocusableBox(modifier = Modifier.size(44.dp), onClick = { favorites = storage.toggleFavorite(favKey) }) {
+                                                        if (favorites.contains(favKey)) Icon(Icons.Default.Star, null, tint = AccentGold) else Text("☆", color = Color.White, style = MaterialTheme.typography.titleLarge)
+                                                    }
+                                                }
+                                                Text(meta?.name ?: activeSerie.name, color = Color.White, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.align(Alignment.BottomStart).padding(16.dp))
+                                            }
+                                        }
+                                        item {
+                                            Column(modifier = Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                LanguageBadgesRow(seriesLangTags, emptyList())
+                                                if (plotText.isNotBlank()) Text(plotText, color = Color(0xFFD1D5DB), maxLines = if (plotExpanded) Int.MAX_VALUE else 5, overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable { plotExpanded = !plotExpanded })
+                                                TvFocusableBox(
+                                                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                                                    onClick = {
+                                                        val firstSeason = seriesSeasons.value.firstOrNull()
+                                                        val firstEp = firstSeason?.second?.firstOrNull()
+                                                        if (firstSeason != null && firstEp != null) playEpisode(activeSerie.name, firstSeason.first, firstEp, 0)
+                                                    }
+                                                ) { Text("İZLEMEYE BAŞLA", color = Color.White, fontWeight = FontWeight.Bold) }
+                                            }
+                                        }
+                                        if (loadingEpisodes) item { Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color(0xFF60A5FA)) } }
+                                        val seasonsToShow = if (expandedSeasonKey != null) seriesSeasons.value.filter { it.first == expandedSeasonKey } else seriesSeasons.value
+                                        items(seasonsToShow, key = { it.first }) { (seasonKey, episodes) ->
+                                            Column(modifier = Modifier.padding(top = 18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                                    Text("Season $seasonKey", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                                                    TvFocusableBox(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), onClick = { expandedSeasonKey = if (expandedSeasonKey == seasonKey) null else seasonKey }) {
+                                                        Text(if (expandedSeasonKey == seasonKey) "Geri" else "Tümü", color = AccentGold)
+                                                    }
+                                                }
+                                                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                    items(episodes, key = { it.id }) { ep ->
+                                                        val epLabel = ep.title.ifBlank { "${activeSerie.name} · S${seasonKey}E${ep.episodeNum}" }
+                                                        val epThumb = ep.movieImage?.takeIf { it.isNotBlank() } ?: ep.info?.movieImage?.takeIf { it.isNotBlank() } ?: ep.info?.image?.takeIf { it.isNotBlank() } ?: meta?.cover?.takeIf { it.isNotBlank() } ?: activeSerie.cover
+                                                        TvFocusableBox(modifier = Modifier.width(156.dp), onClick = { playEpisode(activeSerie.name, seasonKey, ep) }) {
+                                                            Column(modifier = Modifier.fillMaxWidth().padding(4.dp)) {
+                                                                Surface(shape = RoundedCornerShape(4.dp), modifier = Modifier.fillMaxWidth().height(104.dp)) { LogoBox(epThumb, activeSerie.name, size = 104.dp, fillWidth = true) }
+                                                                Text(epLabel, color = Color(0xFFE5E7EB), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                                                            }
                                                         }
                                                     }
                                                 }
                                             }
                                         }
                                     }
-                                    CatalogTab.SERIES -> {
-                                        val filtered = seriesList.filter { searchQuery.isBlank() || it.name.contains(searchQuery, ignoreCase = true) }
-                                        val sections = seriesCategories.map { CategorySection(it.categoryId, it.categoryName) }
-                                        val expanded = expandedCategoryId
-                                        if (expanded != null) {
-                                            val itemsInCat = filtered.filter { it.categoryId == expanded }
-                                            ExpandedGridHeader(sections.firstOrNull { it.id == expanded }?.title ?: "Diziler") { expandedCategoryId = null }
-                                            LazyVerticalGrid(state = getGridState(CatalogTab.SERIES, expanded), columns = GridCells.Adaptive(minSize = 115.dp), contentPadding = PaddingValues(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                                items(itemsInCat, key = { it.seriesId }) { s -> PosterShelfCard(s.name, s.cover) { openSeries(s) } }
+                                    return@Box
+                                }
+
+                                Column(modifier = Modifier.fillMaxSize()) {
+                                    Row(modifier = Modifier.fillMaxWidth().background(TopBlue)) {
+                                        CatalogTab.entries.forEach { tab ->
+                                            val selected = activeTab == tab
+                                            TvFocusableBox(
+                                                modifier = Modifier.weight(1f),
+                                                onClick = {
+                                                    activeTab = tab; expandedCategoryId = null; selectedSeries = null; selectedSeriesMeta = null; selectedVod = null; selectedVodMeta = null
+                                                }
+                                            ) {
+                                                Column(modifier = Modifier.fillMaxWidth().padding(top = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                                    Text(tab.label, color = if (selected) Color.White else Color(0xFFBFD4EE), fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+                                                    Spacer(Modifier.height(10.dp))
+                                                    Box(modifier = Modifier.fillMaxWidth().height(3.dp).background(if (selected) Color(0xFF60A5FA) else Color.Transparent))
+                                                }
                                             }
-                                        } else {
-                                            LazyColumn(state = seriesShelfState, contentPadding = PaddingValues(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                                                items(sections, key = { it.id }) { sec ->
-                                                    val rowItems = filtered.filter { it.categoryId == sec.id }
-                                                    if (rowItems.isNotEmpty()) {
-                                                        ShelfHeader(sec.title) { expandedCategoryId = sec.id }
-                                                        LazyRow(contentPadding = PaddingValues(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                                            items(rowItems.take(12), key = { it.seriesId }) { s -> PosterShelfCard(s.name, s.cover) { openSeries(s) } }
-                                                            item { ShowAllCard { expandedCategoryId = sec.id } }
+                                        }
+                                    }
+                                    if (isLoading) {
+                                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color(0xFF60A5FA)) }
+                                        return@Box
+                                    }
+                                    if (statusText.isNotBlank()) Text(statusText, color = Color.White, modifier = Modifier.padding(12.dp))
+                                    when (activeTab) {
+                                        CatalogTab.LIVE -> {
+                                            val filtered = liveStreams.filter { searchQuery.isBlank() || it.name.contains(searchQuery, ignoreCase = true) }
+                                            val sections = liveCategories.map { CategorySection(it.categoryId, it.categoryName) }
+                                            val expanded = expandedCategoryId
+                                            if (expanded != null) {
+                                                val itemsInCat = filtered.filter { it.categoryId == expanded }
+                                                ExpandedGridHeader(sections.firstOrNull { it.id == expanded }?.title ?: "Kategori") { expandedCategoryId = null }
+                                                LazyVerticalGrid(state = getGridState(CatalogTab.LIVE, expanded), columns = GridCells.Adaptive(minSize = 120.dp), contentPadding = PaddingValues(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                                    items(itemsInCat, key = { it.streamId }) { ch -> LiveShelfCard(ch.name, epgByStreamId[ch.streamId], ch.streamIcon) { playLive(ch) } }
+                                                }
+                                            } else {
+                                                LazyColumn(state = liveShelfState, contentPadding = PaddingValues(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                                    items(sections, key = { it.id }) { sec ->
+                                                        val rowItems = filtered.filter { it.categoryId == sec.id }
+                                                        if (rowItems.isNotEmpty()) {
+                                                            ShelfHeader(sec.title) { expandedCategoryId = sec.id }
+                                                            LazyRow(contentPadding = PaddingValues(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                                items(rowItems.take(12), key = { it.streamId }) { ch -> LiveShelfCard(ch.name, epgByStreamId[ch.streamId], ch.streamIcon) { playLive(ch) } }
+                                                                item { ShowAllCard { expandedCategoryId = sec.id } }
+                                                            }
                                                         }
                                                     }
                                                 }
                                             }
                                         }
-                                    }
-                                    CatalogTab.VOD -> {
-                                        val filtered = vodStreams.filter { searchQuery.isBlank() || it.name.contains(searchQuery, ignoreCase = true) }
-                                        val sections = vodCategories.map { CategorySection(it.categoryId, it.categoryName) }
-                                        val expanded = expandedCategoryId
-                                        if (expanded != null) {
-                                            val itemsInCat = filtered.filter { it.categoryId == expanded }
-                                            ExpandedGridHeader(sections.firstOrNull { it.id == expanded }?.title ?: "Seç-İzle") { expandedCategoryId = null }
-                                            LazyVerticalGrid(state = getGridState(CatalogTab.VOD, expanded), columns = GridCells.Adaptive(minSize = 115.dp), contentPadding = PaddingValues(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                                items(itemsInCat, key = { it.streamId }) { v -> PosterShelfCard(v.name, v.streamIcon) { openVod(v) } }
+                                        CatalogTab.SERIES -> {
+                                            val filtered = seriesList.filter { searchQuery.isBlank() || it.name.contains(searchQuery, ignoreCase = true) }
+                                            val sections = seriesCategories.map { CategorySection(it.categoryId, it.categoryName) }
+                                            val expanded = expandedCategoryId
+                                            if (expanded != null) {
+                                                val itemsInCat = filtered.filter { it.categoryId == expanded }
+                                                ExpandedGridHeader(sections.firstOrNull { it.id == expanded }?.title ?: "Diziler") { expandedCategoryId = null }
+                                                LazyVerticalGrid(state = getGridState(CatalogTab.SERIES, expanded), columns = GridCells.Adaptive(minSize = 115.dp), contentPadding = PaddingValues(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                                    items(itemsInCat, key = { it.seriesId }) { s -> PosterShelfCard(s.name, s.cover) { openSeries(s) } }
+                                                }
+                                            } else {
+                                                LazyColumn(state = seriesShelfState, contentPadding = PaddingValues(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                                    items(sections, key = { it.id }) { sec ->
+                                                        val rowItems = filtered.filter { it.categoryId == sec.id }
+                                                        if (rowItems.isNotEmpty()) {
+                                                            ShelfHeader(sec.title) { expandedCategoryId = sec.id }
+                                                            LazyRow(contentPadding = PaddingValues(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                                items(rowItems.take(12), key = { it.seriesId }) { s -> PosterShelfCard(s.name, s.cover) { openSeries(s) } }
+                                                                item { ShowAllCard { expandedCategoryId = sec.id } }
+                                                            }
+                                                        }
+                                                    }
+                                                }
                                             }
-                                        } else {
-                                            LazyColumn(state = vodShelfState, contentPadding = PaddingValues(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                                                items(sections, key = { it.id }) { sec ->
-                                                    val rowItems = filtered.filter { it.categoryId == sec.id }
-                                                    if (rowItems.isNotEmpty()) {
-                                                        ShelfHeader(sec.title) { expandedCategoryId = sec.id }
-                                                        LazyRow(contentPadding = PaddingValues(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                                            items(rowItems.take(12), key = { it.streamId }) { v -> PosterShelfCard(v.name, v.streamIcon) { openVod(v) } }
-                                                            item { ShowAllCard { expandedCategoryId = sec.id } }
+                                        }
+                                        CatalogTab.VOD -> {
+                                            val filtered = vodStreams.filter { searchQuery.isBlank() || it.name.contains(searchQuery, ignoreCase = true) }
+                                            val sections = vodCategories.map { CategorySection(it.categoryId, it.categoryName) }
+                                            val expanded = expandedCategoryId
+                                            if (expanded != null) {
+                                                val itemsInCat = filtered.filter { it.categoryId == expanded }
+                                                ExpandedGridHeader(sections.firstOrNull { it.id == expanded }?.title ?: "Seç-İzle") { expandedCategoryId = null }
+                                                LazyVerticalGrid(state = getGridState(CatalogTab.VOD, expanded), columns = GridCells.Adaptive(minSize = 115.dp), contentPadding = PaddingValues(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                                    items(itemsInCat, key = { it.streamId }) { v -> PosterShelfCard(v.name, v.streamIcon) { openVod(v) } }
+                                                }
+                                            } else {
+                                                LazyColumn(state = vodShelfState, contentPadding = PaddingValues(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                                    items(sections, key = { it.id }) { sec ->
+                                                        val rowItems = filtered.filter { it.categoryId == sec.id }
+                                                        if (rowItems.isNotEmpty()) {
+                                                            ShelfHeader(sec.title) { expandedCategoryId = sec.id }
+                                                            LazyRow(contentPadding = PaddingValues(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                                items(rowItems.take(12), key = { it.streamId }) { v -> PosterShelfCard(v.name, v.streamIcon) { openVod(v) } }
+                                                                item { ShowAllCard { expandedCategoryId = sec.id } }
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -1932,33 +1936,33 @@ fun TvPlayerScreen() {
                                 }
                             }
                         }
-                    }
 
-                    if (showDrawer) {
-                        Row(modifier = Modifier.fillMaxSize()) {
-                            Column(modifier = Modifier.fillMaxHeight().width(270.dp).background(Color(0xFF222222)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(activeProfile?.title ?: "TV Xtream", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                                HorizontalDivider(color = Color(0xFF444444))
-                                TvFocusableBox(modifier = Modifier.fillMaxWidth().height(42.dp), onClick = { showDrawer = false; route = ScreenRoute.CATALOG }) { Text("Katalog", color = Color.White) }
-                                TvFocusableBox(modifier = Modifier.fillMaxWidth().height(42.dp), onClick = { showDrawer = false; route = ScreenRoute.PLAYLISTS }) { Text("Çalma Listeleri", color = Color.White) }
-                                TvFocusableBox(modifier = Modifier.fillMaxWidth().height(42.dp), onClick = { showDrawer = false; showQrDialog = true }) { Text("QR ile Liste Yükle", color = AccentGold) }
-                                TvFocusableBox(modifier = Modifier.fillMaxWidth().height(42.dp), onClick = { showDrawer = false; route = ScreenRoute.ADD_XTREAM }) { Text("Xtream kodu giriş", color = Color.White) }
-                                Text("Son İzlenenler", color = AccentGold, style = MaterialTheme.typography.labelLarge)
-                                LazyColumn(modifier = Modifier.weight(1f)) {
-                                    items(history.take(10), key = { it.id }) { h ->
-                                        TvListRow(
-                                            selected = false,
-                                            onClick = {
-                                                showDrawer = false; playerErrorText = null; nowPlayingTitle = h.title; nowPlayingSubtitle = h.subtitle
-                                                fallbackUrl = h.fallbackUrl; currentUrl = h.url; playerVisible = true
+                        if (showDrawer) {
+                            Row(modifier = Modifier.fillMaxSize()) {
+                                Column(modifier = Modifier.fillMaxHeight().width(270.dp).background(Color(0xFF222222)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(activeProfile?.title ?: "TV Xtream", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                                    HorizontalDivider(color = Color(0xFF444444))
+                                    TvFocusableBox(modifier = Modifier.fillMaxWidth().height(42.dp), onClick = { showDrawer = false; route = ScreenRoute.CATALOG }) { Text("Katalog", color = Color.White) }
+                                    TvFocusableBox(modifier = Modifier.fillMaxWidth().height(42.dp), onClick = { showDrawer = false; route = ScreenRoute.PLAYLISTS }) { Text("Çalma Listeleri", color = Color.White) }
+                                    TvFocusableBox(modifier = Modifier.fillMaxWidth().height(42.dp), onClick = { showDrawer = false; showQrDialog = true }) { Text("QR ile Liste Yükle", color = AccentGold) }
+                                    TvFocusableBox(modifier = Modifier.fillMaxWidth().height(42.dp), onClick = { showDrawer = false; route = ScreenRoute.ADD_XTREAM }) { Text("Xtream kodu giriş", color = Color.White) }
+                                    Text("Son İzlenenler", color = AccentGold, style = MaterialTheme.typography.labelLarge)
+                                    LazyColumn(modifier = Modifier.weight(1f)) {
+                                        items(history.take(10), key = { it.id }) { h ->
+                                            TvListRow(
+                                                selected = false,
+                                                onClick = {
+                                                    showDrawer = false; playerErrorText = null; nowPlayingTitle = h.title; nowPlayingSubtitle = h.subtitle
+                                                    fallbackUrl = h.fallbackUrl; currentUrl = h.url; playerVisible = true
+                                                }
+                                            ) {
+                                                Text(h.title, color = Color(0xFFE5E7EB), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             }
-                                        ) {
-                                            Text(h.title, color = Color(0xFFE5E7EB), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                     }
                                 }
+                                Box(modifier = Modifier.weight(1f).fillMaxHeight().clickable { showDrawer = false })
                             }
-                            Box(modifier = Modifier.weight(1f).fillMaxHeight().clickable { showDrawer = false })
                         }
                     }
                 }
