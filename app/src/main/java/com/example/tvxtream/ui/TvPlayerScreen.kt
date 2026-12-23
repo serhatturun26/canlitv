@@ -819,6 +819,11 @@ fun TvPlayerScreen() {
     var nowPlayingSubtitle by remember { mutableStateOf("") }
     var nowPlayingFavKey by remember { mutableStateOf<String?>(null) }
     var currentLiveIndex by remember { mutableStateOf(-1) }
+    var previousLiveIndex by remember { mutableStateOf(-1) }
+    var channelDigitBuffer by remember { mutableStateOf("") }
+    var channelDigitTrigger by remember { mutableIntStateOf(0) }
+    var reconnectAttempts by remember { mutableIntStateOf(0) }
+    var reconnectingBanner by remember { mutableStateOf<String?>(null) }
     var currentEpisodeFlatIndex by remember { mutableStateOf(-1) }
     var currentVodIndex by remember { mutableStateOf(-1) }
     var currentUrl by remember { mutableStateOf<String?>(null) }
@@ -899,6 +904,8 @@ fun TvPlayerScreen() {
 
     fun closePlayer() {
         playerErrorText = null
+        reconnectingBanner = null
+        channelDigitBuffer = ""
         showDrawer = false
         showDrawerInPlayer = false
         showTrackDialog = false
@@ -919,6 +926,36 @@ fun TvPlayerScreen() {
             0
         )
         volumePercent = readVolumePercent()
+    }
+
+    fun digitFromKeyCode(keyCode: Int): Char? = when (keyCode) {
+        KeyEvent.KEYCODE_0, KeyEvent.KEYCODE_NUMPAD_0 -> '0'
+        KeyEvent.KEYCODE_1, KeyEvent.KEYCODE_NUMPAD_1 -> '1'
+        KeyEvent.KEYCODE_2, KeyEvent.KEYCODE_NUMPAD_2 -> '2'
+        KeyEvent.KEYCODE_3, KeyEvent.KEYCODE_NUMPAD_3 -> '3'
+        KeyEvent.KEYCODE_4, KeyEvent.KEYCODE_NUMPAD_4 -> '4'
+        KeyEvent.KEYCODE_5, KeyEvent.KEYCODE_NUMPAD_5 -> '5'
+        KeyEvent.KEYCODE_6, KeyEvent.KEYCODE_NUMPAD_6 -> '6'
+        KeyEvent.KEYCODE_7, KeyEvent.KEYCODE_NUMPAD_7 -> '7'
+        KeyEvent.KEYCODE_8, KeyEvent.KEYCODE_NUMPAD_8 -> '8'
+        KeyEvent.KEYCODE_9, KeyEvent.KEYCODE_NUMPAD_9 -> '9'
+        else -> null
+    }
+
+    LaunchedEffect(channelDigitTrigger) {
+        if (channelDigitTrigger == 0 || channelDigitBuffer.isEmpty()) return@LaunchedEffect
+        val snap = channelDigitBuffer
+        delay(1200)
+        if (channelDigitBuffer == snap) {
+            val number = snap.toIntOrNull()
+            channelDigitBuffer = ""
+            if (playerMode == PlayerMediaMode.LIVE && number != null && number >= 1) {
+                val targetIndex = number - 1
+                if (targetIndex in liveStreams.indices) {
+                    playLive(liveStreams[targetIndex], targetIndex)
+                }
+            }
+        }
     }
 
     LaunchedEffect(playerVisible, showControlsOverlay, showDrawerInPlayer, showTrackDialog, isPlaying, lastInteractionMs) {
@@ -977,22 +1014,51 @@ fun TvPlayerScreen() {
 
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
-                if (playing) playerErrorText = null
+                if (playing) {
+                    playerErrorText = null
+                    reconnectingBanner = null
+                    reconnectAttempts = 0
+                }
             }
 
             override fun onPlayerError(error: PlaybackException) {
                 val alt = fallbackUrl
                 if (alt != null && alt != currentUrl) {
                     fallbackUrl = null
-                    playerErrorText = "Alternatif akış deneniyor..."
+                    reconnectingBanner = "Alternatif akış deneniyor..."
                     currentUrl = alt
-                } else {
-                    playerErrorText = when (error.errorCode) {
-                        PlaybackException.ERROR_CODE_DECODING_FAILED,
-                        PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ->
-                            "Codec/Decoder hatası (${error.errorCodeName}). Bu yayında ses veya görüntü çözülemedi."
-                        else -> "Oynatma hatası: ${error.errorCodeName}"
+                    return
+                }
+
+                val isNetworkError = error.errorCode in listOf(
+                    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+                    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+                    PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE,
+                    PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+                    PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW
+                )
+                if (playerMode == PlayerMediaMode.LIVE && isNetworkError && reconnectAttempts < 3 && currentUrl != null) {
+                    reconnectAttempts += 1
+                    val delayMs = (reconnectAttempts * 1500L).coerceAtMost(5000L)
+                    reconnectingBanner = "Yayın koptu, yeniden bağlanılıyor ($reconnectAttempts/3)..."
+                    scope.launch {
+                        delay(delayMs)
+                        val url = currentUrl ?: return@launch
+                        runCatching {
+                            exoPlayer.setMediaItem(MediaItem.fromUri(url))
+                            exoPlayer.prepare()
+                            exoPlayer.play()
+                        }
                     }
+                    return
+                }
+
+                reconnectingBanner = null
+                playerErrorText = when (error.errorCode) {
+                    PlaybackException.ERROR_CODE_DECODING_FAILED,
+                    PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ->
+                        "Codec/Decoder hatası (${error.errorCodeName}). Bu yayında ses veya görüntü çözülemedi."
+                    else -> "Oynatma hatası: ${error.errorCodeName}"
                 }
             }
         }
@@ -1036,6 +1102,7 @@ fun TvPlayerScreen() {
             exoPlayer.prepare()
             exoPlayer.play()
         }.onFailure {
+            reconnectingBanner = null
             playerErrorText = "Akış başlatılamadı"
         }
     }
@@ -1128,6 +1195,12 @@ fun TvPlayerScreen() {
         playerErrorText = null
         playerMode = PlayerMediaMode.LIVE
         val resolvedIndex = index ?: liveStreams.indexOfFirst { it.streamId == item.streamId }
+        if (currentLiveIndex in liveStreams.indices && currentLiveIndex != resolvedIndex) {
+            previousLiveIndex = currentLiveIndex
+        }
+        reconnectAttempts = 0
+        reconnectingBanner = null
+        channelDigitBuffer = ""
         currentLiveIndex = resolvedIndex
         nowPlayingTitle = item.name
         nowPlayingSubtitle = epgByStreamId[item.streamId] ?: ""
@@ -1157,12 +1230,21 @@ fun TvPlayerScreen() {
         fetchEpg(prof, item.streamId)
     }
 
+    fun switchToLastLiveChannel() {
+        if (playerMode != PlayerMediaMode.LIVE) return
+        if (previousLiveIndex in liveStreams.indices && previousLiveIndex != currentLiveIndex) {
+            playLive(liveStreams[previousLiveIndex], previousLiveIndex)
+        }
+    }
+
     fun playVod(item: VodStreamItem, index: Int? = null) {
         val prof = activeProfile ?: return
         hideImeNow()
         val ext = item.containerExtension?.ifBlank { "mp4" } ?: "mp4"
         val url = "${prof.host}/movie/${prof.username}/${prof.password}/${item.streamId}.$ext"
         playerErrorText = null
+        reconnectingBanner = null
+        reconnectAttempts = 0
         playerMode = PlayerMediaMode.VOD
         selectedVod = item
         val resolvedIndex = index ?: vodStreams.indexOfFirst { it.streamId == item.streamId }
@@ -1220,6 +1302,8 @@ fun TvPlayerScreen() {
         val epTitle = ep.title.ifBlank { "Bölüm ${ep.episodeNum}" }
         val url = "${prof.host}/series/${prof.username}/${prof.password}/${ep.id}.$ext"
         playerErrorText = null
+        reconnectingBanner = null
+        reconnectAttempts = 0
         playerMode = PlayerMediaMode.SERIES
         playingEpisodeId = ep.id
         val resolvedIndex = flatIndex ?: flatSeriesEpisodes.indexOfFirst { it.second.id == ep.id }
@@ -1984,6 +2068,10 @@ fun TvPlayerScreen() {
                                         hideImeNow()
                                         true
                                     }
+                                    KeyEvent.KEYCODE_LAST_CHANNEL -> {
+                                        switchToLastLiveChannel()
+                                        true
+                                    }
                                     KeyEvent.KEYCODE_CHANNEL_UP,
                                     KeyEvent.KEYCODE_MEDIA_NEXT -> {
                                         showControlsOverlay = true
@@ -2033,7 +2121,14 @@ fun TvPlayerScreen() {
                                     }
                                     KeyEvent.KEYCODE_VOLUME_UP -> { adjustVolume(1); true }
                                     KeyEvent.KEYCODE_VOLUME_DOWN -> { adjustVolume(-1); true }
-                                    else -> false
+                                    else -> {
+                                        val digit = digitFromKeyCode(ev.nativeKeyEvent.keyCode)
+                                        if (digit != null && playerMode == PlayerMediaMode.LIVE && !showDrawerInPlayer && !showTrackDialog) {
+                                            channelDigitBuffer = (channelDigitBuffer + digit).takeLast(4)
+                                            channelDigitTrigger += 1
+                                            true
+                                        } else false
+                                    }
                                 }
                             } else false
                         }
@@ -2086,6 +2181,14 @@ fun TvPlayerScreen() {
                             Column(modifier = Modifier.weight(1f).padding(horizontal = 8.dp)) {
                                 Text(nowPlayingTitle, color = Color.White, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 if (nowPlayingSubtitle.isNotBlank()) Text(nowPlayingSubtitle, color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                            }
+                            if (playerMode == PlayerMediaMode.LIVE && previousLiveIndex in liveStreams.indices) {
+                                TvFocusableBox(
+                                    modifier = Modifier.padding(horizontal = 4.dp).height(38.dp).padding(horizontal = 10.dp),
+                                    onClick = { lastInteractionMs = System.currentTimeMillis(); switchToLastLiveChannel() }
+                                ) {
+                                    Text("SON", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                }
                             }
                             TvFocusableBox(modifier = Modifier.padding(horizontal = 4.dp).height(38.dp).padding(horizontal = 10.dp), onClick = { lastInteractionMs = System.currentTimeMillis(); showTrackDialog = true }) {
                                 Text("DİL", color = AccentGold, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
@@ -2150,6 +2253,39 @@ fun TvPlayerScreen() {
                         }
                     }
 
+                    if (channelDigitBuffer.isNotEmpty()) {
+                        Surface(
+                            color = Color(0xE6181A1C),
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(2.dp, AccentGold),
+                            modifier = Modifier.align(Alignment.TopEnd).padding(top = 68.dp, end = 20.dp)
+                        ) {
+                            Text(
+                                text = "Kanal $channelDigitBuffer",
+                                color = AccentGold,
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.titleLarge,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+
+                    reconnectingBanner?.let { banner ->
+                        Surface(
+                            color = Color(0xCC111111),
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, AccentGold),
+                            modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = 68.dp, end = 16.dp)
+                        ) {
+                            Text(
+                                text = banner,
+                                color = Color.White,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+
                     if (showTrackDialog) {
                         AlertDialog(
                             onDismissRequest = { showTrackDialog = false },
@@ -2194,7 +2330,7 @@ fun TvPlayerScreen() {
                                 Text(err, color = Color.White, textAlign = TextAlign.Center)
                                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     TvFocusableBox(modifier = Modifier.height(42.dp).padding(horizontal = 14.dp), onClick = { closePlayer() }) { Text("Kapat", color = Color.White) }
-                                    TvFocusableBox(modifier = Modifier.height(42.dp).padding(horizontal = 14.dp), onClick = { val url = currentUrl ?: return@TvFocusableBox; playerErrorText = null; runCatching { exoPlayer.setMediaItem(MediaItem.fromUri(url)); exoPlayer.prepare(); exoPlayer.play() } }) { Text("Tekrar Dene", color = AccentGold, fontWeight = FontWeight.Bold) }
+                                    TvFocusableBox(modifier = Modifier.height(42.dp).padding(horizontal = 14.dp), onClick = { val url = currentUrl ?: return@TvFocusableBox; playerErrorText = null; reconnectAttempts = 0; runCatching { exoPlayer.setMediaItem(MediaItem.fromUri(url)); exoPlayer.prepare(); exoPlayer.play() } }) { Text("Tekrar Dene", color = AccentGold, fontWeight = FontWeight.Bold) }
                                 }
                             }
                         }
