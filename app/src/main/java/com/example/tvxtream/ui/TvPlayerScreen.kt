@@ -1,6 +1,7 @@
 package com.example.tvxtream.ui
 
 import android.app.Activity
+import android.app.UiModeManager
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
@@ -20,6 +21,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -36,6 +40,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
@@ -55,6 +61,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -154,6 +161,13 @@ private data class VodDetailMeta(
     val audioLanguages: List<String> = emptyList(),
     val subtitleLanguages: List<String> = emptyList()
 )
+
+private fun isTelevisionDevice(context: Context): Boolean {
+    val uiModeManager = context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
+    val isTvMode = uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
+    val hasLeanback = context.packageManager.hasSystemFeature("android.software.leanback")
+    return isTvMode || hasLeanback
+}
 
 private fun normalizeHostInput(raw: String): String {
     val trimmed = raw.trim()
@@ -292,11 +306,7 @@ private fun extractCastMembers(vararg sources: JsonElement?): List<CastMember> {
         val img = normalizeImageUrl(rawImage)
         val existing = result[key]
         if (existing == null) {
-            result[key] = CastMember(
-                name = cleanName,
-                role = role?.trim()?.takeIf { it.isNotEmpty() },
-                imageUrl = img
-            )
+            result[key] = CastMember(name = cleanName, role = role?.trim()?.takeIf { it.isNotEmpty() }, imageUrl = img)
         } else {
             result[key] = existing.copy(
                 role = existing.role ?: role?.trim()?.takeIf { it.isNotEmpty() },
@@ -309,44 +319,20 @@ private fun extractCastMembers(vararg sources: JsonElement?): List<CastMember> {
         if (el == null || el.isJsonNull) return
         when {
             el.isJsonPrimitive -> {
-                el.asString
-                    .split(",", "/", ";")
-                    .map { it.trim() }
-                    .filter { it.isNotEmpty() }
+                el.asString.split(",", "/", ";").map { it.trim() }.filter { it.isNotEmpty() }
                     .forEach { addMember(it, null, null) }
             }
-            el.isJsonArray -> {
-                el.asJsonArray.forEach { item -> parseElement(item) }
-            }
+            el.isJsonArray -> el.asJsonArray.forEach { item -> parseElement(item) }
             el.isJsonObject -> {
                 val obj = el.asJsonObject
                 val name = listOf("name", "actor", "original_name", "title")
-                    .firstNotNullOfOrNull { k ->
-                        obj.get(k)?.takeIf { !it.isJsonNull && it.isJsonPrimitive }?.asString?.trim()
-                    }
+                    .firstNotNullOfOrNull { k -> obj.get(k)?.takeIf { !it.isJsonNull && it.isJsonPrimitive }?.asString?.trim() }
                 val role = listOf("character", "role", "job")
-                    .firstNotNullOfOrNull { k ->
-                        obj.get(k)?.takeIf { !it.isJsonNull && it.isJsonPrimitive }?.asString?.trim()
-                    }
-                val img = listOf(
-                    "profile_path",
-                    "profilePath",
-                    "image",
-                    "avatar",
-                    "photo",
-                    "thumb",
-                    "picture",
-                    "url"
-                ).firstNotNullOfOrNull { k ->
-                    obj.get(k)?.takeIf { !it.isJsonNull && it.isJsonPrimitive }?.asString?.trim()
-                }
-
-                if (!name.isNullOrBlank()) {
-                    addMember(name, role, img)
-                } else {
-                    listOf("cast", "actors", "starring", "credits")
-                        .forEach { k -> parseElement(obj.get(k)) }
-                }
+                    .firstNotNullOfOrNull { k -> obj.get(k)?.takeIf { !it.isJsonNull && it.isJsonPrimitive }?.asString?.trim() }
+                val img = listOf("profile_path", "profilePath", "image", "avatar", "photo", "thumb", "picture", "url")
+                    .firstNotNullOfOrNull { k -> obj.get(k)?.takeIf { !it.isJsonNull && it.isJsonPrimitive }?.asString?.trim() }
+                if (!name.isNullOrBlank()) addMember(name, role, img)
+                else listOf("cast", "actors", "starring", "credits").forEach { k -> parseElement(obj.get(k)) }
             }
         }
     }
@@ -360,17 +346,10 @@ private fun readPropString(obj: Any?, vararg names: String): String? {
     val cls = obj.javaClass
     for (name in names) {
         val v = runCatching {
-            val m = cls.methods.firstOrNull {
-                it.name.equals(name, ignoreCase = true) && it.parameterCount == 0
-            }
-            if (m != null) {
-                m.invoke(obj)
-            } else {
-                val field = cls.declaredFields.firstOrNull {
-                    it.name.replace("_", "").equals(name.replace("_", ""), ignoreCase = true)
-                }
-                field?.apply { isAccessible = true }?.get(obj)
-            }
+            val m = cls.methods.firstOrNull { it.name.equals(name, ignoreCase = true) && it.parameterCount == 0 }
+            if (m != null) m.invoke(obj)
+            else cls.declaredFields.firstOrNull { it.name.replace("_", "").equals(name.replace("_", ""), ignoreCase = true) }
+                ?.apply { isAccessible = true }?.get(obj)
         }.getOrNull()
         if (v is JsonElement) {
             val s = jsonToDisplayText(v)
@@ -388,51 +367,26 @@ private fun readPropString(obj: Any?, vararg names: String): String? {
 
 private suspend fun fetchVodDetailSafe(profile: XtreamProfile, vodId: Int, fallbackName: String = ""): VodDetailMeta? {
     return runCatching {
-        val res = XtreamApi.create(profile.host)
-            .getVodInfo(profile.username, profile.password, vodId = vodId)
+        val res = XtreamApi.create(profile.host).getVodInfo(profile.username, profile.password, vodId = vodId)
         val info = res.info
         val vodMovieData: Map<String, JsonElement>? = res.movieData
-
-        val castStr = jsonToDisplayText(info?.cast)
-            ?: jsonToDisplayText(vodMovieData?.get("cast"))
-        val actorsStr = jsonToDisplayText(info?.actors)
-            ?: jsonToDisplayText(info?.starring)
-            ?: jsonToDisplayText(vodMovieData?.get("actors"))
-            ?: jsonToDisplayText(vodMovieData?.get("starring"))
-
+        val castStr = jsonToDisplayText(info?.cast) ?: jsonToDisplayText(vodMovieData?.get("cast"))
+        val actorsStr = jsonToDisplayText(info?.actors) ?: jsonToDisplayText(info?.starring)
+            ?: jsonToDisplayText(vodMovieData?.get("actors")) ?: jsonToDisplayText(vodMovieData?.get("starring"))
         val mergedActors = listOfNotNull(actorsStr, castStr)
-            .flatMap { it.split(",", "/", ";") }
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .distinct()
-            .joinToString(", ")
-            .ifBlank { null }
-
+            .flatMap { it.split(",", "/", ";") }.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            .joinToString(", ").ifBlank { null }
         val castMembers = extractCastMembers(
-            info?.castImages,
-            info?.actorsImages,
-            info?.tmdbCast,
-            info?.credits,
-            info?.cast,
-            info?.actors,
-            info?.starring,
-            vodMovieData?.get("cast"),
-            vodMovieData?.get("actors"),
-            vodMovieData?.get("starring")
+            info?.castImages, info?.actorsImages, info?.tmdbCast, info?.credits,
+            info?.cast, info?.actors, info?.starring,
+            vodMovieData?.get("cast"), vodMovieData?.get("actors"), vodMovieData?.get("starring")
         )
-
         val resolvedName = info?.name ?: jsonToDisplayText(vodMovieData?.get("name")) ?: fallbackName
-        val audioFromApi = listOfNotNull(
-            vodMovieData?.get("audio"),
-            vodMovieData?.get("languages"),
-            vodMovieData?.get("language")
-        ).flatMap { jsonToLanguageList(it) }
+        val audioFromApi = listOfNotNull(vodMovieData?.get("audio"), vodMovieData?.get("languages"), vodMovieData?.get("language"))
+            .flatMap { jsonToLanguageList(it) }
         val audioLangs = (audioFromApi + extractTitleLanguageTags(resolvedName)).distinct()
-
-        val subtitleLangs = listOfNotNull(
-            vodMovieData?.get("subtitles"),
-            vodMovieData?.get("subtitle")
-        ).flatMap { jsonToLanguageList(it) }.distinct()
+        val subtitleLangs = listOfNotNull(vodMovieData?.get("subtitles"), vodMovieData?.get("subtitle"))
+            .flatMap { jsonToLanguageList(it) }.distinct()
 
         VodDetailMeta(
             name = resolvedName.ifBlank { null },
@@ -462,34 +416,30 @@ private fun extractTrackOptions(tracks: Tracks, trackType: @C.TrackType Int): Li
             val lang = languageCodeToLabel(fmt.language) ?: "Varsayılan"
             val labelText = fmt.label?.takeIf { it.isNotBlank() }
             val chInfo = if (trackType == C.TRACK_TYPE_AUDIO && fmt.channelCount > 0) " (${fmt.channelCount}ch)" else ""
-            val finalLabel = if (labelText != null && !labelText.equals(lang, ignoreCase = true)) {
-                "$lang · $labelText$chInfo"
-            } else {
-                "$lang$chInfo"
-            }
-            list.add(
-                MediaTrackOption(
-                    groupIndex = groupIdx,
-                    trackIndex = trackIdx,
-                    label = finalLabel,
-                    isSelected = group.isTrackSelected(trackIdx)
-                )
-            )
+            val finalLabel = if (labelText != null && !labelText.equals(lang, ignoreCase = true)) "$lang · $labelText$chInfo" else "$lang$chInfo"
+            list.add(MediaTrackOption(groupIdx, trackIdx, finalLabel, group.isTrackSelected(trackIdx)))
         }
     }
     return list
 }
 
-private fun applyPlayerWindowFlags(activity: Activity?, enabled: Boolean) {
+private fun applyPlayerWindowFlags(activity: Activity?, enabled: Boolean, brightness: Float? = null) {
     val act = activity ?: return
     runCatching {
         val window = act.window
+        val attrs = window.attributes
         if (enabled) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+            if (brightness != null) {
+                attrs.screenBrightness = brightness.coerceIn(0.05f, 1.0f)
+                window.attributes = attrs
+            }
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED)
+            attrs.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            window.attributes = attrs
         }
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         if (enabled) {
@@ -503,7 +453,8 @@ private fun applyPlayerWindowFlags(activity: Activity?, enabled: Boolean) {
 }
 
 @Composable
-private fun TvFocusableBox(
+private fun AdaptiveFocusableBox(
+    isTv: Boolean,
     modifier: Modifier = Modifier,
     focusRequester: FocusRequester? = null,
     shape: Shape = RoundedCornerShape(8.dp),
@@ -511,18 +462,24 @@ private fun TvFocusableBox(
     content: @Composable BoxScope.() -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
+    val showTvFocus = isTv && focused
     Box(
         modifier = modifier
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .clip(shape)
             .border(
-                width = if (focused) 3.dp else 0.dp,
-                color = if (focused) AccentGold else Color.Transparent,
+                width = if (showTvFocus) 3.dp else 0.dp,
+                color = if (showTvFocus) AccentGold else Color.Transparent,
                 shape = shape
             )
-            .background(if (focused) FocusFill else Color.Transparent)
-            .onFocusChanged { focused = it.isFocused }
-            .focusable()
+            .background(if (showTvFocus) FocusFill else Color.Transparent)
+            .then(
+                if (isTv) {
+                    Modifier.onFocusChanged { focused = it.isFocused }.focusable()
+                } else {
+                    Modifier
+                }
+            )
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
         content = content
@@ -530,7 +487,8 @@ private fun TvFocusableBox(
 }
 
 @Composable
-private fun TvListRow(
+private fun AdaptiveListRow(
+    isTv: Boolean,
     selected: Boolean,
     focusRequester: FocusRequester? = null,
     onClick: () -> Unit,
@@ -538,8 +496,9 @@ private fun TvListRow(
     content: @Composable RowScope.() -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
+    val showTvFocus = isTv && focused
     val bgColor = when {
-        focused -> Color(0xFF5A4908)
+        showTvFocus -> Color(0xFF5A4908)
         selected -> ActiveBlue
         else -> Color(0x99191D1B)
     }
@@ -550,19 +509,24 @@ private fun TvListRow(
                 .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
                 .background(bgColor)
                 .border(
-                    width = if (focused) 3.dp else 0.dp,
-                    color = if (focused) AccentGold else Color.Transparent
+                    width = if (showTvFocus) 3.dp else 0.dp,
+                    color = if (showTvFocus) AccentGold else Color.Transparent
                 )
-                .onFocusChanged { focused = it.isFocused }
-                .focusable()
+                .then(
+                    if (isTv) {
+                        Modifier.onFocusChanged { focused = it.isFocused }.focusable()
+                    } else {
+                        Modifier
+                    }
+                )
                 .clickable(onClick = onClick),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .width(if (focused) 6.dp else if (selected) 4.dp else 0.dp)
+                    .width(if (showTvFocus) 6.dp else if (selected) 4.dp else 0.dp)
                     .height(54.dp)
-                    .background(if (focused) AccentGold else Color.White)
+                    .background(if (showTvFocus) AccentGold else Color.White)
             )
             Row(
                 modifier = Modifier
@@ -572,7 +536,7 @@ private fun TvListRow(
                 content = content
             )
         }
-        if (selected && !focused) {
+        if (selected && !showTvFocus) {
             Box(modifier = Modifier.fillMaxWidth().height(2.dp).background(Color.White))
         }
     }
@@ -626,22 +590,16 @@ private fun QrUploadDialog(
                 } else {
                     CircularProgressIndicator(color = AccentGold)
                 }
+                Text(serverUrl ?: "Yerel Wi-Fi IP adresi bulunamadı.", color = AccentGold, fontWeight = FontWeight.Bold)
                 Text(
-                    text = serverUrl ?: "Yerel Wi-Fi IP adresi bulunamadı.",
-                    color = AccentGold,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "Telefonu aynı Wi-Fi ağına bağla, QR'ı okut veya adresi tarayıcıda aç.",
+                    "Telefonu aynı Wi-Fi ağına bağla, QR'ı okut veya adresi tarayıcıda aç.",
                     color = Color(0xFFD1D5DB),
                     style = MaterialTheme.typography.bodySmall,
                     textAlign = TextAlign.Center
                 )
             }
         },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Kapat", color = Color.White) }
-        }
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Kapat", color = Color.White) } }
     )
 }
 
@@ -650,31 +608,13 @@ private fun LanguageBadgesRow(audioLanguages: List<String>, subtitleLanguages: L
     if (audioLanguages.isEmpty() && subtitleLanguages.isEmpty()) return
     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         items(audioLanguages) { lang ->
-            Surface(
-                color = Color(0xFF1E3A5F),
-                shape = RoundedCornerShape(4.dp),
-                border = BorderStroke(1.dp, Color(0xFF60A5FA))
-            ) {
-                Text(
-                    "Ses: $lang",
-                    color = Color.White,
-                    style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                )
+            Surface(color = Color(0xFF1E3A5F), shape = RoundedCornerShape(4.dp), border = BorderStroke(1.dp, Color(0xFF60A5FA))) {
+                Text("Ses: $lang", color = Color.White, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
             }
         }
         items(subtitleLanguages) { lang ->
-            Surface(
-                color = Color(0xFF2D2A1E),
-                shape = RoundedCornerShape(4.dp),
-                border = BorderStroke(1.dp, AccentGold)
-            ) {
-                Text(
-                    "Altyazı: $lang",
-                    color = AccentGold,
-                    style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                )
+            Surface(color = Color(0xFF2D2A1E), shape = RoundedCornerShape(4.dp), border = BorderStroke(1.dp, AccentGold)) {
+                Text("Altyazı: $lang", color = AccentGold, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
             }
         }
     }
@@ -687,36 +627,13 @@ private fun CastStrip(members: List<CastMember>) {
         Text("Oyuncular", color = Color(0xFF9CA3AF), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(members, key = { it.name }) { member ->
-                Column(
-                    modifier = Modifier.width(78.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = Color(0xFF3F3F46),
-                        border = BorderStroke(1.dp, Color(0xFF6B7280)),
-                        modifier = Modifier.size(64.dp)
-                    ) {
+                Column(modifier = Modifier.width(78.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Surface(shape = CircleShape, color = Color(0xFF3F3F46), border = BorderStroke(1.dp, Color(0xFF6B7280)), modifier = Modifier.size(64.dp)) {
                         LogoBox(url = member.imageUrl, title = member.name, size = 64.dp, fillWidth = true)
                     }
-                    Text(
-                        member.name,
-                        color = Color(0xFFE5E7EB),
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center
-                    )
+                    Text(member.name, color = Color(0xFFE5E7EB), style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                     if (!member.role.isNullOrBlank()) {
-                        Text(
-                            member.role,
-                            color = Color(0xFF9CA3AF),
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center
-                        )
+                        Text(member.role, color = Color(0xFF9CA3AF), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                     }
                 }
             }
@@ -731,6 +648,7 @@ fun TvPlayerScreen() {
     val activity = context as? Activity
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val isTv = remember(context) { isTelevisionDevice(context) }
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
 
@@ -746,9 +664,7 @@ fun TvPlayerScreen() {
     var favorites by remember { mutableStateOf(storage.loadFavorites()) }
     var history by remember { mutableStateOf(storage.loadHistory()) }
 
-    var route by remember {
-        mutableStateOf(if (profiles.isEmpty()) ScreenRoute.PLAYLISTS else ScreenRoute.CATALOG)
-    }
+    var route by remember { mutableStateOf(if (profiles.isEmpty()) ScreenRoute.PLAYLISTS else ScreenRoute.CATALOG) }
     var activeTab by remember { mutableStateOf(CatalogTab.LIVE) }
     var expandedCategoryId by remember { mutableStateOf<String?>(null) }
     var showDrawer by remember { mutableStateOf(false) }
@@ -763,10 +679,8 @@ fun TvPlayerScreen() {
     val gridStates = remember { mutableStateMapOf<String, LazyGridState>() }
     val landscapeLeftListState = rememberLazyListState()
 
-    fun getGridState(tab: CatalogTab, categoryId: String): LazyGridState {
-        val key = "${tab.name}_$categoryId"
-        return gridStates.getOrPut(key) { LazyGridState() }
-    }
+    fun getGridState(tab: CatalogTab, categoryId: String): LazyGridState =
+        gridStates.getOrPut("${tab.name}_$categoryId") { LazyGridState() }
 
     var formHost by remember { mutableStateOf(activeProfile?.host ?: "") }
     var formUser by remember { mutableStateOf(activeProfile?.username ?: "") }
@@ -803,6 +717,10 @@ fun TvPlayerScreen() {
     var playerMode by remember { mutableStateOf(PlayerMediaMode.LIVE) }
     var playerVisible by remember { mutableStateOf(false) }
     var fillScreenZoom by remember { mutableStateOf(true) }
+    var mobileLocked by remember { mutableStateOf(false) }
+    var phoneBrightness by remember { mutableStateOf<Float?>(null) }
+    var gestureFeedback by remember { mutableStateOf<String?>(null) }
+
     var showDrawerInPlayer by remember { mutableStateOf(false) }
     var showControlsOverlay by remember { mutableStateOf(true) }
     var showTrackDialog by remember { mutableStateOf(false) }
@@ -863,9 +781,7 @@ fun TvPlayerScreen() {
     }
 
     val flatSeriesEpisodes by remember {
-        derivedStateOf {
-            seriesSeasons.value.flatMap { (seasonKey, eps) -> eps.map { seasonKey to it } }
-        }
+        derivedStateOf { seriesSeasons.value.flatMap { (seasonKey, eps) -> eps.map { seasonKey to it } } }
     }
 
     fun hideImeNow() {
@@ -874,10 +790,6 @@ fun TvPlayerScreen() {
         focusManager.clearFocus(force = true)
         keyboardController?.hide()
         activity?.currentFocus?.clearFocus()
-        runCatching {
-            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
-            imm?.hideSoftInputFromWindow(activity?.window?.decorView?.windowToken, 0)
-        }
     }
 
     fun refreshTracks(tracks: Tracks) {
@@ -888,12 +800,10 @@ fun TvPlayerScreen() {
     fun selectTrack(trackType: @C.TrackType Int, option: MediaTrackOption?) {
         val tracks = exoPlayer.currentTracks
         val builder = trackSelector.parameters.buildUpon()
-        if (option == null) {
-            builder.setTrackTypeDisabled(trackType, true)
-        } else {
+        if (option == null) builder.setTrackTypeDisabled(trackType, true)
+        else {
             builder.setTrackTypeDisabled(trackType, false)
-            val group = tracks.groups.getOrNull(option.groupIndex)
-            if (group != null) {
+            tracks.groups.getOrNull(option.groupIndex)?.let { group ->
                 builder.clearOverridesOfType(trackType)
                 builder.addOverride(TrackSelectionOverride(group.mediaTrackGroup, listOf(option.trackIndex)))
             }
@@ -905,6 +815,8 @@ fun TvPlayerScreen() {
     fun closePlayer() {
         playerErrorText = null
         reconnectingBanner = null
+        gestureFeedback = null
+        mobileLocked = false
         channelDigitBuffer = ""
         showDrawer = false
         showDrawerInPlayer = false
@@ -925,7 +837,16 @@ fun TvPlayerScreen() {
             if (direction > 0) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER,
             0
         )
-        volumePercent = readVolumePercent()
+        val pct = readVolumePercent()
+        volumePercent = pct
+        if (!isTv) gestureFeedback = "Ses: %$pct"
+    }
+
+    fun seekRelativeMs(deltaMs: Long) {
+        if (playerMode == PlayerMediaMode.LIVE && durationMs <= 0L) return
+        val target = (exoPlayer.currentPosition + deltaMs).coerceIn(0L, durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE)
+        exoPlayer.seekTo(target)
+        gestureFeedback = if (deltaMs >= 0) "+${deltaMs / 1000} sn" else "${deltaMs / 1000} sn"
     }
 
     fun digitFromKeyCode(keyCode: Int): Char? = when (keyCode) {
@@ -945,8 +866,7 @@ fun TvPlayerScreen() {
     fun fetchEpg(profile: XtreamProfile, streamId: Int) {
         scope.launch {
             runCatching {
-                val res = XtreamApi.create(profile.host)
-                    .getShortEpg(profile.username, profile.password, streamId = streamId, limit = 1)
+                val res = XtreamApi.create(profile.host).getShortEpg(profile.username, profile.password, streamId = streamId, limit = 1)
                 val title = decodeEpgTitle(res.listings.firstOrNull()?.title)
                 if (!title.isNullOrBlank()) epgByStreamId[streamId] = title
             }
@@ -957,18 +877,11 @@ fun TvPlayerScreen() {
         scope.launch {
             isLoading = true
             statusText = ""
-            liveCategories = emptyList()
-            liveStreams = emptyList()
-            seriesCategories = emptyList()
-            seriesList = emptyList()
-            selectedSeries = null
-            selectedSeriesMeta = null
-            seriesSeasons.value = emptyList()
-            vodCategories = emptyList()
-            vodStreams = emptyList()
-            selectedVod = null
-            selectedVodMeta = null
-            expandedCategoryId = null
+            liveCategories = emptyList(); liveStreams = emptyList()
+            seriesCategories = emptyList(); seriesList = emptyList()
+            selectedSeries = null; selectedSeriesMeta = null; seriesSeasons.value = emptyList()
+            vodCategories = emptyList(); vodStreams = emptyList()
+            selectedVod = null; selectedVodMeta = null; expandedCategoryId = null
 
             runCatching {
                 val api = XtreamApi.create(profile.host)
@@ -985,33 +898,23 @@ fun TvPlayerScreen() {
                     vodCategories = api.getVodCategories(profile.username, profile.password)
                     vodStreams = api.getVodStreams(profile.username, profile.password)
                 }
-            }.onFailure { e ->
-                statusText = "Bağlantı hatası: ${e.localizedMessage ?: "Sunucuya ulaşılamadı"}"
-            }
+            }.onFailure { e -> statusText = "Bağlantı hatası: ${e.localizedMessage ?: "Sunucuya ulaşılamadı"}" }
             isLoading = false
         }
     }
 
     fun applyUploadedProfile(profile: XtreamProfile) {
         val updated = profiles + profile
-        profiles = updated
-        activeId = profile.id
-        storage.saveProfiles(updated)
-        storage.saveActiveProfileId(profile.id)
+        profiles = updated; activeId = profile.id
+        storage.saveProfiles(updated); storage.saveActiveProfileId(profile.id)
         route = ScreenRoute.CATALOG
-        if (profile.username.isNotBlank() && profile.password.isNotBlank()) {
-            loadCatalog(profile)
-        } else {
-            statusText = "M3U URL kaydedildi"
-        }
+        if (profile.username.isNotBlank() && profile.password.isNotBlank()) loadCatalog(profile)
+        else statusText = "M3U URL kaydedildi"
     }
 
     fun openVod(item: VodStreamItem) {
         val prof = activeProfile ?: return
-        selectedVod = item
-        selectedVodMeta = null
-        vodPlotExpanded = false
-        loadingVodMeta = true
+        selectedVod = item; selectedVodMeta = null; vodPlotExpanded = false; loadingVodMeta = true
         scope.launch {
             selectedVodMeta = fetchVodDetailSafe(prof, item.streamId, item.name)
             loadingVodMeta = false
@@ -1027,47 +930,22 @@ fun TvPlayerScreen() {
         val url1 = "${prof.host}/live/${prof.username}/${prof.password}/${item.streamId}.$ext1"
         val url2 = "${prof.host}/live/${prof.username}/${prof.password}/${item.streamId}.$ext2"
 
-        playerErrorText = null
-        playerMode = PlayerMediaMode.LIVE
+        playerErrorText = null; playerMode = PlayerMediaMode.LIVE
         val resolvedIndex = index ?: liveStreams.indexOfFirst { it.streamId == item.streamId }
-        if (currentLiveIndex in liveStreams.indices && currentLiveIndex != resolvedIndex) {
-            previousLiveIndex = currentLiveIndex
-        }
-        reconnectAttempts = 0
-        reconnectingBanner = null
-        channelDigitBuffer = ""
-        currentLiveIndex = resolvedIndex
-        nowPlayingTitle = item.name
+        if (currentLiveIndex in liveStreams.indices && currentLiveIndex != resolvedIndex) previousLiveIndex = currentLiveIndex
+        reconnectAttempts = 0; reconnectingBanner = null; channelDigitBuffer = ""
+        currentLiveIndex = resolvedIndex; nowPlayingTitle = item.name
         nowPlayingSubtitle = epgByStreamId[item.streamId] ?: ""
         nowPlayingFavKey = "live_${item.streamId}"
-        fallbackUrl = url2
-        currentUrl = url1
-        playerVisible = true
-        showDrawerInPlayer = false
-        showControlsOverlay = true
-        lastInteractionMs = System.currentTimeMillis()
-
-        if (resolvedIndex in liveStreams.indices) {
-            scope.launch { drawerLiveListState.scrollToItem(resolvedIndex) }
-        }
-
-        history = storage.pushHistory(
-            WatchHistoryItem(
-                id = "live_${item.streamId}",
-                title = item.name,
-                subtitle = "Canlı · ${importOptions.streamFormat}",
-                url = url1,
-                fallbackUrl = url2,
-                isLive = true,
-                streamId = item.streamId
-            )
-        )
+        fallbackUrl = url2; currentUrl = url1; playerVisible = true
+        showDrawerInPlayer = false; showControlsOverlay = true; lastInteractionMs = System.currentTimeMillis()
+        if (resolvedIndex in liveStreams.indices) scope.launch { drawerLiveListState.scrollToItem(resolvedIndex) }
+        history = storage.pushHistory(WatchHistoryItem("live_${item.streamId}", item.name, "Canlı · ${importOptions.streamFormat}", url1, url2, true, item.streamId))
         fetchEpg(prof, item.streamId)
     }
 
     fun switchToLastLiveChannel() {
-        if (playerMode != PlayerMediaMode.LIVE) return
-        if (previousLiveIndex in liveStreams.indices && previousLiveIndex != currentLiveIndex) {
+        if (playerMode == PlayerMediaMode.LIVE && previousLiveIndex in liveStreams.indices && previousLiveIndex != currentLiveIndex) {
             playLive(liveStreams[previousLiveIndex], previousLiveIndex)
         }
     }
@@ -1077,54 +955,28 @@ fun TvPlayerScreen() {
         hideImeNow()
         val ext = item.containerExtension?.ifBlank { "mp4" } ?: "mp4"
         val url = "${prof.host}/movie/${prof.username}/${prof.password}/${item.streamId}.$ext"
-        playerErrorText = null
-        reconnectingBanner = null
-        reconnectAttempts = 0
-        playerMode = PlayerMediaMode.VOD
+        playerErrorText = null; reconnectingBanner = null; reconnectAttempts = 0; playerMode = PlayerMediaMode.VOD
         selectedVod = item
         val resolvedIndex = index ?: vodStreams.indexOfFirst { it.streamId == item.streamId }
         currentVodIndex = resolvedIndex
         nowPlayingTitle = selectedVodMeta?.name ?: item.name
         nowPlayingSubtitle = (selectedVodMeta?.rating ?: item.rating)?.takeIf { it.isNotBlank() } ?: ""
         nowPlayingFavKey = "vod_${item.streamId}"
-        fallbackUrl = null
-        currentUrl = url
-        playerVisible = true
-        showDrawerInPlayer = false
-        showControlsOverlay = true
-        lastInteractionMs = System.currentTimeMillis()
-
-        if (resolvedIndex in vodStreams.indices) {
-            scope.launch { drawerVodListState.scrollToItem(resolvedIndex) }
-        }
-
-        history = storage.pushHistory(
-            WatchHistoryItem(
-                id = "vod_${item.streamId}",
-                title = item.name,
-                subtitle = "Film · ${ext.uppercase()}",
-                url = url
-            )
-        )
+        fallbackUrl = null; currentUrl = url; playerVisible = true
+        showDrawerInPlayer = false; showControlsOverlay = true; lastInteractionMs = System.currentTimeMillis()
+        if (resolvedIndex in vodStreams.indices) scope.launch { drawerVodListState.scrollToItem(resolvedIndex) }
+        history = storage.pushHistory(WatchHistoryItem("vod_${item.streamId}", item.name, "Film · ${ext.uppercase()}", url))
     }
 
     fun openSeries(serie: SeriesItem) {
         val prof = activeProfile ?: return
-        selectedSeries = serie
-        selectedSeriesMeta = null
-        seriesSeasons.value = emptyList()
-        expandedSeasonKey = null
-        plotExpanded = false
-        loadingEpisodes = true
+        selectedSeries = serie; selectedSeriesMeta = null; seriesSeasons.value = emptyList()
+        expandedSeasonKey = null; plotExpanded = false; loadingEpisodes = true
         scope.launch {
             runCatching {
-                val info = XtreamApi.create(prof.host)
-                    .getSeriesInfo(prof.username, prof.password, seriesId = serie.seriesId)
+                val info = XtreamApi.create(prof.host).getSeriesInfo(prof.username, prof.password, seriesId = serie.seriesId)
                 selectedSeriesMeta = info.info
-                val sorted = info.episodes.entries
-                    .sortedBy { it.key.toIntOrNull() ?: Int.MAX_VALUE }
-                    .map { it.key to it.value }
-                seriesSeasons.value = sorted
+                seriesSeasons.value = info.episodes.entries.sortedBy { it.key.toIntOrNull() ?: Int.MAX_VALUE }.map { it.key to it.value }
             }
             loadingEpisodes = false
         }
@@ -1136,78 +988,55 @@ fun TvPlayerScreen() {
         val ext = ep.containerExtension?.ifBlank { "mp4" } ?: "mp4"
         val epTitle = ep.title.ifBlank { "Bölüm ${ep.episodeNum}" }
         val url = "${prof.host}/series/${prof.username}/${prof.password}/${ep.id}.$ext"
-        playerErrorText = null
-        reconnectingBanner = null
-        reconnectAttempts = 0
-        playerMode = PlayerMediaMode.SERIES
+        playerErrorText = null; reconnectingBanner = null; reconnectAttempts = 0; playerMode = PlayerMediaMode.SERIES
         playingEpisodeId = ep.id
         val resolvedIndex = flatIndex ?: flatSeriesEpisodes.indexOfFirst { it.second.id == ep.id }
         currentEpisodeFlatIndex = resolvedIndex
         nowPlayingTitle = "$serieName | S${season.padStart(2, '0')}E${ep.episodeNum.toString().padStart(2, '0')}"
-        nowPlayingSubtitle = epTitle
-        nowPlayingFavKey = null
-        fallbackUrl = null
-        currentUrl = url
-        playerVisible = true
-        showDrawerInPlayer = false
-        showControlsOverlay = true
-        lastInteractionMs = System.currentTimeMillis()
-
-        if (resolvedIndex in flatSeriesEpisodes.indices) {
-            scope.launch { drawerSeriesListState.scrollToItem(resolvedIndex) }
-        }
-
-        history = storage.pushHistory(
-            WatchHistoryItem(
-                id = "ep_${ep.id}",
-                title = "$serieName · S${season}B${ep.episodeNum} - $epTitle",
-                subtitle = "Dizi · ${ext.uppercase()}",
-                url = url
-            )
-        )
+        nowPlayingSubtitle = epTitle; nowPlayingFavKey = null; fallbackUrl = null; currentUrl = url; playerVisible = true
+        showDrawerInPlayer = false; showControlsOverlay = true; lastInteractionMs = System.currentTimeMillis()
+        if (resolvedIndex in flatSeriesEpisodes.indices) scope.launch { drawerSeriesListState.scrollToItem(resolvedIndex) }
+        history = storage.pushHistory(WatchHistoryItem("ep_${ep.id}", "$serieName · S${season}B${ep.episodeNum} - $epTitle", "Dizi · ${ext.uppercase()}", url))
     }
 
     fun stepPlayerMedia(delta: Int) {
         hideImeNow()
         when (playerMode) {
-            PlayerMediaMode.LIVE -> {
-                if (liveStreams.isEmpty()) return
-                val base = if (currentLiveIndex >= 0) currentLiveIndex else 0
-                val next = (base + delta + liveStreams.size) % liveStreams.size
+            PlayerMediaMode.LIVE -> if (liveStreams.isNotEmpty()) {
+                val next = ((if (currentLiveIndex >= 0) currentLiveIndex else 0) + delta + liveStreams.size) % liveStreams.size
                 playLive(liveStreams[next], next)
             }
             PlayerMediaMode.SERIES -> {
                 val serie = selectedSeries ?: return
                 if (flatSeriesEpisodes.isEmpty()) return
-                val base = if (currentEpisodeFlatIndex >= 0) currentEpisodeFlatIndex else 0
-                val next = (base + delta + flatSeriesEpisodes.size) % flatSeriesEpisodes.size
+                val next = ((if (currentEpisodeFlatIndex >= 0) currentEpisodeFlatIndex else 0) + delta + flatSeriesEpisodes.size) % flatSeriesEpisodes.size
                 val (seasonKey, ep) = flatSeriesEpisodes[next]
                 playEpisode(serie.name, seasonKey, ep, next)
             }
-            PlayerMediaMode.VOD -> {
-                if (vodStreams.isEmpty()) return
-                val base = if (currentVodIndex >= 0) currentVodIndex else 0
-                val next = (base + delta + vodStreams.size) % vodStreams.size
-                val v = vodStreams[next]
-                openVod(v)
-                playVod(v, next)
+            PlayerMediaMode.VOD -> if (vodStreams.isNotEmpty()) {
+                val next = ((if (currentVodIndex >= 0) currentVodIndex else 0) + delta + vodStreams.size) % vodStreams.size
+                val v = vodStreams[next]; openVod(v); playVod(v, next)
             }
         }
     }
 
     LaunchedEffect(channelDigitTrigger) {
-        if (channelDigitTrigger == 0 || channelDigitBuffer.isEmpty()) return@LaunchedEffect
+        if (!isTv || channelDigitTrigger == 0 || channelDigitBuffer.isEmpty()) return@LaunchedEffect
         val snap = channelDigitBuffer
         delay(1200)
         if (channelDigitBuffer == snap) {
             val number = snap.toIntOrNull()
             channelDigitBuffer = ""
-            if (playerMode == PlayerMediaMode.LIVE && number != null && number >= 1) {
-                val targetIndex = number - 1
-                if (targetIndex in liveStreams.indices) {
-                    playLive(liveStreams[targetIndex], targetIndex)
-                }
+            if (playerMode == PlayerMediaMode.LIVE && number != null && number - 1 in liveStreams.indices) {
+                playLive(liveStreams[number - 1], number - 1)
             }
+        }
+    }
+
+    LaunchedEffect(gestureFeedback) {
+        if (gestureFeedback != null) {
+            delay(900)
+            gestureFeedback = null
         }
     }
 
@@ -1219,7 +1048,7 @@ fun TvPlayerScreen() {
     }
 
     LaunchedEffect(playerVisible, showControlsOverlay, showDrawerInPlayer, showTrackDialog) {
-        if (!playerVisible) return@LaunchedEffect
+        if (!playerVisible || !isTv) return@LaunchedEffect
         hideImeNow()
         delay(80)
         when {
@@ -1230,8 +1059,8 @@ fun TvPlayerScreen() {
         }
     }
 
-    LaunchedEffect(isLandscape, activeTab, selectedSeries?.seriesId, selectedVod?.streamId) {
-        if (isLandscape && !playerVisible && route == ScreenRoute.CATALOG && (selectedSeries != null || selectedVod != null)) {
+    LaunchedEffect(isTv, isLandscape, activeTab, selectedSeries?.seriesId, selectedVod?.streamId) {
+        if (isTv && isLandscape && !playerVisible && route == ScreenRoute.CATALOG && (selectedSeries != null || selectedVod != null)) {
             delay(120)
             runCatching { landscapeLeftFocus.requestFocus() }
         }
@@ -1244,45 +1073,18 @@ fun TvPlayerScreen() {
         }
     }
 
-    LaunchedEffect(showDrawerInPlayer, playerMode, currentLiveIndex, currentEpisodeFlatIndex, currentVodIndex) {
-        if (!showDrawerInPlayer) return@LaunchedEffect
-        when (playerMode) {
-            PlayerMediaMode.LIVE -> {
-                if (currentLiveIndex in liveStreams.indices) drawerLiveListState.scrollToItem(currentLiveIndex)
-            }
-            PlayerMediaMode.SERIES -> {
-                if (currentEpisodeFlatIndex in flatSeriesEpisodes.indices) drawerSeriesListState.scrollToItem(currentEpisodeFlatIndex)
-            }
-            PlayerMediaMode.VOD -> {
-                if (currentVodIndex in vodStreams.indices) drawerVodListState.scrollToItem(currentVodIndex)
-            }
-        }
-    }
-
     DisposableEffect(Unit) {
         val listener = object : Player.Listener {
-            override fun onTracksChanged(tracks: Tracks) {
-                refreshTracks(tracks)
-            }
-
+            override fun onTracksChanged(tracks: Tracks) = refreshTracks(tracks)
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
-                if (playing) {
-                    playerErrorText = null
-                    reconnectingBanner = null
-                    reconnectAttempts = 0
-                }
+                if (playing) { playerErrorText = null; reconnectingBanner = null; reconnectAttempts = 0 }
             }
-
             override fun onPlayerError(error: PlaybackException) {
                 val alt = fallbackUrl
                 if (alt != null && alt != currentUrl) {
-                    fallbackUrl = null
-                    reconnectingBanner = "Alternatif akış deneniyor..."
-                    currentUrl = alt
-                    return
+                    fallbackUrl = null; reconnectingBanner = "Alternatif akış deneniyor..."; currentUrl = alt; return
                 }
-
                 val isNetworkError = error.errorCode in listOf(
                     PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
                     PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
@@ -1292,27 +1094,17 @@ fun TvPlayerScreen() {
                 )
                 if (playerMode == PlayerMediaMode.LIVE && isNetworkError && reconnectAttempts < 3 && currentUrl != null) {
                     reconnectAttempts += 1
-                    val delayMs = (reconnectAttempts * 1500L).coerceAtMost(5000L)
                     reconnectingBanner = "Yayın koptu, yeniden bağlanılıyor ($reconnectAttempts/3)..."
                     scope.launch {
-                        delay(delayMs)
+                        delay((reconnectAttempts * 1500L).coerceAtMost(5000L))
                         val url = currentUrl ?: return@launch
-                        runCatching {
-                            exoPlayer.setMediaItem(MediaItem.fromUri(url))
-                            exoPlayer.prepare()
-                            exoPlayer.play()
-                        }
+                        runCatching { exoPlayer.setMediaItem(MediaItem.fromUri(url)); exoPlayer.prepare(); exoPlayer.play() }
                     }
                     return
                 }
-
                 reconnectingBanner = null
-                playerErrorText = when (error.errorCode) {
-                    PlaybackException.ERROR_CODE_DECODING_FAILED,
-                    PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ->
-                        "Codec/Decoder hatası (${error.errorCodeName}). Bu yayında ses veya görüntü çözülemedi."
-                    else -> "Oynatma hatası: ${error.errorCodeName}"
-                }
+                playerErrorText = if (error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED || error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED)
+                    "Codec/Decoder hatası (${error.errorCodeName})." else "Oynatma hatası: ${error.errorCodeName}"
             }
         }
         exoPlayer.addListener(listener)
@@ -1324,18 +1116,16 @@ fun TvPlayerScreen() {
         }
     }
 
-    DisposableEffect(playerVisible) {
+    DisposableEffect(playerVisible, isTv, phoneBrightness) {
         if (playerVisible) {
             hideImeNow()
-            runCatching { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE }
-            applyPlayerWindowFlags(activity, true)
+            if (isTv) runCatching { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE }
+            applyPlayerWindowFlags(activity, true, if (!isTv) phoneBrightness else null)
         } else {
             applyPlayerWindowFlags(activity, false)
             runCatching { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
         }
-        onDispose {
-            if (playerVisible) applyPlayerWindowFlags(activity, false)
-        }
+        onDispose { if (playerVisible) applyPlayerWindowFlags(activity, false) }
     }
 
     LaunchedEffect(playerVisible) {
@@ -1348,73 +1138,40 @@ fun TvPlayerScreen() {
 
     LaunchedEffect(currentUrl) {
         val url = currentUrl ?: return@LaunchedEffect
-        audioTrackOptions = emptyList()
-        subtitleTrackOptions = emptyList()
-        runCatching {
-            exoPlayer.setMediaItem(MediaItem.fromUri(url))
-            exoPlayer.prepare()
-            exoPlayer.play()
-        }.onFailure {
-            reconnectingBanner = null
-            playerErrorText = "Akış başlatılamadı"
-        }
+        audioTrackOptions = emptyList(); subtitleTrackOptions = emptyList()
+        runCatching { exoPlayer.setMediaItem(MediaItem.fromUri(url)); exoPlayer.prepare(); exoPlayer.play() }
+            .onFailure { reconnectingBanner = null; playerErrorText = "Akış başlatılamadı" }
     }
 
     LaunchedEffect(activeProfile?.id) {
         val prof = activeProfile ?: return@LaunchedEffect
-        if (liveStreams.isEmpty() && vodStreams.isEmpty() && seriesList.isEmpty()) {
-            loadCatalog(prof)
-        }
+        if (liveStreams.isEmpty() && vodStreams.isEmpty() && seriesList.isEmpty()) loadCatalog(prof)
     }
 
     BackHandler(enabled = playerVisible) {
         when {
+            mobileLocked -> gestureFeedback = "Ekran kilitli — açmak için kilide dokun"
             showTrackDialog -> showTrackDialog = false
             showDrawerInPlayer -> showDrawerInPlayer = false
             else -> closePlayer()
         }
     }
+    BackHandler(enabled = !playerVisible && route == ScreenRoute.CATALOG && expandedSeasonKey != null) { expandedSeasonKey = null }
+    BackHandler(enabled = !playerVisible && route == ScreenRoute.CATALOG && expandedSeasonKey == null && selectedSeries != null) { selectedSeries = null; selectedSeriesMeta = null }
+    BackHandler(enabled = !playerVisible && route == ScreenRoute.CATALOG && selectedSeries == null && selectedVod != null) { selectedVod = null; selectedVodMeta = null }
+    BackHandler(enabled = !playerVisible && route == ScreenRoute.CATALOG && selectedSeries == null && selectedVod == null && expandedCategoryId != null) { expandedCategoryId = null }
 
-    BackHandler(enabled = !playerVisible && route == ScreenRoute.CATALOG && expandedSeasonKey != null) {
-        expandedSeasonKey = null
-    }
-
-    BackHandler(enabled = !playerVisible && route == ScreenRoute.CATALOG && expandedSeasonKey == null && selectedSeries != null) {
-        selectedSeries = null
-        selectedSeriesMeta = null
-    }
-
-    BackHandler(enabled = !playerVisible && route == ScreenRoute.CATALOG && selectedSeries == null && selectedVod != null) {
-        selectedVod = null
-        selectedVodMeta = null
-    }
-
-    BackHandler(enabled = !playerVisible && route == ScreenRoute.CATALOG && selectedSeries == null && selectedVod == null && expandedCategoryId != null) {
-        expandedCategoryId = null
-    }
-
-    val colorScheme = darkColorScheme(
-        primary = TopBlue,
-        onPrimary = Color.White,
-        background = ScreenBg,
-        surface = CardBg,
-        onBackground = Color.White,
-        onSurface = Color.White
-    )
+    val colorScheme = darkColorScheme(primary = TopBlue, onPrimary = Color.White, background = ScreenBg, surface = CardBg, onBackground = Color.White, onSurface = Color.White)
 
     MaterialTheme(colorScheme = colorScheme) {
         if (showQrDialog) {
-            QrUploadDialog(
-                onDismiss = { showQrDialog = false },
-                onProfileUploaded = { uploaded -> applyUploadedProfile(uploaded) }
-            )
+            QrUploadDialog(onDismiss = { showQrDialog = false }, onProfileUploaded = { applyUploadedProfile(it) })
         }
 
         Box(modifier = Modifier.fillMaxSize().background(ScreenBg)) {
             if (!playerVisible) {
                 val hideTopBarForDetail = !isLandscape && route == ScreenRoute.CATALOG && (
-                    (activeTab == CatalogTab.SERIES && selectedSeries != null) ||
-                        (activeTab == CatalogTab.VOD && selectedVod != null)
+                    (activeTab == CatalogTab.SERIES && selectedSeries != null) || (activeTab == CatalogTab.VOD && selectedVod != null)
                     )
 
                 Scaffold(
@@ -1425,24 +1182,18 @@ fun TvPlayerScreen() {
                                 colors = TopAppBarDefaults.topAppBarColors(containerColor = TopBlue),
                                 navigationIcon = {
                                     if (route == ScreenRoute.ADD_XTREAM || route == ScreenRoute.ADD_URL) {
-                                        TvFocusableBox(modifier = Modifier.size(48.dp), onClick = { route = ScreenRoute.PLAYLISTS }) {
+                                        AdaptiveFocusableBox(isTv, Modifier.size(48.dp), onClick = { route = ScreenRoute.PLAYLISTS }) {
                                             Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White)
                                         }
                                     } else {
-                                        TvFocusableBox(modifier = Modifier.size(48.dp), onClick = { showDrawer = !showDrawer }) {
+                                        AdaptiveFocusableBox(isTv, Modifier.size(48.dp), onClick = { showDrawer = !showDrawer }) {
                                             Icon(Icons.Default.Menu, null, tint = Color.White)
                                         }
                                     }
                                 },
                                 title = {
                                     if (searchOpen && route == ScreenRoute.CATALOG) {
-                                        OutlinedTextField(
-                                            value = searchQuery,
-                                            onValueChange = { searchQuery = it },
-                                            singleLine = true,
-                                            placeholder = { Text("Ara...", color = Color(0xFFE0E7FF)) },
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
+                                        OutlinedTextField(value = searchQuery, onValueChange = { searchQuery = it }, singleLine = true, placeholder = { Text("Ara...", color = Color(0xFFE0E7FF)) }, modifier = Modifier.fillMaxWidth())
                                     } else {
                                         val title = when (route) {
                                             ScreenRoute.PLAYLISTS -> "Çalma Listeleri"
@@ -1457,94 +1208,34 @@ fun TvPlayerScreen() {
                                     when (route) {
                                         ScreenRoute.PLAYLISTS -> {
                                             Box {
-                                                TvFocusableBox(modifier = Modifier.size(48.dp), onClick = { showAddMenu = true }) {
-                                                    Icon(Icons.Default.MoreVert, null, tint = Color.White)
-                                                }
-                                                DropdownMenu(
-                                                    expanded = showAddMenu,
-                                                    onDismissRequest = { showAddMenu = false },
-                                                    containerColor = Color(0xFF232325)
-                                                ) {
-                                                    DropdownMenuItem(
-                                                        text = { Text("QR ile Liste Yükle", color = AccentGold) },
-                                                        onClick = { showAddMenu = false; showQrDialog = true }
-                                                    )
-                                                    DropdownMenuItem(
-                                                        text = { Text("URL Ekle", color = Color.White) },
-                                                        onClick = { showAddMenu = false; route = ScreenRoute.ADD_URL }
-                                                    )
-                                                    DropdownMenuItem(
-                                                        text = { Text("Xtream kodu giriş", color = Color.White) },
-                                                        onClick = { showAddMenu = false; route = ScreenRoute.ADD_XTREAM }
-                                                    )
+                                                AdaptiveFocusableBox(isTv, Modifier.size(48.dp), onClick = { showAddMenu = true }) { Icon(Icons.Default.MoreVert, null, tint = Color.White) }
+                                                DropdownMenu(expanded = showAddMenu, onDismissRequest = { showAddMenu = false }, containerColor = Color(0xFF232325)) {
+                                                    DropdownMenuItem(text = { Text("QR ile Liste Yükle", color = AccentGold) }, onClick = { showAddMenu = false; showQrDialog = true })
+                                                    DropdownMenuItem(text = { Text("URL Ekle", color = Color.White) }, onClick = { showAddMenu = false; route = ScreenRoute.ADD_URL })
+                                                    DropdownMenuItem(text = { Text("Xtream kodu giriş", color = Color.White) }, onClick = { showAddMenu = false; route = ScreenRoute.ADD_XTREAM })
                                                 }
                                             }
                                         }
-                                        ScreenRoute.ADD_XTREAM -> {
-                                            TvFocusableBox(modifier = Modifier.size(48.dp), onClick = {
-                                                val cleanHost = normalizeHostInput(formHost)
-                                                val u = formUser.trim()
-                                                val p = formPass.trim()
-                                                if (cleanHost.isNotBlank() && u.isNotBlank() && p.isNotBlank()) {
-                                                    val prof = XtreamProfile(
-                                                        id = UUID.randomUUID().toString(),
-                                                        title = formTitle.ifBlank { u },
-                                                        host = cleanHost,
-                                                        username = u,
-                                                        password = p
-                                                    )
-                                                    storage.saveImportOptions(importOptions)
-                                                    applyUploadedProfile(prof)
-                                                }
-                                            }) {
-                                                Icon(Icons.Default.Check, null, tint = Color.White)
+                                        ScreenRoute.ADD_XTREAM -> AdaptiveFocusableBox(isTv, Modifier.size(48.dp), onClick = {
+                                            val cleanHost = normalizeHostInput(formHost); val u = formUser.trim(); val p = formPass.trim()
+                                            if (cleanHost.isNotBlank() && u.isNotBlank() && p.isNotBlank()) {
+                                                storage.saveImportOptions(importOptions)
+                                                applyUploadedProfile(XtreamProfile(UUID.randomUUID().toString(), formTitle.ifBlank { u }, cleanHost, u, p))
                                             }
-                                        }
-                                        ScreenRoute.ADD_URL -> {
-                                            TvFocusableBox(modifier = Modifier.size(48.dp), onClick = {
-                                                val raw = formM3uUrl.trim()
-                                                if (raw.isNotBlank()) {
-                                                    val prof = XtreamProfile(
-                                                        id = UUID.randomUUID().toString(),
-                                                        title = formTitle.ifBlank { "M3U Liste" },
-                                                        host = normalizeHostInput(raw),
-                                                        username = "",
-                                                        password = ""
-                                                    )
-                                                    applyUploadedProfile(prof)
-                                                }
-                                            }) {
-                                                Icon(Icons.Default.Check, null, tint = Color.White)
-                                            }
-                                        }
+                                        }) { Icon(Icons.Default.Check, null, tint = Color.White) }
+                                        ScreenRoute.ADD_URL -> AdaptiveFocusableBox(isTv, Modifier.size(48.dp), onClick = {
+                                            val raw = formM3uUrl.trim()
+                                            if (raw.isNotBlank()) applyUploadedProfile(XtreamProfile(UUID.randomUUID().toString(), formTitle.ifBlank { "M3U Liste" }, normalizeHostInput(raw), "", ""))
+                                        }) { Icon(Icons.Default.Check, null, tint = Color.White) }
                                         ScreenRoute.CATALOG -> {
-                                            TvFocusableBox(modifier = Modifier.size(48.dp), onClick = { searchOpen = !searchOpen; if (!searchOpen) searchQuery = "" }) {
-                                                Icon(Icons.Default.Search, null, tint = Color.White)
-                                            }
-                                            TvFocusableBox(modifier = Modifier.size(48.dp), onClick = { activeProfile?.let { loadCatalog(it) } }) {
-                                                Icon(Icons.Default.Refresh, null, tint = Color.White)
-                                            }
+                                            AdaptiveFocusableBox(isTv, Modifier.size(48.dp), onClick = { searchOpen = !searchOpen; if (!searchOpen) searchQuery = "" }) { Icon(Icons.Default.Search, null, tint = Color.White) }
+                                            AdaptiveFocusableBox(isTv, Modifier.size(48.dp), onClick = { activeProfile?.let { loadCatalog(it) } }) { Icon(Icons.Default.Refresh, null, tint = Color.White) }
                                             Box {
-                                                TvFocusableBox(modifier = Modifier.size(48.dp), onClick = { showAddMenu = true }) {
-                                                    Icon(Icons.Default.MoreVert, null, tint = Color.White)
-                                                }
-                                                DropdownMenu(
-                                                    expanded = showAddMenu,
-                                                    onDismissRequest = { showAddMenu = false },
-                                                    containerColor = Color(0xFF232325)
-                                                ) {
-                                                    DropdownMenuItem(
-                                                        text = { Text("QR ile Liste Yükle", color = AccentGold) },
-                                                        onClick = { showAddMenu = false; showQrDialog = true }
-                                                    )
-                                                    DropdownMenuItem(
-                                                        text = { Text("Çalma Listeleri", color = Color.White) },
-                                                        onClick = { showAddMenu = false; route = ScreenRoute.PLAYLISTS }
-                                                    )
-                                                    DropdownMenuItem(
-                                                        text = { Text("Xtream kodu giriş", color = Color.White) },
-                                                        onClick = { showAddMenu = false; route = ScreenRoute.ADD_XTREAM }
-                                                    )
+                                                AdaptiveFocusableBox(isTv, Modifier.size(48.dp), onClick = { showAddMenu = true }) { Icon(Icons.Default.MoreVert, null, tint = Color.White) }
+                                                DropdownMenu(expanded = showAddMenu, onDismissRequest = { showAddMenu = false }, containerColor = Color(0xFF232325)) {
+                                                    DropdownMenuItem(text = { Text("QR ile Liste Yükle", color = AccentGold) }, onClick = { showAddMenu = false; showQrDialog = true })
+                                                    DropdownMenuItem(text = { Text("Çalma Listeleri", color = Color.White) }, onClick = { showAddMenu = false; route = ScreenRoute.PLAYLISTS })
+                                                    DropdownMenuItem(text = { Text("Xtream kodu giriş", color = Color.White) }, onClick = { showAddMenu = false; route = ScreenRoute.ADD_XTREAM })
                                                 }
                                             }
                                         }
@@ -1557,46 +1248,20 @@ fun TvPlayerScreen() {
                     Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
                         when (route) {
                             ScreenRoute.PLAYLISTS -> {
-                                Column(
-                                    modifier = Modifier.fillMaxSize().padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
+                                Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                     if (profiles.isEmpty()) {
-                                        Column(
-                                            modifier = Modifier.fillMaxSize(),
-                                            verticalArrangement = Arrangement.Center,
-                                            horizontalAlignment = Alignment.CenterHorizontally
-                                        ) {
-                                            Text(
-                                                "TV kanalları için M3U veya XSPF dosyalarına veya linklerine ulaşabilmek için TV sağlayıcınız ile iletişim kurun",
-                                                color = Color(0xFFD1D5DB),
-                                                textAlign = TextAlign.Center,
-                                                modifier = Modifier.padding(horizontal = 24.dp)
-                                            )
+                                        Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Text("TV kanalları için M3U veya XSPF dosyalarına veya linklerine ulaşabilmek için TV sağlayıcınız ile iletişim kurun", color = Color(0xFFD1D5DB), textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
                                             Spacer(Modifier.height(16.dp))
-                                            TvFocusableBox(modifier = Modifier.height(48.dp).padding(horizontal = 20.dp), onClick = { showQrDialog = true }) {
-                                                Text("QR ile Liste Yükle", color = Color.White, fontWeight = FontWeight.Bold)
-                                            }
+                                            AdaptiveFocusableBox(isTv, Modifier.height(48.dp).padding(horizontal = 20.dp), onClick = { showQrDialog = true }) { Text("QR ile Liste Yükle", color = Color.White, fontWeight = FontWeight.Bold) }
                                             Spacer(Modifier.height(10.dp))
-                                            TvFocusableBox(modifier = Modifier.height(48.dp).padding(horizontal = 16.dp), onClick = { showAddMenu = true }) {
-                                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    Icon(Icons.Default.Add, null, tint = Color.White)
-                                                    Spacer(Modifier.width(6.dp))
-                                                    Text("Çalma listesi ekle", color = Color.White, style = MaterialTheme.typography.titleMedium)
-                                                }
+                                            AdaptiveFocusableBox(isTv, Modifier.height(48.dp).padding(horizontal = 16.dp), onClick = { showAddMenu = true }) {
+                                                Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.Add, null, tint = Color.White); Spacer(Modifier.width(6.dp)); Text("Çalma listesi ekle", color = Color.White, style = MaterialTheme.typography.titleMedium) }
                                             }
                                         }
                                     } else {
                                         profiles.forEach { prof ->
-                                            TvListRow(
-                                                selected = prof.id == activeId,
-                                                onClick = {
-                                                    activeId = prof.id
-                                                    storage.saveActiveProfileId(prof.id)
-                                                    route = ScreenRoute.CATALOG
-                                                    loadCatalog(prof)
-                                                }
-                                            ) {
+                                            AdaptiveListRow(isTv, prof.id == activeId, onClick = { activeId = prof.id; storage.saveActiveProfileId(prof.id); route = ScreenRoute.CATALOG; loadCatalog(prof) }) {
                                                 Column(modifier = Modifier.weight(1f)) {
                                                     Text(prof.title, color = Color.White, fontWeight = FontWeight.SemiBold)
                                                     Text("${prof.host} · ${prof.username}", color = Color(0xFFCBD5E1), style = MaterialTheme.typography.bodySmall)
@@ -1605,17 +1270,12 @@ fun TvPlayerScreen() {
                                             }
                                         }
                                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                            TvFocusableBox(modifier = Modifier.height(44.dp).padding(horizontal = 14.dp), onClick = { showQrDialog = true }) {
-                                                Text("QR Yükle", color = AccentGold, fontWeight = FontWeight.Bold)
-                                            }
-                                            TvFocusableBox(modifier = Modifier.height(44.dp).padding(horizontal = 14.dp), onClick = { showAddMenu = true }) {
-                                                Text("+ Çalma listesi ekle", color = Color.White)
-                                            }
+                                            AdaptiveFocusableBox(isTv, Modifier.height(44.dp).padding(horizontal = 14.dp), onClick = { showQrDialog = true }) { Text("QR Yükle", color = AccentGold, fontWeight = FontWeight.Bold) }
+                                            AdaptiveFocusableBox(isTv, Modifier.height(44.dp).padding(horizontal = 14.dp), onClick = { showAddMenu = true }) { Text("+ Çalma listesi ekle", color = Color.White) }
                                         }
                                     }
                                 }
                             }
-
                             ScreenRoute.ADD_XTREAM -> {
                                 LazyColumn(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                                     item { Text("Xtream kodu giriş bilgileri", color = Color(0xFFE5E7EB)) }
@@ -1623,8 +1283,7 @@ fun TvPlayerScreen() {
                                     item { OutlinedTextField(value = formUser, onValueChange = { formUser = it }, placeholder = { Text("Giriş", color = Color(0xFF9CA3AF)) }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
                                     item {
                                         OutlinedTextField(
-                                            value = formPass, onValueChange = { formPass = it },
-                                            placeholder = { Text("Parola", color = Color(0xFF9CA3AF)) }, singleLine = true,
+                                            value = formPass, onValueChange = { formPass = it }, placeholder = { Text("Parola", color = Color(0xFF9CA3AF)) }, singleLine = true,
                                             visualTransformation = if (formPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
                                             trailingIcon = { TextButton(onClick = { formPasswordVisible = !formPasswordVisible }) { Text(if (formPasswordVisible) "Gizle" else "Göster", color = Color.White) } },
                                             modifier = Modifier.fillMaxWidth()
@@ -1636,9 +1295,7 @@ fun TvPlayerScreen() {
                                             Column(modifier = Modifier.padding(12.dp)) {
                                                 Text("Akış formatı", color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall)
                                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 6.dp)) {
-                                                    listOf("TS", "HLS").forEach { fmt ->
-                                                        FilterChip(selected = importOptions.streamFormat == fmt, onClick = { importOptions = importOptions.copy(streamFormat = fmt) }, label = { Text(fmt) })
-                                                    }
+                                                    listOf("TS", "HLS").forEach { fmt -> FilterChip(selected = importOptions.streamFormat == fmt, onClick = { importOptions = importOptions.copy(streamFormat = fmt) }, label = { Text(fmt) }) }
                                                 }
                                             }
                                         }
@@ -1648,23 +1305,17 @@ fun TvPlayerScreen() {
                                     item { ToggleRow("Seç-izle'leri İçe Aktar", importOptions.importVod) { importOptions = importOptions.copy(importVod = it) } }
                                 }
                             }
-
                             ScreenRoute.ADD_URL -> {
                                 Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                                     Text("Lütfen çalma listeniz için bir URL girin", color = Color(0xFFE5E7EB))
                                     OutlinedTextField(value = formM3uUrl, onValueChange = { formM3uUrl = it }, label = { Text("Oynatma listesi URL", color = Color.White) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                                     OutlinedTextField(value = formTitle, onValueChange = { formTitle = it }, placeholder = { Text("Oynatma listesi ismi (Opsiyonel)", color = Color(0xFF9CA3AF)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { formCatchHeaders = !formCatchHeaders }) {
-                                        Text(if (formCatchHeaders) "▾" else "▸", color = Color.White)
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("YAKALA", color = Color.White, fontWeight = FontWeight.Medium)
+                                        Text(if (formCatchHeaders) "▾" else "▸", color = Color.White); Spacer(Modifier.width(6.dp)); Text("YAKALA", color = Color.White, fontWeight = FontWeight.Medium)
                                     }
-                                    if (formCatchHeaders) {
-                                        OutlinedTextField(value = formUserAgent, onValueChange = { formUserAgent = it }, placeholder = { Text("User-Agent", color = Color(0xFF9CA3AF)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                                    }
+                                    if (formCatchHeaders) OutlinedTextField(value = formUserAgent, onValueChange = { formUserAgent = it }, placeholder = { Text("User-Agent", color = Color(0xFF9CA3AF)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                                 }
                             }
-
                             ScreenRoute.CATALOG -> {
                                 val activeSerie = selectedSeries
                                 val activeVod = selectedVod
@@ -1674,53 +1325,38 @@ fun TvPlayerScreen() {
                                     val catTitle = seriesCategories.firstOrNull { it.categoryId == activeSerie.categoryId }?.categoryName ?: "Diziler"
                                     val backdropUrl = selectedSeriesMeta?.backdropPath?.firstOrNull()?.takeIf { it.isNotBlank() } ?: selectedSeriesMeta?.cover?.takeIf { it.isNotBlank() } ?: activeSerie.cover
                                     val seriesLangTags = extractTitleLanguageTags(selectedSeriesMeta?.name ?: activeSerie.name)
-
                                     Box(modifier = Modifier.fillMaxSize().background(Color(0xFF232624))) {
-                                        if (!backdropUrl.isNullOrBlank()) {
-                                            AsyncImage(model = backdropUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                                            Box(modifier = Modifier.fillMaxSize().background(Color(0xBF202422)))
-                                        }
+                                        if (!backdropUrl.isNullOrBlank()) { AsyncImage(model = backdropUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()); Box(modifier = Modifier.fillMaxSize().background(Color(0xBF202422))) }
                                         Row(modifier = Modifier.fillMaxSize()) {
                                             Column(modifier = Modifier.weight(0.46f).fillMaxHeight().background(Color(0xD91A1D1B))) {
-                                                Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                    TvFocusableBox(focusRequester = landscapeLeftFocus, modifier = Modifier.size(44.dp), onClick = { expandedSeasonKey = null; selectedSeries = null; selectedSeriesMeta = null }) {
-                                                        Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White)
-                                                    }
+                                                Row(modifier = Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                    AdaptiveFocusableBox(isTv, Modifier.size(44.dp), if (isTv) landscapeLeftFocus else null, onClick = { expandedSeasonKey = null; selectedSeries = null; selectedSeriesMeta = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White) }
                                                     Text(catTitle, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp))
                                                 }
                                                 LazyColumn(state = landscapeLeftListState, modifier = Modifier.fillMaxSize()) {
                                                     items(filteredSeries, key = { it.seriesId }) { s ->
-                                                        val isSelected = s.seriesId == activeSerie.seriesId
-                                                        TvListRow(selected = isSelected, onClick = { openSeries(s) }) {
-                                                            LogoBox(s.cover, s.name, size = 48.dp)
-                                                            Spacer(Modifier.width(10.dp))
+                                                        AdaptiveListRow(isTv, s.seriesId == activeSerie.seriesId, onClick = { openSeries(s) }) {
+                                                            LogoBox(s.cover, s.name, 48.dp); Spacer(Modifier.width(10.dp))
                                                             Text(s.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                                         }
                                                     }
                                                 }
                                             }
                                             Column(modifier = Modifier.weight(0.54f).fillMaxHeight().background(Color(0xB8252B27))) {
-                                                Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                    TvFocusableBox(modifier = Modifier.size(44.dp), onClick = { expandedSeasonKey = null; selectedSeries = null; selectedSeriesMeta = null }) {
-                                                        Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White)
-                                                    }
+                                                Row(modifier = Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                    AdaptiveFocusableBox(isTv, Modifier.size(44.dp), onClick = { expandedSeasonKey = null; selectedSeries = null; selectedSeriesMeta = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White) }
                                                     Text("Bölümler", color = Color.White, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 6.dp))
                                                 }
                                                 if (seriesLangTags.isNotEmpty()) Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) { LanguageBadgesRow(seriesLangTags, emptyList()) }
-                                                if (loadingEpisodes) {
-                                                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color.White) }
-                                                } else {
-                                                    LazyColumn(modifier = Modifier.fillMaxSize()) {
-                                                        items(flatSeriesEpisodes.size) { idx ->
-                                                            val (seasonKey, ep) = flatSeriesEpisodes[idx]
-                                                            val isEpSelected = ep.id == playingEpisodeId
-                                                            val epTitle = ep.title.ifBlank { "${activeSerie.name} | S${seasonKey.padStart(2, '0')}E${ep.episodeNum.toString().padStart(2, '0')}" }
-                                                            val epThumb = ep.movieImage?.takeIf { it.isNotBlank() } ?: ep.info?.movieImage?.takeIf { it.isNotBlank() } ?: ep.info?.image?.takeIf { it.isNotBlank() } ?: selectedSeriesMeta?.cover?.takeIf { it.isNotBlank() } ?: activeSerie.cover
-                                                            TvListRow(selected = isEpSelected, onClick = { playEpisode(activeSerie.name, seasonKey, ep, idx) }) {
-                                                                LogoBox(epThumb, activeSerie.name, size = 56.dp)
-                                                                Spacer(Modifier.width(12.dp))
-                                                                Text(epTitle, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                                            }
+                                                if (loadingEpisodes) Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color.White) }
+                                                else LazyColumn(modifier = Modifier.fillMaxSize()) {
+                                                    items(flatSeriesEpisodes.size) { idx ->
+                                                        val (seasonKey, ep) = flatSeriesEpisodes[idx]
+                                                        val epTitle = ep.title.ifBlank { "${activeSerie.name} | S${seasonKey.padStart(2, '0')}E${ep.episodeNum.toString().padStart(2, '0')}" }
+                                                        val epThumb = ep.movieImage?.takeIf { it.isNotBlank() } ?: ep.info?.movieImage?.takeIf { it.isNotBlank() } ?: ep.info?.image?.takeIf { it.isNotBlank() } ?: selectedSeriesMeta?.cover?.takeIf { it.isNotBlank() } ?: activeSerie.cover
+                                                        AdaptiveListRow(isTv, ep.id == playingEpisodeId, onClick = { playEpisode(activeSerie.name, seasonKey, ep, idx) }) {
+                                                            LogoBox(epThumb, activeSerie.name, 56.dp); Spacer(Modifier.width(12.dp))
+                                                            Text(epTitle, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                                         }
                                                     }
                                                 }
@@ -1733,36 +1369,23 @@ fun TvPlayerScreen() {
                                 if (isLandscape && activeTab == CatalogTab.VOD && activeVod != null) {
                                     val filteredVod = vodStreams.filter { searchQuery.isBlank() || it.name.contains(searchQuery, ignoreCase = true) }
                                     val catTitle = vodCategories.firstOrNull { it.categoryId == activeVod.categoryId }?.categoryName ?: "Seç-İzle"
-                                    val favKey = "vod_${activeVod.streamId}"
-                                    val meta = selectedVodMeta
+                                    val favKey = "vod_${activeVod.streamId}"; val meta = selectedVodMeta
                                     val backdropUrl = meta?.backdrop ?: meta?.cover ?: activeVod.streamIcon
                                     val ratingText = meta?.rating ?: activeVod.rating
                                     val plotText = meta?.plot ?: readPropString(activeVod, "plot", "description", "overview") ?: ""
-                                    val castText = meta?.cast ?: readPropString(activeVod, "cast") ?: ""
-                                    val actorsText = meta?.actors ?: readPropString(activeVod, "actors", "starring") ?: ""
-                                    val directorText = meta?.director ?: readPropString(activeVod, "director") ?: ""
-                                    val genreText = meta?.genre ?: readPropString(activeVod, "genre") ?: ""
-
                                     Box(modifier = Modifier.fillMaxSize().background(Color(0xFF232624))) {
-                                        if (!backdropUrl.isNullOrBlank()) {
-                                            AsyncImage(model = backdropUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                                            Box(modifier = Modifier.fillMaxSize().background(Color(0xBF202422)))
-                                        }
+                                        if (!backdropUrl.isNullOrBlank()) { AsyncImage(model = backdropUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()); Box(modifier = Modifier.fillMaxSize().background(Color(0xBF202422))) }
                                         Row(modifier = Modifier.fillMaxSize()) {
                                             Column(modifier = Modifier.weight(0.42f).fillMaxHeight().background(Color(0xD91A1D1B))) {
-                                                Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                    TvFocusableBox(focusRequester = landscapeLeftFocus, modifier = Modifier.size(44.dp), onClick = { selectedVod = null; selectedVodMeta = null }) {
-                                                        Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White)
-                                                    }
+                                                Row(modifier = Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                    AdaptiveFocusableBox(isTv, Modifier.size(44.dp), if (isTv) landscapeLeftFocus else null, onClick = { selectedVod = null; selectedVodMeta = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White) }
                                                     Text(catTitle, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp))
                                                 }
                                                 LazyColumn(state = landscapeLeftListState, modifier = Modifier.fillMaxSize()) {
                                                     items(filteredVod.size) { idx ->
                                                         val v = filteredVod[idx]
-                                                        val isSelected = v.streamId == activeVod.streamId
-                                                        TvListRow(selected = isSelected, onClick = { openVod(v) }) {
-                                                            LogoBox(v.streamIcon, v.name, size = 48.dp)
-                                                            Spacer(Modifier.width(10.dp))
+                                                        AdaptiveListRow(isTv, v.streamId == activeVod.streamId, onClick = { openVod(v) }) {
+                                                            LogoBox(v.streamIcon, v.name, 48.dp); Spacer(Modifier.width(10.dp))
                                                             Text(v.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                                         }
                                                     }
@@ -1771,21 +1394,17 @@ fun TvPlayerScreen() {
                                             LazyColumn(modifier = Modifier.weight(0.58f).fillMaxHeight().background(Color(0xB8252B27)), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                                 item {
                                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                                        Surface(shape = RoundedCornerShape(4.dp), modifier = Modifier.width(100.dp).height(145.dp)) { LogoBox(meta?.cover ?: activeVod.streamIcon, activeVod.name, size = 145.dp, fillWidth = true) }
+                                                        Surface(shape = RoundedCornerShape(4.dp), modifier = Modifier.width(100.dp).height(145.dp)) { LogoBox(meta?.cover ?: activeVod.streamIcon, activeVod.name, 145.dp, true) }
                                                         Spacer(Modifier.width(14.dp))
                                                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                                             Text(meta?.name ?: activeVod.name, color = Color.White, style = MaterialTheme.typography.titleLarge)
                                                             if (!ratingText.isNullOrBlank()) Text("★ $ratingText", color = Color.White)
                                                             LanguageBadgesRow(meta?.audioLanguages ?: extractTitleLanguageTags(activeVod.name), meta?.subtitleLanguages.orEmpty())
                                                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                                TvFocusableBox(modifier = Modifier.height(44.dp).padding(horizontal = 14.dp), onClick = { playVod(activeVod) }) {
-                                                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                                                        Icon(Icons.Default.PlayArrow, null, tint = Color.White)
-                                                                        Spacer(Modifier.width(6.dp))
-                                                                        Text("İZLEMEYE BAŞLA", color = Color.White, fontWeight = FontWeight.Bold)
-                                                                    }
+                                                                AdaptiveFocusableBox(isTv, Modifier.height(44.dp).padding(horizontal = 14.dp), onClick = { playVod(activeVod) }) {
+                                                                    Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.PlayArrow, null, tint = Color.White); Spacer(Modifier.width(6.dp)); Text("İZLEMEYE BAŞLA", color = Color.White, fontWeight = FontWeight.Bold) }
                                                                 }
-                                                                TvFocusableBox(modifier = Modifier.size(44.dp), onClick = { favorites = storage.toggleFavorite(favKey) }) {
+                                                                AdaptiveFocusableBox(isTv, Modifier.size(44.dp), onClick = { favorites = storage.toggleFavorite(favKey) }) {
                                                                     if (favorites.contains(favKey)) Icon(Icons.Default.Star, null, tint = AccentGold) else Text("☆", color = Color.White, style = MaterialTheme.typography.titleLarge)
                                                                 }
                                                             }
@@ -1795,12 +1414,6 @@ fun TvPlayerScreen() {
                                                 if (loadingVodMeta) item { CircularProgressIndicator(color = Color.White) }
                                                 if (plotText.isNotBlank()) item { Text(plotText, color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodyMedium) }
                                                 if (meta != null && meta.castMembers.isNotEmpty()) item { CastStrip(meta.castMembers) }
-                                                else {
-                                                    if (castText.isNotBlank()) item { Text("Başrolde: $castText", color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall) }
-                                                    if (actorsText.isNotBlank()) item { Text("Oyuncular: $actorsText", color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall) }
-                                                }
-                                                if (directorText.isNotBlank()) item { Text("Yönetmen: $directorText", color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall) }
-                                                if (genreText.isNotBlank()) item { Text("Tür: $genreText", color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall) }
                                             }
                                         }
                                     }
@@ -1808,8 +1421,7 @@ fun TvPlayerScreen() {
                                 }
 
                                 if (activeTab == CatalogTab.VOD && activeVod != null) {
-                                    val meta = selectedVodMeta
-                                    val favKey = "vod_${activeVod.streamId}"
+                                    val meta = selectedVodMeta; val favKey = "vod_${activeVod.streamId}"
                                     val ratingVal = (meta?.rating ?: activeVod.rating)?.replace(",", ".")?.toFloatOrNull() ?: 0f
                                     val ratingStars = (if (ratingVal > 5f) ratingVal / 2f else ratingVal).coerceIn(0f, 5f).toInt()
                                     val plotText = meta?.plot ?: readPropString(activeVod, "plot", "description", "overview") ?: ""
@@ -1817,14 +1429,11 @@ fun TvPlayerScreen() {
                                     LazyColumn(modifier = Modifier.fillMaxSize().background(Color(0xFF2B2B2B)), contentPadding = PaddingValues(bottom = 24.dp)) {
                                         item {
                                             Box(modifier = Modifier.fillMaxWidth().height(230.dp).background(Color(0xFF232323))) {
-                                                if (!backdropUrl.isNullOrBlank()) {
-                                                    AsyncImage(model = backdropUrl, contentDescription = activeVod.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                                                    Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(colors = listOf(Color(0x66000000), Color(0xCC2B2B2B), Color(0xFF2B2B2B)))))
-                                                }
+                                                if (!backdropUrl.isNullOrBlank()) { AsyncImage(model = backdropUrl, contentDescription = activeVod.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()); Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x66000000), Color(0xCC2B2B2B), Color(0xFF2B2B2B))))) }
                                                 Row(modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                    TvFocusableBox(modifier = Modifier.size(44.dp), onClick = { selectedVod = null; selectedVodMeta = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White) }
+                                                    AdaptiveFocusableBox(isTv, Modifier.size(44.dp), onClick = { selectedVod = null; selectedVodMeta = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White) }
                                                     Spacer(Modifier.weight(1f))
-                                                    TvFocusableBox(modifier = Modifier.size(44.dp), onClick = { favorites = storage.toggleFavorite(favKey) }) {
+                                                    AdaptiveFocusableBox(isTv, Modifier.size(44.dp), onClick = { favorites = storage.toggleFavorite(favKey) }) {
                                                         if (favorites.contains(favKey)) Icon(Icons.Default.Star, null, tint = AccentGold) else Text("☆", color = Color.White, style = MaterialTheme.typography.titleLarge)
                                                     }
                                                 }
@@ -1839,12 +1448,8 @@ fun TvPlayerScreen() {
                                                 LanguageBadgesRow(meta?.audioLanguages ?: extractTitleLanguageTags(activeVod.name), meta?.subtitleLanguages.orEmpty())
                                                 if (plotText.isNotBlank()) Text(plotText, color = Color(0xFFD1D5DB), maxLines = if (vodPlotExpanded) Int.MAX_VALUE else 5, overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable { vodPlotExpanded = !vodPlotExpanded })
                                                 if (meta != null && meta.castMembers.isNotEmpty()) CastStrip(meta.castMembers)
-                                                TvFocusableBox(modifier = Modifier.fillMaxWidth().height(50.dp), onClick = { playVod(activeVod) }) {
-                                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                                        Icon(Icons.Default.PlayArrow, null, tint = Color.White)
-                                                        Spacer(Modifier.width(6.dp))
-                                                        Text("İZLEMEYE BAŞLA", color = Color.White, fontWeight = FontWeight.Bold)
-                                                    }
+                                                AdaptiveFocusableBox(isTv, Modifier.fillMaxWidth().height(50.dp), onClick = { playVod(activeVod) }) {
+                                                    Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.PlayArrow, null, tint = Color.White); Spacer(Modifier.width(6.dp)); Text("İZLEMEYE BAŞLA", color = Color.White, fontWeight = FontWeight.Bold) }
                                                 }
                                             }
                                         }
@@ -1853,22 +1458,18 @@ fun TvPlayerScreen() {
                                 }
 
                                 if (activeTab == CatalogTab.SERIES && activeSerie != null) {
-                                    val meta = selectedSeriesMeta
-                                    val favKey = "series_${activeSerie.seriesId}"
+                                    val meta = selectedSeriesMeta; val favKey = "series_${activeSerie.seriesId}"
                                     val plotText = meta?.plot ?: activeSerie.plot ?: ""
                                     val backdropUrl = meta?.backdropPath?.firstOrNull()?.takeIf { it.isNotBlank() } ?: meta?.cover?.takeIf { it.isNotBlank() } ?: activeSerie.cover
                                     val seriesLangTags = extractTitleLanguageTags(meta?.name ?: activeSerie.name)
                                     LazyColumn(modifier = Modifier.fillMaxSize().background(Color(0xFF2B2B2B)), contentPadding = PaddingValues(bottom = 24.dp)) {
                                         item {
                                             Box(modifier = Modifier.fillMaxWidth().height(210.dp).background(Color(0xFF232323))) {
-                                                if (!backdropUrl.isNullOrBlank()) {
-                                                    AsyncImage(model = backdropUrl, contentDescription = activeSerie.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                                                    Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(colors = listOf(Color(0x66000000), Color(0xCC2B2B2B), Color(0xFF2B2B2B)))))
-                                                }
+                                                if (!backdropUrl.isNullOrBlank()) { AsyncImage(model = backdropUrl, contentDescription = activeSerie.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()); Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x66000000), Color(0xCC2B2B2B), Color(0xFF2B2B2B))))) }
                                                 Row(modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                    TvFocusableBox(modifier = Modifier.size(44.dp), onClick = { expandedSeasonKey = null; selectedSeries = null; selectedSeriesMeta = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White) }
+                                                    AdaptiveFocusableBox(isTv, Modifier.size(44.dp), onClick = { expandedSeasonKey = null; selectedSeries = null; selectedSeriesMeta = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White) }
                                                     Spacer(Modifier.weight(1f))
-                                                    TvFocusableBox(modifier = Modifier.size(44.dp), onClick = { favorites = storage.toggleFavorite(favKey) }) {
+                                                    AdaptiveFocusableBox(isTv, Modifier.size(44.dp), onClick = { favorites = storage.toggleFavorite(favKey) }) {
                                                         if (favorites.contains(favKey)) Icon(Icons.Default.Star, null, tint = AccentGold) else Text("☆", color = Color.White, style = MaterialTheme.typography.titleLarge)
                                                     }
                                                 }
@@ -1879,14 +1480,10 @@ fun TvPlayerScreen() {
                                             Column(modifier = Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                                 LanguageBadgesRow(seriesLangTags, emptyList())
                                                 if (plotText.isNotBlank()) Text(plotText, color = Color(0xFFD1D5DB), maxLines = if (plotExpanded) Int.MAX_VALUE else 5, overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable { plotExpanded = !plotExpanded })
-                                                TvFocusableBox(
-                                                    modifier = Modifier.fillMaxWidth().height(50.dp),
-                                                    onClick = {
-                                                        val firstSeason = seriesSeasons.value.firstOrNull()
-                                                        val firstEp = firstSeason?.second?.firstOrNull()
-                                                        if (firstSeason != null && firstEp != null) playEpisode(activeSerie.name, firstSeason.first, firstEp, 0)
-                                                    }
-                                                ) { Text("İZLEMEYE BAŞLA", color = Color.White, fontWeight = FontWeight.Bold) }
+                                                AdaptiveFocusableBox(isTv, Modifier.fillMaxWidth().height(50.dp), onClick = {
+                                                    val firstSeason = seriesSeasons.value.firstOrNull(); val firstEp = firstSeason?.second?.firstOrNull()
+                                                    if (firstSeason != null && firstEp != null) playEpisode(activeSerie.name, firstSeason.first, firstEp, 0)
+                                                }) { Text("İZLEMEYE BAŞLA", color = Color.White, fontWeight = FontWeight.Bold) }
                                             }
                                         }
                                         if (loadingEpisodes) item { Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color(0xFF60A5FA)) } }
@@ -1895,7 +1492,7 @@ fun TvPlayerScreen() {
                                             Column(modifier = Modifier.padding(top = 18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                                 Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                                     Text("Season $seasonKey", color = Color.White, style = MaterialTheme.typography.titleMedium)
-                                                    TvFocusableBox(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), onClick = { expandedSeasonKey = if (expandedSeasonKey == seasonKey) null else seasonKey }) {
+                                                    AdaptiveFocusableBox(isTv, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), onClick = { expandedSeasonKey = if (expandedSeasonKey == seasonKey) null else seasonKey }) {
                                                         Text(if (expandedSeasonKey == seasonKey) "Geri" else "Tümü", color = AccentGold)
                                                     }
                                                 }
@@ -1903,9 +1500,9 @@ fun TvPlayerScreen() {
                                                     items(episodes, key = { it.id }) { ep ->
                                                         val epLabel = ep.title.ifBlank { "${activeSerie.name} · S${seasonKey}E${ep.episodeNum}" }
                                                         val epThumb = ep.movieImage?.takeIf { it.isNotBlank() } ?: ep.info?.movieImage?.takeIf { it.isNotBlank() } ?: ep.info?.image?.takeIf { it.isNotBlank() } ?: meta?.cover?.takeIf { it.isNotBlank() } ?: activeSerie.cover
-                                                        TvFocusableBox(modifier = Modifier.width(156.dp), onClick = { playEpisode(activeSerie.name, seasonKey, ep) }) {
+                                                        AdaptiveFocusableBox(isTv, Modifier.width(156.dp), onClick = { playEpisode(activeSerie.name, seasonKey, ep) }) {
                                                             Column(modifier = Modifier.fillMaxWidth().padding(4.dp)) {
-                                                                Surface(shape = RoundedCornerShape(4.dp), modifier = Modifier.fillMaxWidth().height(104.dp)) { LogoBox(epThumb, activeSerie.name, size = 104.dp, fillWidth = true) }
+                                                                Surface(shape = RoundedCornerShape(4.dp), modifier = Modifier.fillMaxWidth().height(104.dp)) { LogoBox(epThumb, activeSerie.name, 104.dp, true) }
                                                                 Text(epLabel, color = Color(0xFFE5E7EB), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                                                             }
                                                         }
@@ -1921,12 +1518,7 @@ fun TvPlayerScreen() {
                                     Row(modifier = Modifier.fillMaxWidth().background(TopBlue)) {
                                         CatalogTab.entries.forEach { tab ->
                                             val selected = activeTab == tab
-                                            TvFocusableBox(
-                                                modifier = Modifier.weight(1f),
-                                                onClick = {
-                                                    activeTab = tab; expandedCategoryId = null; selectedSeries = null; selectedSeriesMeta = null; selectedVod = null; selectedVodMeta = null
-                                                }
-                                            ) {
+                                            AdaptiveFocusableBox(isTv, Modifier.weight(1f), onClick = { activeTab = tab; expandedCategoryId = null; selectedSeries = null; selectedSeriesMeta = null; selectedVod = null; selectedVodMeta = null }) {
                                                 Column(modifier = Modifier.fillMaxWidth().padding(top = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                                     Text(tab.label, color = if (selected) Color.White else Color(0xFFBFD4EE), fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
                                                     Spacer(Modifier.height(10.dp))
@@ -1935,10 +1527,7 @@ fun TvPlayerScreen() {
                                             }
                                         }
                                     }
-                                    if (isLoading) {
-                                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color(0xFF60A5FA)) }
-                                        return@Box
-                                    }
+                                    if (isLoading) { Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color(0xFF60A5FA)) }; return@Box }
                                     if (statusText.isNotBlank()) Text(statusText, color = Color.White, modifier = Modifier.padding(12.dp))
                                     when (activeTab) {
                                         CatalogTab.LIVE -> {
@@ -1946,20 +1535,19 @@ fun TvPlayerScreen() {
                                             val sections = liveCategories.map { CategorySection(it.categoryId, it.categoryName) }
                                             val expanded = expandedCategoryId
                                             if (expanded != null) {
-                                                val itemsInCat = filtered.filter { it.categoryId == expanded }
-                                                ExpandedGridHeader(sections.firstOrNull { it.id == expanded }?.title ?: "Kategori") { expandedCategoryId = null }
+                                                ExpandedGridHeader(isTv, sections.firstOrNull { it.id == expanded }?.title ?: "Kategori") { expandedCategoryId = null }
                                                 LazyVerticalGrid(state = getGridState(CatalogTab.LIVE, expanded), columns = GridCells.Adaptive(minSize = 120.dp), contentPadding = PaddingValues(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                                    items(itemsInCat, key = { it.streamId }) { ch -> LiveShelfCard(ch.name, epgByStreamId[ch.streamId], ch.streamIcon) { playLive(ch) } }
+                                                    items(filtered.filter { it.categoryId == expanded }, key = { it.streamId }) { ch -> LiveShelfCard(isTv, ch.name, epgByStreamId[ch.streamId], ch.streamIcon) { playLive(ch) } }
                                                 }
                                             } else {
                                                 LazyColumn(state = liveShelfState, contentPadding = PaddingValues(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                                                     items(sections, key = { it.id }) { sec ->
                                                         val rowItems = filtered.filter { it.categoryId == sec.id }
                                                         if (rowItems.isNotEmpty()) {
-                                                            ShelfHeader(sec.title) { expandedCategoryId = sec.id }
+                                                            ShelfHeader(isTv, sec.title) { expandedCategoryId = sec.id }
                                                             LazyRow(contentPadding = PaddingValues(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                                                items(rowItems.take(12), key = { it.streamId }) { ch -> LiveShelfCard(ch.name, epgByStreamId[ch.streamId], ch.streamIcon) { playLive(ch) } }
-                                                                item { ShowAllCard { expandedCategoryId = sec.id } }
+                                                                items(rowItems.take(12), key = { it.streamId }) { ch -> LiveShelfCard(isTv, ch.name, epgByStreamId[ch.streamId], ch.streamIcon) { playLive(ch) } }
+                                                                item { ShowAllCard(isTv) { expandedCategoryId = sec.id } }
                                                             }
                                                         }
                                                     }
@@ -1971,20 +1559,19 @@ fun TvPlayerScreen() {
                                             val sections = seriesCategories.map { CategorySection(it.categoryId, it.categoryName) }
                                             val expanded = expandedCategoryId
                                             if (expanded != null) {
-                                                val itemsInCat = filtered.filter { it.categoryId == expanded }
-                                                ExpandedGridHeader(sections.firstOrNull { it.id == expanded }?.title ?: "Diziler") { expandedCategoryId = null }
+                                                ExpandedGridHeader(isTv, sections.firstOrNull { it.id == expanded }?.title ?: "Diziler") { expandedCategoryId = null }
                                                 LazyVerticalGrid(state = getGridState(CatalogTab.SERIES, expanded), columns = GridCells.Adaptive(minSize = 115.dp), contentPadding = PaddingValues(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                                    items(itemsInCat, key = { it.seriesId }) { s -> PosterShelfCard(s.name, s.cover) { openSeries(s) } }
+                                                    items(filtered.filter { it.categoryId == expanded }, key = { it.seriesId }) { s -> PosterShelfCard(isTv, s.name, s.cover) { openSeries(s) } }
                                                 }
                                             } else {
                                                 LazyColumn(state = seriesShelfState, contentPadding = PaddingValues(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                                                     items(sections, key = { it.id }) { sec ->
                                                         val rowItems = filtered.filter { it.categoryId == sec.id }
                                                         if (rowItems.isNotEmpty()) {
-                                                            ShelfHeader(sec.title) { expandedCategoryId = sec.id }
+                                                            ShelfHeader(isTv, sec.title) { expandedCategoryId = sec.id }
                                                             LazyRow(contentPadding = PaddingValues(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                                                items(rowItems.take(12), key = { it.seriesId }) { s -> PosterShelfCard(s.name, s.cover) { openSeries(s) } }
-                                                                item { ShowAllCard { expandedCategoryId = sec.id } }
+                                                                items(rowItems.take(12), key = { it.seriesId }) { s -> PosterShelfCard(isTv, s.name, s.cover) { openSeries(s) } }
+                                                                item { ShowAllCard(isTv) { expandedCategoryId = sec.id } }
                                                             }
                                                         }
                                                     }
@@ -1996,20 +1583,19 @@ fun TvPlayerScreen() {
                                             val sections = vodCategories.map { CategorySection(it.categoryId, it.categoryName) }
                                             val expanded = expandedCategoryId
                                             if (expanded != null) {
-                                                val itemsInCat = filtered.filter { it.categoryId == expanded }
-                                                ExpandedGridHeader(sections.firstOrNull { it.id == expanded }?.title ?: "Seç-İzle") { expandedCategoryId = null }
+                                                ExpandedGridHeader(isTv, sections.firstOrNull { it.id == expanded }?.title ?: "Seç-İzle") { expandedCategoryId = null }
                                                 LazyVerticalGrid(state = getGridState(CatalogTab.VOD, expanded), columns = GridCells.Adaptive(minSize = 115.dp), contentPadding = PaddingValues(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                                    items(itemsInCat, key = { it.streamId }) { v -> PosterShelfCard(v.name, v.streamIcon) { openVod(v) } }
+                                                    items(filtered.filter { it.categoryId == expanded }, key = { it.streamId }) { v -> PosterShelfCard(isTv, v.name, v.streamIcon) { openVod(v) } }
                                                 }
                                             } else {
                                                 LazyColumn(state = vodShelfState, contentPadding = PaddingValues(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                                                     items(sections, key = { it.id }) { sec ->
                                                         val rowItems = filtered.filter { it.categoryId == sec.id }
                                                         if (rowItems.isNotEmpty()) {
-                                                            ShelfHeader(sec.title) { expandedCategoryId = sec.id }
+                                                            ShelfHeader(isTv, sec.title) { expandedCategoryId = sec.id }
                                                             LazyRow(contentPadding = PaddingValues(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                                                items(rowItems.take(12), key = { it.streamId }) { v -> PosterShelfCard(v.name, v.streamIcon) { openVod(v) } }
-                                                                item { ShowAllCard { expandedCategoryId = sec.id } }
+                                                                items(rowItems.take(12), key = { it.streamId }) { v -> PosterShelfCard(isTv, v.name, v.streamIcon) { openVod(v) } }
+                                                                item { ShowAllCard(isTv) { expandedCategoryId = sec.id } }
                                                             }
                                                         }
                                                     }
@@ -2026,20 +1612,14 @@ fun TvPlayerScreen() {
                                 Column(modifier = Modifier.fillMaxHeight().width(270.dp).background(Color(0xFF222222)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text(activeProfile?.title ?: "TV Xtream", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                                     HorizontalDivider(color = Color(0xFF444444))
-                                    TvFocusableBox(modifier = Modifier.fillMaxWidth().height(42.dp), onClick = { showDrawer = false; route = ScreenRoute.CATALOG }) { Text("Katalog", color = Color.White) }
-                                    TvFocusableBox(modifier = Modifier.fillMaxWidth().height(42.dp), onClick = { showDrawer = false; route = ScreenRoute.PLAYLISTS }) { Text("Çalma Listeleri", color = Color.White) }
-                                    TvFocusableBox(modifier = Modifier.fillMaxWidth().height(42.dp), onClick = { showDrawer = false; showQrDialog = true }) { Text("QR ile Liste Yükle", color = AccentGold) }
-                                    TvFocusableBox(modifier = Modifier.fillMaxWidth().height(42.dp), onClick = { showDrawer = false; route = ScreenRoute.ADD_XTREAM }) { Text("Xtream kodu giriş", color = Color.White) }
+                                    AdaptiveFocusableBox(isTv, Modifier.fillMaxWidth().height(42.dp), onClick = { showDrawer = false; route = ScreenRoute.CATALOG }) { Text("Katalog", color = Color.White) }
+                                    AdaptiveFocusableBox(isTv, Modifier.fillMaxWidth().height(42.dp), onClick = { showDrawer = false; route = ScreenRoute.PLAYLISTS }) { Text("Çalma Listeleri", color = Color.White) }
+                                    AdaptiveFocusableBox(isTv, Modifier.fillMaxWidth().height(42.dp), onClick = { showDrawer = false; showQrDialog = true }) { Text("QR ile Liste Yükle", color = AccentGold) }
+                                    AdaptiveFocusableBox(isTv, Modifier.fillMaxWidth().height(42.dp), onClick = { showDrawer = false; route = ScreenRoute.ADD_XTREAM }) { Text("Xtream kodu giriş", color = Color.White) }
                                     Text("Son İzlenenler", color = AccentGold, style = MaterialTheme.typography.labelLarge)
                                     LazyColumn(modifier = Modifier.weight(1f)) {
                                         items(history.take(10), key = { it.id }) { h ->
-                                            TvListRow(
-                                                selected = false,
-                                                onClick = {
-                                                    showDrawer = false; playerErrorText = null; nowPlayingTitle = h.title; nowPlayingSubtitle = h.subtitle
-                                                    fallbackUrl = h.fallbackUrl; currentUrl = h.url; playerVisible = true
-                                                }
-                                            ) {
+                                            AdaptiveListRow(isTv, false, onClick = { showDrawer = false; playerErrorText = null; nowPlayingTitle = h.title; nowPlayingSubtitle = h.subtitle; fallbackUrl = h.fallbackUrl; currentUrl = h.url; playerVisible = true }) {
                                                 Text(h.title, color = Color(0xFFE5E7EB), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             }
                                         }
@@ -2057,188 +1637,208 @@ fun TvPlayerScreen() {
                     modifier = Modifier
                         .fillMaxSize()
                         .background(Color.Black)
-                        .focusGroup()
-                        .onPreviewKeyEvent { ev ->
-                            if (ev.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
-                                lastInteractionMs = System.currentTimeMillis()
-                                when (ev.nativeKeyEvent.keyCode) {
-                                    KeyEvent.KEYCODE_SEARCH,
-                                    KeyEvent.KEYCODE_ASSIST,
-                                    KeyEvent.KEYCODE_VOICE_ASSIST -> {
-                                        hideImeNow()
-                                        true
-                                    }
-                                    KeyEvent.KEYCODE_LAST_CHANNEL -> {
-                                        switchToLastLiveChannel()
-                                        true
-                                    }
-                                    KeyEvent.KEYCODE_CHANNEL_UP,
-                                    KeyEvent.KEYCODE_MEDIA_NEXT -> {
-                                        showControlsOverlay = true
-                                        stepPlayerMedia(1)
-                                        true
-                                    }
-                                    KeyEvent.KEYCODE_CHANNEL_DOWN,
-                                    KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
-                                        showControlsOverlay = true
-                                        stepPlayerMedia(-1)
-                                        true
-                                    }
-                                    KeyEvent.KEYCODE_DPAD_UP -> {
-                                        if (!showControlsOverlay && !showDrawerInPlayer && !showTrackDialog) {
-                                            showControlsOverlay = true
-                                            stepPlayerMedia(1)
-                                            true
-                                        } else false
-                                    }
-                                    KeyEvent.KEYCODE_DPAD_DOWN -> {
-                                        if (!showControlsOverlay && !showDrawerInPlayer && !showTrackDialog) {
-                                            showControlsOverlay = true
-                                            stepPlayerMedia(-1)
-                                            true
-                                        } else false
-                                    }
-                                    KeyEvent.KEYCODE_DPAD_LEFT,
-                                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                                        if (!showControlsOverlay && !showDrawerInPlayer && !showTrackDialog) {
-                                            showControlsOverlay = true
-                                            true
-                                        } else false
-                                    }
-                                    KeyEvent.KEYCODE_DPAD_CENTER,
-                                    KeyEvent.KEYCODE_ENTER -> {
-                                        if (!showControlsOverlay && !showDrawerInPlayer && !showTrackDialog) {
-                                            showControlsOverlay = true
-                                            true
-                                        } else false
-                                    }
-                                    KeyEvent.KEYCODE_MENU,
-                                    KeyEvent.KEYCODE_INFO,
-                                    KeyEvent.KEYCODE_GUIDE -> {
-                                        showControlsOverlay = true
-                                        showDrawerInPlayer = !showDrawerInPlayer
-                                        true
-                                    }
-                                    KeyEvent.KEYCODE_VOLUME_UP -> { adjustVolume(1); true }
-                                    KeyEvent.KEYCODE_VOLUME_DOWN -> { adjustVolume(-1); true }
-                                    else -> {
-                                        val digit = digitFromKeyCode(ev.nativeKeyEvent.keyCode)
-                                        if (digit != null && playerMode == PlayerMediaMode.LIVE && !showDrawerInPlayer && !showTrackDialog) {
-                                            channelDigitBuffer = (channelDigitBuffer + digit).takeLast(4)
-                                            channelDigitTrigger += 1
-                                            true
-                                        } else false
-                                    }
+                        .then(if (isTv) Modifier.focusGroup() else Modifier)
+                        .then(
+                            if (isTv) {
+                                Modifier.onPreviewKeyEvent { ev ->
+                                    if (ev.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
+                                        lastInteractionMs = System.currentTimeMillis()
+                                        when (ev.nativeKeyEvent.keyCode) {
+                                            KeyEvent.KEYCODE_SEARCH, KeyEvent.KEYCODE_ASSIST, KeyEvent.KEYCODE_VOICE_ASSIST -> { hideImeNow(); true }
+                                            KeyEvent.KEYCODE_LAST_CHANNEL -> { switchToLastLiveChannel(); true }
+                                            KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_MEDIA_NEXT -> { showControlsOverlay = true; stepPlayerMedia(1); true }
+                                            KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { showControlsOverlay = true; stepPlayerMedia(-1); true }
+                                            KeyEvent.KEYCODE_DPAD_UP -> if (!showControlsOverlay && !showDrawerInPlayer && !showTrackDialog) { showControlsOverlay = true; stepPlayerMedia(1); true } else false
+                                            KeyEvent.KEYCODE_DPAD_DOWN -> if (!showControlsOverlay && !showDrawerInPlayer && !showTrackDialog) { showControlsOverlay = true; stepPlayerMedia(-1); true } else false
+                                            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER ->
+                                                if (!showControlsOverlay && !showDrawerInPlayer && !showTrackDialog) { showControlsOverlay = true; true } else false
+                                            KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_INFO, KeyEvent.KEYCODE_GUIDE -> { showControlsOverlay = true; showDrawerInPlayer = !showDrawerInPlayer; true }
+                                            KeyEvent.KEYCODE_VOLUME_UP -> { adjustVolume(1); true }
+                                            KeyEvent.KEYCODE_VOLUME_DOWN -> { adjustVolume(-1); true }
+                                            else -> {
+                                                val digit = digitFromKeyCode(ev.nativeKeyEvent.keyCode)
+                                                if (digit != null && playerMode == PlayerMediaMode.LIVE && !showDrawerInPlayer && !showTrackDialog) {
+                                                    channelDigitBuffer = (channelDigitBuffer + digit).takeLast(4); channelDigitTrigger += 1; true
+                                                } else false
+                                            }
+                                        }
+                                    } else false
                                 }
-                            } else false
-                        }
+                            } else Modifier
+                        )
                 ) {
                     AndroidView(
                         modifier = Modifier.fillMaxSize(),
                         factory = { ctx ->
                             PlayerView(ctx).apply {
-                                player = exoPlayer
-                                useController = false
-                                keepScreenOn = true
-                                isFocusable = false
-                                isFocusableInTouchMode = false
-                                descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                                player = exoPlayer; useController = false; keepScreenOn = true
+                                isFocusable = isTv; isFocusableInTouchMode = isTv
+                                descendantFocusability = if (isTv) ViewGroup.FOCUS_BLOCK_DESCENDANTS else ViewGroup.FOCUS_AFTER_DESCENDANTS
                                 resizeMode = if (fillScreenZoom) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
                                 layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                             }
                         },
                         update = { view ->
                             view.keepScreenOn = true
-                            view.isFocusable = false
-                            view.isFocusableInTouchMode = false
-                            view.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                             view.resizeMode = if (fillScreenZoom) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
                         }
                     )
 
-                    if (!showControlsOverlay && !showDrawerInPlayer && !showTrackDialog) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .focusRequester(playerOverlayFocus)
-                                .focusable()
-                                .clickable {
-                                    hideImeNow()
-                                    lastInteractionMs = System.currentTimeMillis()
-                                    showControlsOverlay = true
-                                }
-                        )
+                    if (!isTv && !showDrawerInPlayer && !showTrackDialog) {
+                        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                            val halfWidthPx = constraints.maxWidth * 0.5f
+                            var dragDeltaX by remember { mutableStateOf(0f) }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .pointerInput(mobileLocked, playerMode, durationMs) {
+                                        detectTapGestures(
+                                            onTap = {
+                                                lastInteractionMs = System.currentTimeMillis()
+                                                if (mobileLocked) gestureFeedback = "Ekran kilitli"
+                                                else showControlsOverlay = !showControlsOverlay
+                                            },
+                                            onDoubleTap = { offset ->
+                                                if (mobileLocked) return@detectTapGestures
+                                                lastInteractionMs = System.currentTimeMillis()
+                                                if (offset.x < size.width * 0.35f) seekRelativeMs(-10_000L)
+                                                else if (offset.x > size.width * 0.65f) seekRelativeMs(10_000L)
+                                                else { if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play() }
+                                            }
+                                        )
+                                    }
+                                    .pointerInput(mobileLocked, playerMode, durationMs) {
+                                        detectHorizontalDragGestures(
+                                            onDragStart = { dragDeltaX = 0f },
+                                            onHorizontalDrag = { _, dragAmount -> dragDeltaX += dragAmount },
+                                            onDragEnd = {
+                                                if (!mobileLocked && kotlin.math.abs(dragDeltaX) > 70f) {
+                                                    seekRelativeMs(if (dragDeltaX > 0) 10_000L else -10_000L)
+                                                }
+                                            }
+                                        )
+                                    }
+                            )
+                            if (!mobileLocked) {
+                                var leftAcc by remember { mutableStateOf(0f) }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxHeight()
+                                        .width(with(androidx.compose.ui.platform.LocalDensity.current) { halfWidthPx.toDp() })
+                                        .align(Alignment.CenterStart)
+                                        .pointerInput(Unit) {
+                                            detectVerticalDragGestures { _, dragAmount ->
+                                                leftAcc -= dragAmount / 420f
+                                                if (kotlin.math.abs(leftAcc) >= 0.04f) {
+                                                    val next = ((phoneBrightness ?: 0.65f) + leftAcc).coerceIn(0.08f, 1.0f)
+                                                    phoneBrightness = next
+                                                    applyPlayerWindowFlags(activity, true, next)
+                                                    gestureFeedback = "Parlaklık: %${(next * 100).toInt()}"
+                                                    leftAcc = 0f
+                                                }
+                                            }
+                                        }
+                                )
+                                var rightAcc by remember { mutableStateOf(0f) }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxHeight()
+                                        .width(with(androidx.compose.ui.platform.LocalDensity.current) { halfWidthPx.toDp() })
+                                        .align(Alignment.CenterEnd)
+                                        .pointerInput(Unit) {
+                                            detectVerticalDragGestures { _, dragAmount ->
+                                                rightAcc -= dragAmount
+                                                if (kotlin.math.abs(rightAcc) >= 48f) {
+                                                    adjustVolume(if (rightAcc > 0) 1 else -1)
+                                                    rightAcc = 0f
+                                                }
+                                            }
+                                        }
+                                )
+                            }
+                        }
                     }
 
-                    if (showControlsOverlay && !showDrawerInPlayer) {
+                    if (isTv && !showControlsOverlay && !showDrawerInPlayer && !showTrackDialog) {
+                        Box(modifier = Modifier.fillMaxSize().focusRequester(playerOverlayFocus).focusable().clickable { hideImeNow(); lastInteractionMs = System.currentTimeMillis(); showControlsOverlay = true })
+                    }
+
+                    if (!isTv && mobileLocked) {
+                        AdaptiveFocusableBox(
+                            isTv = false,
+                            modifier = Modifier.align(Alignment.TopEnd).padding(16.dp).size(48.dp).background(Color(0xAA000000), CircleShape),
+                            onClick = { mobileLocked = false; showControlsOverlay = true; gestureFeedback = "Kilit açıldı" }
+                        ) { Icon(Icons.Default.Lock, null, tint = AccentGold) }
+                    }
+
+                    if (showControlsOverlay && !showDrawerInPlayer && !( !isTv && mobileLocked )) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().background(Brush.verticalGradient(colors = listOf(Color(0xD9000000), Color.Transparent))).padding(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xD9000000), Color.Transparent))).padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            TvFocusableBox(modifier = Modifier.size(44.dp), onClick = { closePlayer() }) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White)
-                            }
+                            AdaptiveFocusableBox(isTv, Modifier.size(44.dp), onClick = { closePlayer() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White) }
                             Column(modifier = Modifier.weight(1f).padding(horizontal = 8.dp)) {
                                 Text(nowPlayingTitle, color = Color.White, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 if (nowPlayingSubtitle.isNotBlank()) Text(nowPlayingSubtitle, color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall, maxLines = 1)
                             }
-                            if (playerMode == PlayerMediaMode.LIVE && previousLiveIndex in liveStreams.indices) {
-                                TvFocusableBox(
-                                    modifier = Modifier.padding(horizontal = 4.dp).height(38.dp).padding(horizontal = 10.dp),
-                                    onClick = { lastInteractionMs = System.currentTimeMillis(); switchToLastLiveChannel() }
-                                ) {
+                            if (isTv && playerMode == PlayerMediaMode.LIVE && previousLiveIndex in liveStreams.indices) {
+                                AdaptiveFocusableBox(isTv, Modifier.padding(horizontal = 4.dp).height(38.dp).padding(horizontal = 10.dp), onClick = { lastInteractionMs = System.currentTimeMillis(); switchToLastLiveChannel() }) {
                                     Text("SON", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                                 }
                             }
-                            TvFocusableBox(modifier = Modifier.padding(horizontal = 4.dp).height(38.dp).padding(horizontal = 10.dp), onClick = { lastInteractionMs = System.currentTimeMillis(); showTrackDialog = true }) {
+                            if (!isTv) {
+                                AdaptiveFocusableBox(isTv, Modifier.size(40.dp), onClick = { mobileLocked = true; showControlsOverlay = false; gestureFeedback = "Ekran kilitlendi" }) {
+                                    Icon(Icons.Default.LockOpen, null, tint = Color.White)
+                                }
+                                AdaptiveFocusableBox(isTv, Modifier.size(40.dp), onClick = {
+                                    runCatching {
+                                        activity?.requestedOrientation = if (isLandscape) ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                    }
+                                }) { Text("↻", color = Color.White, style = MaterialTheme.typography.titleMedium) }
+                            }
+                            AdaptiveFocusableBox(isTv, Modifier.padding(horizontal = 4.dp).height(38.dp).padding(horizontal = 10.dp), onClick = { lastInteractionMs = System.currentTimeMillis(); showTrackDialog = true }) {
                                 Text("DİL", color = AccentGold, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                             }
-                            TvFocusableBox(modifier = Modifier.padding(horizontal = 4.dp).height(38.dp).padding(horizontal = 10.dp), onClick = { lastInteractionMs = System.currentTimeMillis(); fillScreenZoom = !fillScreenZoom }) {
+                            AdaptiveFocusableBox(isTv, Modifier.padding(horizontal = 4.dp).height(38.dp).padding(horizontal = 10.dp), onClick = { lastInteractionMs = System.currentTimeMillis(); fillScreenZoom = !fillScreenZoom }) {
                                 Text(if (fillScreenZoom) "TAM" else "SIĞDIR", color = Color.White, style = MaterialTheme.typography.labelSmall)
                             }
                             val favKey = nowPlayingFavKey
                             if (favKey != null) {
-                                TvFocusableBox(modifier = Modifier.size(44.dp), onClick = { lastInteractionMs = System.currentTimeMillis(); favorites = storage.toggleFavorite(favKey) }) {
+                                AdaptiveFocusableBox(isTv, Modifier.size(44.dp), onClick = { lastInteractionMs = System.currentTimeMillis(); favorites = storage.toggleFavorite(favKey) }) {
                                     if (favorites.contains(favKey)) Icon(Icons.Default.Star, null, tint = Color.White) else Text("☆", color = Color.White, style = MaterialTheme.typography.titleLarge)
                                 }
                             }
-                            TvFocusableBox(modifier = Modifier.size(44.dp), onClick = { lastInteractionMs = System.currentTimeMillis(); showDrawerInPlayer = true }) {
-                                Icon(Icons.Default.MoreVert, null, tint = Color.White)
-                            }
+                            AdaptiveFocusableBox(isTv, Modifier.size(44.dp), onClick = { lastInteractionMs = System.currentTimeMillis(); showDrawerInPlayer = true }) { Icon(Icons.Default.MoreVert, null, tint = Color.White) }
                         }
 
                         if (playerErrorText == null) {
                             Row(modifier = Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 24.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                TvFocusableBox(modifier = Modifier.size(56.dp), onClick = { lastInteractionMs = System.currentTimeMillis(); showDrawerInPlayer = true }) {
-                                    Icon(Icons.Default.Menu, null, tint = Color.White, modifier = Modifier.size(34.dp))
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(32.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    TvFocusableBox(modifier = Modifier.size(60.dp), onClick = { stepPlayerMedia(-1) }) {
-                                        Text("⏮", color = Color.White, style = MaterialTheme.typography.headlineMedium)
+                                AdaptiveFocusableBox(isTv, Modifier.size(56.dp), onClick = { lastInteractionMs = System.currentTimeMillis(); showDrawerInPlayer = true }) { Icon(Icons.Default.Menu, null, tint = Color.White, modifier = Modifier.size(34.dp)) }
+                                Row(horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    AdaptiveFocusableBox(isTv, Modifier.size(58.dp), onClick = { if (!isTv && durationMs > 0L) seekRelativeMs(-10_000L) else stepPlayerMedia(-1) }) {
+                                        Text(if (!isTv && durationMs > 0L) "-10s" else "⏮", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                     }
-                                    TvFocusableBox(modifier = Modifier.size(72.dp), focusRequester = playPauseFocus, onClick = {
+                                    AdaptiveFocusableBox(isTv, Modifier.size(72.dp), if (isTv) playPauseFocus else null, onClick = {
                                         lastInteractionMs = System.currentTimeMillis()
                                         if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
                                     }) {
                                         if (isPlaying) Text("❚❚", color = Color.White, style = MaterialTheme.typography.titleLarge)
                                         else Icon(Icons.Default.PlayArrow, null, tint = Color.White, modifier = Modifier.size(52.dp))
                                     }
-                                    TvFocusableBox(modifier = Modifier.size(60.dp), onClick = { stepPlayerMedia(1) }) {
-                                        Text("⏭", color = Color.White, style = MaterialTheme.typography.headlineMedium)
+                                    AdaptiveFocusableBox(isTv, Modifier.size(58.dp), onClick = { if (!isTv && durationMs > 0L) seekRelativeMs(10_000L) else stepPlayerMedia(1) }) {
+                                        Text(if (!isTv && durationMs > 0L) "+10s" else "⏭", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                     }
                                 }
-                                TvFocusableBox(modifier = Modifier.size(56.dp), onClick = {
+                                AdaptiveFocusableBox(isTv, Modifier.size(56.dp), onClick = {
                                     lastInteractionMs = System.currentTimeMillis()
                                     runCatching {
-                                        activity?.requestedOrientation =
-                                            if (activity.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                                            else ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+                                        activity?.requestedOrientation = if (activity.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
                                     }
                                 }) { Text("↻", color = Color.White, style = MaterialTheme.typography.titleLarge) }
                             }
                         }
 
-                        Column(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(colors = listOf(Color.Transparent, Color(0xD9000000)))).padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        Column(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xD9000000)))).padding(horizontal = 16.dp, vertical = 12.dp)) {
                             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text(formatMs(positionMs), color = Color.White, style = MaterialTheme.typography.bodyMedium)
                                 val progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
@@ -2253,36 +1853,21 @@ fun TvPlayerScreen() {
                         }
                     }
 
-                    if (channelDigitBuffer.isNotEmpty()) {
-                        Surface(
-                            color = Color(0xE6181A1C),
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(2.dp, AccentGold),
-                            modifier = Modifier.align(Alignment.TopEnd).padding(top = 68.dp, end = 20.dp)
-                        ) {
-                            Text(
-                                text = "Kanal $channelDigitBuffer",
-                                color = AccentGold,
-                                fontWeight = FontWeight.Bold,
-                                style = MaterialTheme.typography.titleLarge,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                            )
+                    gestureFeedback?.let { msg ->
+                        Surface(color = Color(0xCC111111), shape = RoundedCornerShape(8.dp), border = BorderStroke(1.dp, AccentGold), modifier = Modifier.align(Alignment.TopCenter).padding(top = 68.dp)) {
+                            Text(msg, color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
+                        }
+                    }
+
+                    if (isTv && channelDigitBuffer.isNotEmpty()) {
+                        Surface(color = Color(0xE6181A1C), shape = RoundedCornerShape(8.dp), border = BorderStroke(2.dp, AccentGold), modifier = Modifier.align(Alignment.TopEnd).padding(top = 68.dp, end = 20.dp)) {
+                            Text("Kanal $channelDigitBuffer", color = AccentGold, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                         }
                     }
 
                     reconnectingBanner?.let { banner ->
-                        Surface(
-                            color = Color(0xCC111111),
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, AccentGold),
-                            modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = 68.dp, end = 16.dp)
-                        ) {
-                            Text(
-                                text = banner,
-                                color = Color.White,
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                            )
+                        Surface(color = Color(0xCC111111), shape = RoundedCornerShape(8.dp), border = BorderStroke(1.dp, AccentGold), modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = 68.dp, end = 16.dp)) {
+                            Text(banner, color = Color.White, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                         }
                     }
 
@@ -2294,28 +1879,22 @@ fun TvPlayerScreen() {
                             text = {
                                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     item { Text("Ses Paketleri", color = AccentGold, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge) }
-                                    if (audioTrackOptions.isEmpty()) {
-                                        item { Text("Akışta ek ses paketi bulunamadı (varsayılan ses aktif).", color = Color(0xFFCBD5E1), style = MaterialTheme.typography.bodySmall) }
-                                    } else {
-                                        items(audioTrackOptions) { opt ->
-                                            TvListRow(selected = opt.isSelected, onClick = { selectTrack(C.TRACK_TYPE_AUDIO, opt); showTrackDialog = false }) {
-                                                Text(opt.label, color = Color.White, modifier = Modifier.weight(1f))
-                                                if (opt.isSelected) Icon(Icons.Default.Check, null, tint = AccentGold)
-                                            }
+                                    if (audioTrackOptions.isEmpty()) item { Text("Akışta ek ses paketi bulunamadı (varsayılan ses aktif).", color = Color(0xFFCBD5E1), style = MaterialTheme.typography.bodySmall) }
+                                    else items(audioTrackOptions) { opt ->
+                                        AdaptiveListRow(isTv, opt.isSelected, onClick = { selectTrack(C.TRACK_TYPE_AUDIO, opt); showTrackDialog = false }) {
+                                            Text(opt.label, color = Color.White, modifier = Modifier.weight(1f)); if (opt.isSelected) Icon(Icons.Default.Check, null, tint = AccentGold)
                                         }
                                     }
                                     item { Spacer(Modifier.height(6.dp)); Text("Altyazı Paketleri", color = AccentGold, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge) }
                                     item {
                                         val noneSelected = subtitleTrackOptions.none { it.isSelected }
-                                        TvListRow(selected = noneSelected, onClick = { selectTrack(C.TRACK_TYPE_TEXT, null); showTrackDialog = false }) {
-                                            Text("Kapalı", color = Color.White, modifier = Modifier.weight(1f))
-                                            if (noneSelected) Icon(Icons.Default.Check, null, tint = AccentGold)
+                                        AdaptiveListRow(isTv, noneSelected, onClick = { selectTrack(C.TRACK_TYPE_TEXT, null); showTrackDialog = false }) {
+                                            Text("Kapalı", color = Color.White, modifier = Modifier.weight(1f)); if (noneSelected) Icon(Icons.Default.Check, null, tint = AccentGold)
                                         }
                                     }
                                     items(subtitleTrackOptions) { opt ->
-                                        TvListRow(selected = opt.isSelected, onClick = { selectTrack(C.TRACK_TYPE_TEXT, opt); showTrackDialog = false }) {
-                                            Text(opt.label, color = Color.White, modifier = Modifier.weight(1f))
-                                            if (opt.isSelected) Icon(Icons.Default.Check, null, tint = AccentGold)
+                                        AdaptiveListRow(isTv, opt.isSelected, onClick = { selectTrack(C.TRACK_TYPE_TEXT, opt); showTrackDialog = false }) {
+                                            Text(opt.label, color = Color.White, modifier = Modifier.weight(1f)); if (opt.isSelected) Icon(Icons.Default.Check, null, tint = AccentGold)
                                         }
                                     }
                                 }
@@ -2329,8 +1908,8 @@ fun TvPlayerScreen() {
                             Column(modifier = Modifier.padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Text(err, color = Color.White, textAlign = TextAlign.Center)
                                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    TvFocusableBox(modifier = Modifier.height(42.dp).padding(horizontal = 14.dp), onClick = { closePlayer() }) { Text("Kapat", color = Color.White) }
-                                    TvFocusableBox(modifier = Modifier.height(42.dp).padding(horizontal = 14.dp), onClick = { val url = currentUrl ?: return@TvFocusableBox; playerErrorText = null; reconnectAttempts = 0; runCatching { exoPlayer.setMediaItem(MediaItem.fromUri(url)); exoPlayer.prepare(); exoPlayer.play() } }) { Text("Tekrar Dene", color = AccentGold, fontWeight = FontWeight.Bold) }
+                                    AdaptiveFocusableBox(isTv, Modifier.height(42.dp).padding(horizontal = 14.dp), onClick = { closePlayer() }) { Text("Kapat", color = Color.White) }
+                                    AdaptiveFocusableBox(isTv, Modifier.height(42.dp).padding(horizontal = 14.dp), onClick = { val url = currentUrl ?: return@AdaptiveFocusableBox; playerErrorText = null; reconnectAttempts = 0; runCatching { exoPlayer.setMediaItem(MediaItem.fromUri(url)); exoPlayer.prepare(); exoPlayer.play() } }) { Text("Tekrar Dene", color = AccentGold, fontWeight = FontWeight.Bold) }
                                 }
                             }
                         }
@@ -2347,32 +1926,26 @@ fun TvPlayerScreen() {
                     }
 
                     if (showDrawerInPlayer) {
-                        Row(modifier = Modifier.fillMaxSize().focusGroup()) {
-                            Column(modifier = Modifier.fillMaxHeight().width(360.dp).background(Color(0xE61A1D1B))) {
+                        Row(modifier = Modifier.fillMaxSize().then(if (isTv) Modifier.focusGroup() else Modifier)) {
+                            Column(modifier = Modifier.fillMaxHeight().width(if (isTv) 360.dp else 300.dp).background(Color(0xE61A1D1B))) {
                                 Row(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    TvFocusableBox(focusRequester = drawerBackFocus, modifier = Modifier.size(44.dp), onClick = { showDrawerInPlayer = false }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White) }
-                                    val drawerTitle = when (playerMode) {
-                                        PlayerMediaMode.LIVE -> "Canlı Kanallar"
-                                        PlayerMediaMode.SERIES -> "Bölümler"
-                                        PlayerMediaMode.VOD -> "Filmler"
-                                    }
+                                    AdaptiveFocusableBox(isTv, Modifier.size(44.dp), if (isTv) drawerBackFocus else null, onClick = { showDrawerInPlayer = false }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White) }
+                                    val drawerTitle = when (playerMode) { PlayerMediaMode.LIVE -> "Canlı Kanallar"; PlayerMediaMode.SERIES -> "Bölümler"; PlayerMediaMode.VOD -> "Filmler" }
                                     Text(drawerTitle, color = Color.White, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 8.dp))
                                 }
                                 when (playerMode) {
-                                    PlayerMediaMode.LIVE -> {
-                                        LazyColumn(state = drawerLiveListState, modifier = Modifier.weight(1f)) {
-                                            items(liveStreams.size) { idx ->
-                                                val ch = liveStreams[idx]
-                                                TvListRow(selected = idx == currentLiveIndex, onClick = { playLive(ch, idx) }) {
-                                                    Surface(shape = RoundedCornerShape(3.dp), color = Color(0xFF2B2B2B), modifier = Modifier.width(64.dp).height(40.dp)) { LogoBox(ch.streamIcon, ch.name, size = 40.dp, fillWidth = true) }
-                                                    Spacer(Modifier.width(10.dp))
-                                                    Column(modifier = Modifier.weight(1f)) {
-                                                        Text(ch.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                        val epg = epgByStreamId[ch.streamId]
-                                                        if (!epg.isNullOrBlank()) Text(epg, color = Color(0xFFE5E7EB), style = MaterialTheme.typography.bodySmall, maxLines = 1)
-                                                    }
-                                                    Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = Color(0xFFCBD5E1))
+                                    PlayerMediaMode.LIVE -> LazyColumn(state = drawerLiveListState, modifier = Modifier.weight(1f)) {
+                                        items(liveStreams.size) { idx ->
+                                            val ch = liveStreams[idx]
+                                            AdaptiveListRow(isTv, idx == currentLiveIndex, onClick = { playLive(ch, idx) }) {
+                                                Surface(shape = RoundedCornerShape(3.dp), color = Color(0xFF2B2B2B), modifier = Modifier.width(64.dp).height(40.dp)) { LogoBox(ch.streamIcon, ch.name, 40.dp, true) }
+                                                Spacer(Modifier.width(10.dp))
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(ch.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    val epg = epgByStreamId[ch.streamId]
+                                                    if (!epg.isNullOrBlank()) Text(epg, color = Color(0xFFE5E7EB), style = MaterialTheme.typography.bodySmall, maxLines = 1)
                                                 }
+                                                Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = Color(0xFFCBD5E1))
                                             }
                                         }
                                     }
@@ -2383,23 +1956,21 @@ fun TvPlayerScreen() {
                                                 val (seasonKey, ep) = flatSeriesEpisodes[idx]
                                                 val epTitle = ep.title.ifBlank { "$serieName | S${seasonKey.padStart(2, '0')}E${ep.episodeNum.toString().padStart(2, '0')}" }
                                                 val epThumb = ep.movieImage?.takeIf { it.isNotBlank() } ?: ep.info?.movieImage?.takeIf { it.isNotBlank() } ?: ep.info?.image?.takeIf { it.isNotBlank() } ?: selectedSeriesMeta?.cover?.takeIf { it.isNotBlank() } ?: selectedSeries?.cover
-                                                TvListRow(selected = idx == currentEpisodeFlatIndex, onClick = { playEpisode(serieName, seasonKey, ep, idx) }) {
-                                                    Surface(shape = RoundedCornerShape(3.dp), color = Color(0xFF2B2B2B), modifier = Modifier.width(64.dp).height(44.dp)) { LogoBox(epThumb, serieName, size = 44.dp, fillWidth = true) }
+                                                AdaptiveListRow(isTv, idx == currentEpisodeFlatIndex, onClick = { playEpisode(serieName, seasonKey, ep, idx) }) {
+                                                    Surface(shape = RoundedCornerShape(3.dp), color = Color(0xFF2B2B2B), modifier = Modifier.width(64.dp).height(44.dp)) { LogoBox(epThumb, serieName, 44.dp, true) }
                                                     Spacer(Modifier.width(10.dp))
                                                     Text(epTitle, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                                 }
                                             }
                                         }
                                     }
-                                    PlayerMediaMode.VOD -> {
-                                        LazyColumn(state = drawerVodListState, modifier = Modifier.weight(1f)) {
-                                            items(vodStreams.size) { idx ->
-                                                val v = vodStreams[idx]
-                                                TvListRow(selected = idx == currentVodIndex, onClick = { playVod(v, idx) }) {
-                                                    Surface(shape = RoundedCornerShape(3.dp), color = Color(0xFF2B2B2B), modifier = Modifier.width(44.dp).height(60.dp)) { LogoBox(v.streamIcon, v.name, size = 60.dp, fillWidth = true) }
-                                                    Spacer(Modifier.width(10.dp))
-                                                    Text(v.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                                }
+                                    PlayerMediaMode.VOD -> LazyColumn(state = drawerVodListState, modifier = Modifier.weight(1f)) {
+                                        items(vodStreams.size) { idx ->
+                                            val v = vodStreams[idx]
+                                            AdaptiveListRow(isTv, idx == currentVodIndex, onClick = { playVod(v, idx) }) {
+                                                Surface(shape = RoundedCornerShape(3.dp), color = Color(0xFF2B2B2B), modifier = Modifier.width(44.dp).height(60.dp)) { LogoBox(v.streamIcon, v.name, 60.dp, true) }
+                                                Spacer(Modifier.width(10.dp))
+                                                Text(v.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                             }
                                         }
                                     }
@@ -2423,24 +1994,24 @@ private fun ToggleRow(label: String, checked: Boolean, onCheckedChange: (Boolean
 }
 
 @Composable
-private fun ShelfHeader(title: String, onAllClick: () -> Unit) {
+private fun ShelfHeader(isTv: Boolean, title: String, onAllClick: () -> Unit) {
     Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Text(title, color = Color.White, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        TvFocusableBox(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), onClick = onAllClick) { Text("Tümü", color = AccentGold, fontWeight = FontWeight.SemiBold) }
+        AdaptiveFocusableBox(isTv, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), onClick = onAllClick) { Text("Tümü", color = AccentGold, fontWeight = FontWeight.SemiBold) }
     }
 }
 
 @Composable
-private fun ExpandedGridHeader(title: String, onBack: () -> Unit) {
+private fun ExpandedGridHeader(isTv: Boolean, title: String, onBack: () -> Unit) {
     Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        TvFocusableBox(modifier = Modifier.size(44.dp), onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White) }
+        AdaptiveFocusableBox(isTv, Modifier.size(44.dp), onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White) }
         Text(title, color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 6.dp))
     }
 }
 
 @Composable
-private fun ShowAllCard(onClick: () -> Unit) {
-    TvFocusableBox(modifier = Modifier.width(105.dp).padding(top = 28.dp), onClick = onClick) {
+private fun ShowAllCard(isTv: Boolean, onClick: () -> Unit) {
+    AdaptiveFocusableBox(isTv, Modifier.width(105.dp).padding(top = 28.dp), onClick = onClick) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(6.dp)) {
             Box(modifier = Modifier.size(56.dp).clip(CircleShape).background(Color(0xFF555555)), contentAlignment = Alignment.Center) { Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = Color.White) }
             Text("Tümünü göster", color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
@@ -2449,39 +2020,39 @@ private fun ShowAllCard(onClick: () -> Unit) {
 }
 
 @Composable
-private fun LiveShelfCard(title: String, epg: String?, iconUrl: String?, onClick: () -> Unit) {
+private fun LiveShelfCard(isTv: Boolean, title: String, epg: String?, iconUrl: String?, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
+    val showTvFocus = isTv && focused
     Column(
         modifier = Modifier
             .width(122.dp)
             .clip(RoundedCornerShape(6.dp))
-            .background(if (focused) FocusFill else Color.Transparent)
-            .onFocusChanged { focused = it.isFocused }
-            .focusable()
+            .background(if (showTvFocus) FocusFill else Color.Transparent)
+            .then(if (isTv) Modifier.onFocusChanged { focused = it.isFocused }.focusable() else Modifier)
             .clickable(onClick = onClick)
             .padding(3.dp)
     ) {
-        Surface(shape = RoundedCornerShape(4.dp), border = BorderStroke(if (focused) 3.dp else 1.dp, if (focused) AccentGold else Color(0xFF666666)), modifier = Modifier.fillMaxWidth().height(92.dp)) { LogoBox(iconUrl, title, size = 92.dp, fillWidth = true) }
-        Text(title, color = if (focused) AccentGold else Color.White, fontWeight = if (focused) FontWeight.Bold else FontWeight.Normal, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+        Surface(shape = RoundedCornerShape(4.dp), border = BorderStroke(if (showTvFocus) 3.dp else 1.dp, if (showTvFocus) AccentGold else Color(0xFF666666)), modifier = Modifier.fillMaxWidth().height(92.dp)) { LogoBox(iconUrl, title, 92.dp, true) }
+        Text(title, color = if (showTvFocus) AccentGold else Color.White, fontWeight = if (showTvFocus) FontWeight.Bold else FontWeight.Normal, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
         if (!epg.isNullOrBlank()) Text(epg, color = Color(0xFFBDBDBD), style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
 @Composable
-private fun PosterShelfCard(title: String, coverUrl: String?, onClick: () -> Unit) {
+private fun PosterShelfCard(isTv: Boolean, title: String, coverUrl: String?, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
+    val showTvFocus = isTv && focused
     Column(
         modifier = Modifier
             .width(114.dp)
             .clip(RoundedCornerShape(6.dp))
-            .background(if (focused) FocusFill else Color.Transparent)
-            .onFocusChanged { focused = it.isFocused }
-            .focusable()
+            .background(if (showTvFocus) FocusFill else Color.Transparent)
+            .then(if (isTv) Modifier.onFocusChanged { focused = it.isFocused }.focusable() else Modifier)
             .clickable(onClick = onClick)
             .padding(3.dp)
     ) {
-        Surface(shape = RoundedCornerShape(4.dp), border = BorderStroke(if (focused) 3.dp else 0.dp, if (focused) AccentGold else Color.Transparent), modifier = Modifier.fillMaxWidth().aspectRatio(0.68f)) { LogoBox(coverUrl, title, size = 160.dp, fillWidth = true) }
-        Text(title, color = if (focused) AccentGold else Color.White, fontWeight = if (focused) FontWeight.Bold else FontWeight.Normal, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+        Surface(shape = RoundedCornerShape(4.dp), border = BorderStroke(if (showTvFocus) 3.dp else 0.dp, if (showTvFocus) AccentGold else Color.Transparent), modifier = Modifier.fillMaxWidth().aspectRatio(0.68f)) { LogoBox(coverUrl, title, 160.dp, true) }
+        Text(title, color = if (showTvFocus) AccentGold else Color.White, fontWeight = if (showTvFocus) FontWeight.Bold else FontWeight.Normal, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
     }
 }
 
