@@ -223,15 +223,6 @@ private fun formatEpgSubtitle(slot: EpgSlot?, fallback: String?): String {
     }
 }
 
-private fun formatMs(ms: Long): String {
-    if (ms <= 0L) return "00:00"
-    val totalSec = ms / 1000
-    val h = totalSec / 3600
-    val m = (totalSec % 3600) / 60
-    val s = totalSec % 60
-    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%02d:%02d".format(m, s)
-}
-
 private fun languageCodeToLabel(codeOrName: String?): String? {
     val raw = codeOrName?.trim().orEmpty()
     if (raw.isEmpty()) return null
@@ -873,7 +864,7 @@ fun TvPlayerScreen() {
     var audioTrackOptions by remember { mutableStateOf<List<MediaTrackOption>>(emptyList()) }
     var subtitleTrackOptions by remember { mutableStateOf<List<MediaTrackOption>>(emptyList()) }
     var lastInteractionMs by remember { mutableStateOf(0L) }
-    val playPauseFocus = remember { FocusRequester() }
+    val dilButtonFocus = remember { FocusRequester() }
     val playerOverlayFocus = remember { FocusRequester() }
     val drawerBackFocus = remember { FocusRequester() }
     val landscapeLeftFocus = remember { FocusRequester() }
@@ -1262,7 +1253,7 @@ fun TvPlayerScreen() {
         when {
             showTrackDialog -> Unit
             showDrawerInPlayer -> runCatching { drawerBackFocus.requestFocus() }
-            showControlsOverlay -> runCatching { playPauseFocus.requestFocus() }
+            showControlsOverlay -> runCatching { dilButtonFocus.requestFocus() }
             else -> runCatching { playerOverlayFocus.requestFocus() }
         }
     }
@@ -1894,10 +1885,11 @@ fun TvPlayerScreen() {
                                                 } else false
                                             }
                                             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                                                if (!showDrawerInPlayer && !showTrackDialog) {
+                                                if (!showTrackDialog) {
                                                     lastInteractionMs = System.currentTimeMillis()
-                                                    showControlsOverlay = !showControlsOverlay
-                                                    if (showControlsOverlay) showZapBanner = false
+                                                    showControlsOverlay = false
+                                                    showZapBanner = false
+                                                    showDrawerInPlayer = !showDrawerInPlayer
                                                     true
                                                 } else false
                                             }
@@ -1915,7 +1907,7 @@ fun TvPlayerScreen() {
                                                     showZapBanner = !showZapBanner
                                                     if (showZapBanner) zapBannerTrigger += 1
                                                 } else {
-                                                    showControlsOverlay = true
+                                                    showControlsOverlay = false
                                                     showZapBanner = false
                                                     showDrawerInPlayer = !showDrawerInPlayer
                                                 }
@@ -2088,82 +2080,31 @@ fun TvPlayerScreen() {
 
                     if (showControlsOverlay && !showDrawerInPlayer && !(!isTv && mobileLocked)) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xD9000000), Color.Transparent))).padding(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Brush.verticalGradient(listOf(Color(0xD9000000), Color.Transparent)))
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            AdaptiveFocusableBox(isTv, Modifier.size(44.dp), onClick = { closePlayer() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White) }
+                            AdaptiveFocusableBox(isTv, Modifier.size(44.dp), onClick = { closePlayer() }) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color.White)
+                            }
                             Column(modifier = Modifier.weight(1f).padding(horizontal = 8.dp)) {
                                 Text(nowPlayingTitle, color = Color.White, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                if (liveSubtitleText.isNotBlank()) Text(liveSubtitleText, color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall, maxLines = 1)
-                            }
-                            if (isTv && playerMode == PlayerMediaMode.LIVE && previousLiveIndex in liveStreams.indices) {
-                                AdaptiveFocusableBox(isTv, Modifier.padding(horizontal = 4.dp).height(38.dp).padding(horizontal = 10.dp), onClick = { lastInteractionMs = System.currentTimeMillis(); switchToLastLiveChannel() }) {
-                                    Text("SON", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                if (liveSubtitleText.isNotBlank()) {
+                                    Text(liveSubtitleText, color = Color(0xFFD1D5DB), style = MaterialTheme.typography.bodySmall, maxLines = 1)
                                 }
                             }
-                            if (!isTv) {
-                                AdaptiveFocusableBox(isTv, Modifier.size(40.dp), onClick = { mobileLocked = true; showControlsOverlay = false; gestureFeedback = "Ekran kilitlendi" }) {
-                                    Icon(Icons.Default.LockOpen, null, tint = Color.White)
-                                }
-                                AdaptiveFocusableBox(isTv, Modifier.size(40.dp), onClick = {
-                                    runCatching {
-                                        activity?.requestedOrientation = if (isLandscape) ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                                    }
-                                }) { Text("↻", color = Color.White, style = MaterialTheme.typography.titleMedium) }
-                            }
-                            AdaptiveFocusableBox(isTv, Modifier.padding(horizontal = 4.dp).height(38.dp).padding(horizontal = 10.dp), onClick = { lastInteractionMs = System.currentTimeMillis(); showTrackDialog = true }) {
-                                Text("DİL", color = AccentGold, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                            }
-                            AdaptiveFocusableBox(isTv, Modifier.padding(horizontal = 4.dp).height(38.dp).padding(horizontal = 10.dp), onClick = { lastInteractionMs = System.currentTimeMillis(); fillScreenZoom = !fillScreenZoom }) {
-                                Text(if (fillScreenZoom) "TAM" else "SIĞDIR", color = Color.White, style = MaterialTheme.typography.labelSmall)
-                            }
-                            val favKey = nowPlayingFavKey
-                            if (favKey != null) {
-                                AdaptiveFocusableBox(isTv, Modifier.size(44.dp), onClick = { lastInteractionMs = System.currentTimeMillis(); favorites = storage.toggleFavorite(favKey) }) {
-                                    if (favorites.contains(favKey)) Icon(Icons.Default.Star, null, tint = Color.White) else Text("☆", color = Color.White, style = MaterialTheme.typography.titleLarge)
-                                }
-                            }
-                            AdaptiveFocusableBox(isTv, Modifier.size(44.dp), onClick = { lastInteractionMs = System.currentTimeMillis(); showDrawerInPlayer = true }) { Icon(Icons.Default.MoreVert, null, tint = Color.White) }
-                        }
-
-                        if (playerErrorText == null) {
-                            Row(modifier = Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 24.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                AdaptiveFocusableBox(isTv, Modifier.size(56.dp), onClick = { lastInteractionMs = System.currentTimeMillis(); showDrawerInPlayer = true }) { Icon(Icons.Default.Menu, null, tint = Color.White, modifier = Modifier.size(34.dp)) }
-                                Row(horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    AdaptiveFocusableBox(isTv, Modifier.size(58.dp), onClick = { if (!isTv && durationMs > 0L) seekRelativeMs(-10_000L) else stepPlayerMedia(-1) }) {
-                                        Text(if (!isTv && durationMs > 0L) "-10s" else "⏮", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                    }
-                                    AdaptiveFocusableBox(isTv, Modifier.size(72.dp), if (isTv) playPauseFocus else null, onClick = {
-                                        lastInteractionMs = System.currentTimeMillis()
-                                        if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
-                                    }) {
-                                        if (isPlaying) Text("❚❚", color = Color.White, style = MaterialTheme.typography.titleLarge)
-                                        else Icon(Icons.Default.PlayArrow, null, tint = Color.White, modifier = Modifier.size(52.dp))
-                                    }
-                                    AdaptiveFocusableBox(isTv, Modifier.size(58.dp), onClick = { if (!isTv && durationMs > 0L) seekRelativeMs(10_000L) else stepPlayerMedia(1) }) {
-                                        Text(if (!isTv && durationMs > 0L) "+10s" else "⏭", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                    }
-                                }
-                                AdaptiveFocusableBox(isTv, Modifier.size(56.dp), onClick = {
+                            AdaptiveFocusableBox(
+                                isTv = isTv,
+                                modifier = Modifier.padding(horizontal = 4.dp).height(38.dp).padding(horizontal = 12.dp),
+                                focusRequester = if (isTv) dilButtonFocus else null,
+                                onClick = {
                                     lastInteractionMs = System.currentTimeMillis()
-                                    runCatching {
-                                        activity?.requestedOrientation = if (activity.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
-                                    }
-                                }) { Text("↻", color = Color.White, style = MaterialTheme.typography.titleLarge) }
-                            }
-                        }
-
-                        Column(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xD9000000)))).padding(horizontal = 16.dp, vertical = 12.dp)) {
-                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text(formatMs(positionMs), color = Color.White, style = MaterialTheme.typography.bodyMedium)
-                                val progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
-                                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(3.dp), color = Color.White, trackColor = Color(0x55FFFFFF))
-                                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                                        Box(modifier = Modifier.offset(x = maxWidth * progress - 6.dp).size(12.dp).clip(CircleShape).background(Color.White))
-                                    }
+                                    showTrackDialog = true
                                 }
-                                Text(if (durationMs > 0L) formatMs(durationMs) else "CANLI", color = Color.White, style = MaterialTheme.typography.bodyMedium)
+                            ) {
+                                Text("DİL", color = AccentGold, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
