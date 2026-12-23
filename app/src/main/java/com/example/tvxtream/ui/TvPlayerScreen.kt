@@ -1228,7 +1228,7 @@ fun TvPlayerScreen() {
 
     LaunchedEffect(playerVisible, zapBannerTrigger) {
         if (!playerVisible || zapBannerTrigger == 0) return@LaunchedEffect
-        delay(3200)
+        delay(9000L)
         showZapBanner = false
     }
 
